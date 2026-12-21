@@ -1,0 +1,147 @@
+import json
+from collections.abc import Callable
+from functools import partial
+
+import httpx2
+import pytest
+from openai import AsyncOpenAI
+
+from api.config import ConfigurationError
+from api.services import openai_client, reranker
+from api.services.embeddings import EMBEDDING_DIMENSIONS, embed
+from api.services.llm import complete
+from api.services.reranker import rerank
+
+pytestmark = pytest.mark.anyio
+
+type MockOpenAI = Callable[[object], list[httpx2.Request]]
+
+
+@pytest.fixture
+def mock_openai(monkeypatch: pytest.MonkeyPatch) -> MockOpenAI:
+    monkeypatch.setenv("OPENAI_API_KEY", "must-not-be-used")
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://must-not-be-used")
+
+    def mock(body: object) -> list[httpx2.Request]:
+        requests: list[httpx2.Request] = []
+
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            requests.append(request)
+            return httpx2.Response(200, json=body)
+
+        http_client = httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
+        monkeypatch.setattr(
+            openai_client, "AsyncOpenAI", partial(AsyncOpenAI, http_client=http_client)
+        )
+        return requests
+
+    return mock
+
+
+def completion(content: str) -> dict[str, object]:
+    message = {"role": "assistant", "content": content}
+    return {"choices": [{"index": 0, "finish_reason": "stop", "message": message}]}
+
+
+@pytest.mark.parametrize("effort", ["", "high"])
+async def test_complete(
+    monkeypatch: pytest.MonkeyPatch, mock_openai: MockOpenAI, effort: str
+) -> None:
+    monkeypatch.setenv("LLM_ENDPOINT", "http://llm.test/v1")
+    monkeypatch.setenv("LLM_MODEL", "test-model")
+    monkeypatch.setenv("LLM_EFFORT", effort)
+    requests = mock_openai(completion("Hello"))
+
+    assert await complete([{"role": "user", "content": "Hi"}]) == "Hello"
+
+    assert str(requests[0].url) == "http://llm.test/v1/chat/completions"
+    assert requests[0].headers["Authorization"] == "Bearer not-set"
+    body = json.loads(requests[0].content)
+    assert body["model"] == "test-model"
+    assert body.get("reasoning_effort", "") == effort
+
+
+def set_embedding_variables(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EMBEDDING_ENDPOINT", "http://embedding.test/v1")
+    monkeypatch.setenv("EMBEDDING_MODEL", "test-model")
+    monkeypatch.setenv("EMBEDDING_API_KEY", "secret")
+
+
+async def test_embed_keeps_input_order(
+    monkeypatch: pytest.MonkeyPatch, mock_openai: MockOpenAI
+) -> None:
+    set_embedding_variables(monkeypatch)
+    first, second = [1.0] * EMBEDDING_DIMENSIONS, [2.0] * EMBEDDING_DIMENSIONS
+    requests = mock_openai(
+        {"data": [{"index": 1, "embedding": second}, {"index": 0, "embedding": first}]}
+    )
+
+    assert await embed(["first", "second"]) == [first, second]
+
+    assert str(requests[0].url) == "http://embedding.test/v1/embeddings"
+    assert requests[0].headers["Authorization"] == "Bearer secret"
+
+
+async def test_embed_rejects_wrong_dimensions(
+    monkeypatch: pytest.MonkeyPatch, mock_openai: MockOpenAI
+) -> None:
+    set_embedding_variables(monkeypatch)
+    mock_openai({"data": [{"index": 0, "embedding": [1.0, 2.0]}]})
+    with pytest.raises(ValueError, match="returned 2 dimensions"):
+        await embed(["text"])
+
+
+def mock_reranker(
+    monkeypatch: pytest.MonkeyPatch, response: httpx2.Response
+) -> list[httpx2.Request]:
+    requests: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        return response
+
+    monkeypatch.setenv("RERANKER_ENDPOINT", "http://reranker.test/v1/rerank")
+    monkeypatch.setenv("RERANKER_MODEL", "test-model")
+    monkeypatch.setattr(
+        reranker.httpx2,
+        "AsyncClient",
+        partial(httpx2.AsyncClient, transport=httpx2.MockTransport(handler)),
+    )
+    return requests
+
+
+@pytest.mark.parametrize("key", ["", "secret"])
+async def test_rerank(monkeypatch: pytest.MonkeyPatch, key: str) -> None:
+    monkeypatch.setenv("RERANKER_API_KEY", key)
+    results = [{"index": 1, "relevance_score": 0.9}]
+    requests = mock_reranker(
+        monkeypatch, httpx2.Response(200, json={"results": results})
+    )
+
+    ranked = await rerank("query", ["a", "b"], top_n=1)
+
+    assert [result.model_dump() for result in ranked] == results
+    assert str(requests[0].url) == "http://reranker.test/v1/rerank"
+    authorization = f"Bearer {key}" if key else None
+    assert requests[0].headers.get("Authorization") == authorization
+    assert json.loads(requests[0].content) == {
+        "model": "test-model",
+        "query": "query",
+        "documents": ["a", "b"],
+        "top_n": 1,
+    }
+
+
+async def test_rerank_raises_on_http_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    mock_reranker(monkeypatch, httpx2.Response(500))
+    with pytest.raises(httpx2.HTTPStatusError):
+        await rerank("query", ["a"], top_n=1)
+
+
+async def test_services_without_configuration() -> None:
+    with pytest.raises(ConfigurationError, match="LLM_ENDPOINT"):
+        await complete([{"role": "user", "content": "Hi"}])
+    with pytest.raises(ConfigurationError, match="EMBEDDING_ENDPOINT"):
+        await embed(["text"])
+    with pytest.raises(ConfigurationError, match="RERANKER_ENDPOINT"):
+        await rerank("query", ["a"], top_n=1)

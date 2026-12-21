@@ -1,0 +1,21 @@
+name: skill-tree
+
+services:
+  db:
+    image: tensorchord/vchord-postgres:pg18-v1.1.1
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?run make setup}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run make setup}
+      POSTGRES_DB: ${POSTGRES_DB:?run make setup}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:?run make setup}:5432"
+    volumes:
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  db-data:

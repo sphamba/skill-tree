@@ -1,0 +1,58 @@
+lefthook: npx --yes lefthook@2.3.2
+glob_matcher: doublestar
+
+pre-commit:
+  piped: true
+  jobs:
+    - name: fix
+      group:
+        parallel: true
+        jobs:
+          - name: ruff
+            root: backend/
+            glob: "backend/**/*.py"
+            run: make fix FILES="{staged_files}"
+            stage_fixed: true
+          - name: frontend
+            root: frontend/
+            group:
+              piped: true
+              jobs:
+                - name: oxlint
+                  glob: "frontend/**/*.{js,ts,vue}"
+                  run: npx --no -- oxlint --fix --no-error-on-unmatched-pattern {staged_files}
+                  stage_fixed: true
+                - name: eslint
+                  glob: "frontend/**/*.vue"
+                  run: npx --no -- eslint --fix {staged_files}
+                  stage_fixed: true
+                - name: oxfmt
+                  glob: "frontend/**/*"
+                  run: npx --no -- oxfmt --no-error-on-unmatched-pattern {staged_files}
+                  stage_fixed: true
+    - name: api-types
+      glob:
+        - "backend/**/*.py"
+        - "backend/uv.lock"
+        - "frontend/src/api/schema.d.ts"
+      run: make api-types && git add frontend/src/api/schema.d.ts
+    - name: typecheck
+      group:
+        parallel: true
+        jobs:
+          - name: ty
+            root: backend/
+            glob: "backend/**/*.{py,toml,lock}"
+            run: make typecheck
+          - name: vue-tsc
+            glob:
+              - "backend/**/*.py"
+              - "frontend/**/*"
+            run: make -C frontend typecheck
+
+commit-msg:
+  jobs:
+    - name: commitlint
+      run: >-
+        npx --yes -p @commitlint/cli@21.3.0 -p @commitlint/config-conventional@21.3.0
+        commitlint --extends @commitlint/config-conventional --edit {1}

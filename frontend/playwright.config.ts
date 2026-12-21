@@ -1,0 +1,27 @@
+import { defineConfig, devices } from "@playwright/test";
+
+import { backendPort, frontendPort } from "./ports";
+
+const baseURL = `http://127.0.0.1:${frontendPort}`;
+const reuseExistingServer = !process.env.CI;
+
+export default defineConfig({
+  testDir: "test/e2e",
+  forbidOnly: !reuseExistingServer,
+  use: { baseURL },
+  projects: [{ name: "chromium", use: devices["Desktop Chrome"] }],
+  webServer: [
+    {
+      name: "backend",
+      command: "make -C ../backend dev",
+      url: `http://127.0.0.1:${backendPort}/api/health`,
+      reuseExistingServer
+    },
+    {
+      name: "frontend",
+      command: "pnpm dev",
+      url: baseURL,
+      reuseExistingServer
+    }
+  ]
+});

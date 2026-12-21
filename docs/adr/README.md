@@ -1,0 +1,23 @@
+# Architecture decision records
+
+Each file records one decision and its reasons. The records always describe the current implementation.
+
+## Rules
+
+- When a decision changes, edit its record in the same pull request as the code. Git keeps the history.
+- When a decision no longer applies, delete its record and its line in this list.
+- For a new decision, use the next number and the sections Context, Decision and Consequences.
+
+## Records
+
+| Number | Decision |
+| --- | --- |
+| [0001](0001-monorepo-and-make.md) | Monorepo with Make commands |
+| [0002](0002-backend-stack.md) | Backend stack |
+| [0003](0003-frontend-stack.md) | Frontend stack |
+| [0004](0004-database.md) | PostgreSQL with VectorChord |
+| [0005](0005-model-services.md) | LLM, embedding and reranker services |
+| [0006](0006-api-types.md) | Generated API types |
+| [0007](0007-code-quality.md) | Code checks and git hooks |
+| [0008](0008-tests-and-ci.md) | Tests and CI |
+| [0009](0009-license.md) | GPL-3.0-or-later license |

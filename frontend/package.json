@@ -1,0 +1,53 @@
+{
+  "name": "skill-tree-frontend",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Skill tree web interface",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "dev": "quasar dev",
+    "build": "quasar build",
+    "lint": "oxlint && eslint .",
+    "lint:fix": "oxlint --fix && eslint --fix .",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "typecheck": "vue-tsc --noEmit",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck",
+    "fix": "pnpm lint:fix && pnpm format",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "api-types": "openapi-typescript --output src/api/schema.d.ts",
+    "postinstall": "quasar prepare --silent"
+  },
+  "dependencies": {
+    "pinia": "^4.1.0",
+    "quasar": "^2.36.0",
+    "vue": "^3.5.47",
+    "vue-router": "^5.7.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@quasar/app-vite": "^3.10.4",
+    "@types/node": "^24.0.0",
+    "@typescript-eslint/parser": "^8.76.0",
+    "@vue/test-utils": "^2.6.0",
+    "autoprefixer": "^10.7.1",
+    "eslint": "^10.17.0",
+    "eslint-plugin-vue": "^10.13.0",
+    "happy-dom": "^21.0.4",
+    "openapi-typescript": "^7.13.0",
+    "oxfmt": "0.83.0",
+    "oxlint": "^1.98.0",
+    "postcss": "^8.5.35",
+    "typescript": "^6.0.3",
+    "vite": "~8.3.6",
+    "vitest": "^5.1.2",
+    "vue-tsc": "^3.4.1"
+  },
+  "engines": {
+    "node": "^24"
+  },
+  "packageManager": "pnpm@12.29.0",
+  "productName": "Skill tree"
+}
