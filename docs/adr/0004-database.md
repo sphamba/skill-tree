@@ -8,7 +8,7 @@ The application must store and search embeddings with 4096 dimensions. pgvector 
 
 - PostgreSQL 18 with the VectorChord extension, from the image `tensorchord/vchord-postgres`.
 - VectorChord uses the `vector` type of pgvector, and its `vchordrq` index accepts 4096 dimensions.
-- The first migration enables the extension. No table stores embeddings yet, so there is no index yet.
+- Source parts and concepts have an embedding column. There is no index yet, because exact search is sufficient for small tables.
 
 ## Consequences
 

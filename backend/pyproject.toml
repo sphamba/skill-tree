@@ -6,13 +6,17 @@ license = "GPL-3.0-or-later"
 requires-python = ">=3.14"
 dependencies = [
     "alembic>=1.20.1",
+    "docling[rapidocr]>=2.159.1",
     "fastapi>=0.168.4",
     "httpx2>=2.18.1",
     "openai>=3.74.1",
+    "pgvector>=0.5.1",
     "psycopg[binary]>=3.3.10",
     "pydantic-settings>=2.16.4",
     "sqlalchemy[asyncio]>=2.1.10",
     "sqlmodel>=0.0.51",
+    "torch>=2.16.0",
+    "torchvision>=0.29.2",
     "uvicorn>=0.58.0",
 ]
 
@@ -20,6 +24,15 @@ dependencies = [
 dev = [
     "pytest>=9.2.0",
 ]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+torchvision = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
@@ -29,4 +42,5 @@ testpaths = ["tests"]
 select = ["E", "F", "I", "UP", "B", "ASYNC", "S"]
 
 [tool.ruff.lint.per-file-ignores]
+"migrations/versions/*" = ["E501"]
 "tests/*" = ["S101"]

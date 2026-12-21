@@ -38,3 +38,13 @@ def test_environment_overrides_env_file(
 def test_missing_variable_raises_configuration_error() -> None:
     with pytest.raises(ConfigurationError, match="LLM_ENDPOINT is not set"):
         get_settings().require("llm_endpoint")
+
+
+def test_relative_storage_folder_is_in_repository_root(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("STORAGE_DIR", "./files")
+    assert get_settings().storage_dir == ENV_FILE.parent / "files"
+    get_settings.cache_clear()
+    monkeypatch.setenv("STORAGE_DIR", "/data/files")
+    assert get_settings().storage_dir == Path("/data/files")

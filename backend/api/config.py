@@ -2,13 +2,15 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Annotated
 
-from pydantic import BeforeValidator, SecretStr
+from pydantic import AfterValidator, BeforeValidator, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
-ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
+ROOT = Path(__file__).resolve().parents[2]
+ENV_FILE = ROOT / ".env"
 
 EmptyIsNone = BeforeValidator(lambda value: value or None)
+RootPath = Annotated[Path, AfterValidator(lambda path: ROOT / path)]
 OptionalStr = Annotated[str | None, EmptyIsNone]
 OptionalSecret = Annotated[SecretStr | None, EmptyIsNone]
 
@@ -25,6 +27,8 @@ class Settings(BaseSettings):
     postgres_db: str
     postgres_host: str
     postgres_port: int
+
+    storage_dir: RootPath = ROOT / "storage"
 
     llm_endpoint: OptionalStr = None
     llm_model: OptionalStr = None

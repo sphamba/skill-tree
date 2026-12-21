@@ -1,6 +1,8 @@
 # skill-tree
 
-A web application with a Vue frontend, a FastAPI backend, and a PostgreSQL database with vector search.
+skill-tree generates custom lessons and exercises from your documents, for example PDF files. It organizes the concepts of a subject in a skill tree, and helps you to learn and repeat them.
+
+The app is in development. See [TODO.md](TODO.md) for the planned functions.
 
 ## Requirements
 
@@ -33,6 +35,7 @@ Change the ports in `.env`. Run `make` to see all commands.
 
 - [CONTRIBUTING.md](CONTRIBUTING.md): development guidelines
 - [docs/adr](docs/adr/README.md): architectural and technical decisions
+- [TODO.md](TODO.md): planned functions
 
 ## License
 

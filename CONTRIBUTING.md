@@ -54,6 +54,8 @@ Run `make` in the root to see all commands. `backend/Makefile` and `frontend/Mak
 - Import each new model in `backend/api/models/__init__.py`, so that Alembic can find it.
 - After a model change, run `make -C backend migration m="add skill table"`. Read the generated file before you commit it.
 - Do not change a migration that is on `dev` or `main`. Add a new one.
+- Give each JSON column the type `ValidatedJSON` with a Pydantic model. To change the content, assign a new object.
+- Store files in `STORAGE_DIR`, and only their relative paths in the database.
 - Use `col()` from SQLModel for column methods, for example `col(Skill.name).desc()`. The type checker needs it.
 
 ## Frontend

@@ -1,6 +1,6 @@
 # Architecture decision records
 
-Each file records one decision and its reasons. The records always describe the current implementation.
+Each file records one decision and its reasons. The records always describe the current implementation. A record of a decision without an implementation says so in a Status section.
 
 ## Rules
 
@@ -21,3 +21,6 @@ Each file records one decision and its reasons. The records always describe the 
 | [0007](0007-code-quality.md) | Code checks and git hooks |
 | [0008](0008-tests-and-ci.md) | Tests and CI |
 | [0009](0009-license.md) | GPL-3.0-or-later license |
+| [0010](0010-data-model.md) | Data model |
+| [0011](0011-file-storage.md) | File storage |
+| [0012](0012-document-ingestion.md) | Document ingestion with docling |

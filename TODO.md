@@ -1,0 +1,64 @@
+# TODO
+
+The app generates custom lessons and exercises from the documents of the user, for example PDF files. The lessons and exercises are built around a skill tree of concepts. Learners follow the tree, do the exercises, and repeat them at increasing intervals.
+
+## Database
+
+- [x] Schema for subjects, sources, themes, concepts, lessons, exercises, references and completions
+- [ ] Vector index on the embeddings when a table is large
+- [ ] Check in a service that each concept has at least one source reference
+- [x] Reject cycles in the concept graph
+- [x] Delete the older drawings of an exercise
+- [ ] Delete the files of deleted rows
+
+## Sources
+
+- [ ] Drop documents (PDF and images) in the app
+- [x] Install docling
+- [ ] Ingest documents with docling: page image, text, text boxes, embedding
+- [ ] Extract diagrams, images and equations from the documents
+- [ ] Find sources on the web, or generate content with an LLM
+- [ ] Video and audio sources, with extraction of videos for lessons
+
+## Skill tree
+
+- [ ] Generate themes and concepts from the selected sources
+- [ ] Generate the parent concepts and the prerequisites from other themes
+- [ ] Calculate the embedding of each concept from "title: description"
+- [ ] Generate icons for subjects, themes and concepts
+- [ ] Show the concepts as a graph or tree
+- [ ] Decide on the display: a path (as in Duolingo), a skill tree, or both
+- [ ] Propose a learning order from the selected documents
+- [ ] Show the skill level of each concept
+
+## Lessons
+
+- [ ] Generate a lesson for each concept, with short pages for a phone screen
+- [ ] Show one illustration on each page: image, diagram, equation or video
+- [ ] Decide on the format of the diagram source text
+- [ ] Link each concept that a text mentions
+- [ ] Show the source pages for each piece of information, with the text or image highlighted
+
+## Exercises
+
+- [ ] Generate several exercises for each concept: multiple-choice and open questions
+- [ ] Python sandbox for script recipes. It must exist before the first script runs.
+- [ ] Script recipes that change numerical or symbolic (sympy) questions and answers
+- [ ] Prompt recipes that make an LLM generate the question and answers
+- [ ] LLM mode
+- [ ] No-LLM mode, with multiple-choice questions only: fixed, from a script, or the computed question of a prompt recipe
+- [ ] "I don't know" answer for all exercises
+- [ ] Confidence slider, with 100% as the default
+- [ ] Drawings and handwritten equations as answers to open questions, read by a multimodal LLM
+- [ ] First quiz, to find what the learner knows
+
+## Learning
+
+- [ ] Spaced repetition: frequent reviews at first, then less frequent
+- [ ] Calculate the next review from the date, score and confidence of the completions
+- [ ] Decide when a concept is complete
+
+## Application
+
+- [ ] Phone interface
+- [ ] Teacher and student users

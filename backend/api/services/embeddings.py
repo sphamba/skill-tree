@@ -1,7 +1,6 @@
 from api.config import get_settings
+from api.models.types import EMBEDDING_DIMENSIONS
 from api.services.openai_client import openai_client
-
-EMBEDDING_DIMENSIONS = 4096
 
 
 async def embed(texts: list[str]) -> list[list[float]]:

@@ -1,11 +1,12 @@
 import os
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 
 import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
+from sqlmodel.ext.asyncio.session import AsyncSession
 
 from api.config import Settings, get_settings
 from api.db import get_engine
@@ -57,3 +58,19 @@ def database() -> Iterator[None]:
         finally:
             connection.execute(drop)
     engine.dispose()
+
+
+@pytest.fixture
+async def session(database: None) -> AsyncIterator[AsyncSession]:
+    """A session in a transaction that ends with a rollback, also after a commit."""
+    engine = get_engine()
+    async with engine.connect() as connection:
+        transaction = await connection.begin()
+        async with AsyncSession(
+            connection,
+            expire_on_commit=False,
+            join_transaction_mode="create_savepoint",
+        ) as test_session:
+            yield test_session
+        await transaction.rollback()
+    await engine.dispose()

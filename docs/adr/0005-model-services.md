@@ -16,4 +16,5 @@ The application must work with different model providers, hosted or local.
 
 - Contributors can start the application without a model provider.
 - The embedding model must return 4096 dimensions. A different size needs a code change and a migration.
+- The correction of drawings and handwritten answers needs an LLM that accepts images.
 - A reranker with a different format, such as Hugging Face TEI, needs a code change.
