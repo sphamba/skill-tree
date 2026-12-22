@@ -34,6 +34,7 @@ from api.models.ingestion import ConceptEdit, Draft, DraftReference, IngestionSt
 from api.models.source import SourceKind
 from api.models.types import EMBEDDING_DIMENSIONS, Box
 from api.services import content, ingestion, lessons, llm
+from api.services.completions import record_dont_know
 from api.services.ingestion import new_session
 
 pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("database")]
@@ -716,3 +717,218 @@ async def test_failed_ingestion_keeps_a_running_request(
 async def test_missing_concept(http: httpx2.AsyncClient) -> None:
     assert (await http.get("/concepts/0/lesson")).status_code == 404
     assert (await http.post("/concepts/0/lesson", json={})).status_code == 404
+
+
+def corrected(number: int, text: str, shown: Any = None) -> dict[str, Any]:
+    return {"number": number, **page(text, shown, 0)}
+
+
+async def test_report_changes_only_the_pages_with_the_error(
+    model: FakeModel, data: Data, http: httpx2.AsyncClient
+) -> None:
+    first = page("A [base](concept:c0) sum is 1.", GOOD)
+    first["text"] = first["text"].replace("c0", f"c{data.basic}")
+    second = page("A sum is 2.", illustration("diagram", "Two circles"))
+    model.answers["LessonAnswer"] = {"pages": [first, second]}
+    await write(data.concept)
+    old = await read(http, data.concept)
+    async with new_session() as session:
+        (await session.get_one(Concept, data.concept)).new_information = True
+        await session.commit()
+
+    path = f"/concepts/{data.concept}/lesson/report"
+    report = {"page_id": old["pages"][1]["id"], "text": ' The "sum" is 3 '}
+    for wrong in ({"text": " "}, {"text": "x" * 501}):
+        assert (await http.post(path, json=report | wrong)).status_code == 422
+    assert (await http.post(path, json=report | {"page_id": 0})).status_code == 409
+
+    model.calls.clear()
+    model.prompts.clear()
+    model.answers["LessonCorrection"] = [
+        {"finding": "", "pages": [corrected(3, "New")]},
+        SERVICE_ERROR,
+        {"finding": "", "pages": [corrected(2, "A sum is 3.")]},
+    ]
+    responses = await asyncio.gather(*(http.post(path, json=report) for _ in range(2)))
+    assert sorted(response.status_code for response in responses) == [202, 409]
+    await content._tasks[data.concept]
+    body = await read(http, data.concept)
+    assert (body["state"], body["correcting"]) == ("failed", True)
+    assert body["pages"] == old["pages"]
+    assert "This page does not exist." in model.prompts[1]
+
+    # The new try keeps the report.
+    assert await write(data.concept) is None
+    prompt = model.prompts[-1]
+    assert f"[base](concept:c{data.basic})" in prompt
+    assert "[Page 2]" in prompt and "<circle" in prompt
+    assert 'was on page 2. Report of the learner: "The \\\\"sum\\\\" is 3"' in prompt
+    assert set(model.calls) == {"LessonCorrection"}
+    body = await read(http, data.concept)
+    assert (body["state"], body["correcting"]) == ("ready", False)
+    assert body["new_information"]
+    assert body["pages"][0] == old["pages"][0]
+    changed, before = body["pages"][1], old["pages"][1]
+    assert changed["text"] == "## Heading\n\nA sum is 3."
+    assert changed["illustration"] == before["illustration"]
+    assert len(changed["references"]) == 1
+
+    report["page_id"] = changed["id"]
+    model.answers["LessonCorrection"] = {"finding": "It is correct.", "pages": []}
+    assert (await http.post(path, json=report)).status_code == 202
+    await content._tasks[data.concept]
+    assert await read(http, data.concept) == body
+
+
+async def add_attempts(concept_id: int) -> list[Exercise]:
+    rows = await exercises(concept_id)
+    async with new_session() as session:
+        for row in rows:
+            await record_dont_know(session, row.id or 0)
+    return rows
+
+
+async def list_exercises(
+    http: httpx2.AsyncClient, concept_id: int
+) -> dict[int, dict[str, Any]]:
+    response = await http.get(f"/concepts/{concept_id}/exercises")
+    return {item["id"]: item for item in response.json()}
+
+
+async def test_report_replaces_one_exercise(
+    model: FakeModel, data: Data, http: httpx2.AsyncClient
+) -> None:
+    await write(data.concept)
+    old, *others = await add_attempts(data.concept)
+    before = await list_exercises(http, data.concept)
+    path = f"/exercises/{old.id}/report"
+    assert (await http.post(path, json={"text": "x" * 501})).status_code == 422
+    assert (await http.post("/exercises/0/report", json={})).status_code == 404
+
+    model.gate.clear()
+    model.prompts.clear()
+    model.answers["ExerciseCorrection"] = [
+        {"finding": "", "exercise": question(2, [0])},
+        SERVICE_ERROR,
+    ]
+    body = {"text": ' "No" is correct '}
+    responses = await asyncio.gather(*(http.post(path, json=body) for _ in range(2)))
+    assert sorted(response.status_code for response in responses) == [202, 409]
+    assert (await list_exercises(http, data.concept))[old.id or 0]["correcting"]
+    model.gate.set()
+    await content._corrections[old.id or 0]
+    assert "Keep the answer type" in model.prompts[1]
+    failed = await list_exercises(http, data.concept)
+    assert failed.pop(old.id or 0).pop("correction_error")
+    assert failed.items() <= before.items()
+
+    # The new try keeps the report, and it continues after a restart.
+    model.gate.clear()
+    assert (await http.post(path, json={})).status_code == 202
+    await asyncio.sleep(0.05)
+    await content.stop()
+    model.gate.set()
+    model.answers["ExerciseCorrection"] = {
+        "finding": "",
+        "exercise": question(5, [0]) | {"question": "New?"},
+    }
+    await content.start_interrupted()
+    await asyncio.gather(*content._corrections.values())
+    prompt = model.prompts[-1]
+    assert 'Report of the learner: "\\\\"No\\\\" is correct"' in prompt
+    assert "Question 1?" in prompt and '"correct":true' in prompt
+    after = await list_exercises(http, data.concept)
+    kept = {row.id or 0 for row in others}
+    assert {key: after[key] for key in kept} == {key: before[key] for key in kept}
+    [new] = [item for key, item in after.items() if key not in kept]
+    assert (new["text"], new["difficulty"], new["last_score"]) == ("New?", 1, None)
+    assert new["id"] != old.id and not new["correcting"]
+    attempt = await http.post(f"/exercises/{old.id}/attempts", json={"dont_know": True})
+    assert attempt.status_code == 404
+
+
+async def test_report_without_an_error_keeps_the_exercise(
+    model: FakeModel, data: Data, http: httpx2.AsyncClient
+) -> None:
+    await write(data.concept)
+    old, *_ = await add_attempts(data.concept)
+    before = await list_exercises(http, data.concept)
+    model.answers["ExerciseCorrection"] = {"finding": "Correct.", "exercise": None}
+    assert (await http.post(f"/exercises/{old.id}/report", json={})).status_code == 202
+    await content._corrections[old.id or 0]
+    assert await list_exercises(http, data.concept) == before
+
+
+async def test_deletion_of_a_subject_stops_its_work(
+    model: FakeModel,
+    data: Data,
+    http: httpx2.AsyncClient,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    await write(data.concept)
+    [exercise, *_] = await exercises(data.concept)
+    (tmp_path / "icons").mkdir()
+    for name in ("own", "shared"):
+        (tmp_path / f"icons/{name}.svg").write_text("<svg/>")
+    async with new_session() as session:
+        other = Subject(title="Other", icon_path="icons/shared.svg")
+        session.add(other)
+        subject = await session.get_one(Subject, data.subject)
+        subject.icon_path = "icons/shared.svg"
+        (await session.get_one(Concept, data.basic)).icon_path = "icons/own.svg"
+        await session.commit()
+
+    model.gate.clear()
+    ingestion.start(await add_ingestion(data, IngestionStep.EXERCISES, Draft()))
+    path = f"/concepts/{data.outside}/lesson"
+    assert (await http.post(path, json={})).status_code == 202
+    path = f"/exercises/{exercise.id}/report"
+    assert (await http.post(path, json={})).status_code == 202
+    await asyncio.sleep(0.1)
+    assert model.active == 3
+
+    try:
+        path = f"/subjects/{data.subject}"
+        assert (await http.delete(path)).status_code == 204
+        assert model.active == 0
+        assert (ingestion._tasks, content._tasks, content._corrections) == ({}, {}, {})
+        assert (await http.delete(path)).status_code == 404
+        assert (await http.get(f"{path}/tree")).status_code == 404
+        files = [file.name for file in (tmp_path / "icons").iterdir()]
+        assert files == ["shared.svg"]
+        async with new_session() as session:
+            assert await session.get(Source, data.source)
+            assert await session.get(Concept, data.concept) is None
+    finally:
+        async with new_session() as session:
+            await session.delete(other)
+            await session.commit()
+    assert [item for item in caplog.records if item.levelname == "ERROR"] == []
+
+
+async def test_work_of_a_different_process_ends_after_the_deletion(
+    model: FakeModel, data: Data, caplog: pytest.LogCaptureFixture
+) -> None:
+    await write(data.concept)
+    [exercise, *_] = await exercises(data.concept)
+    model.answers["ExerciseCorrection"] = {
+        "finding": "",
+        "exercise": question(1, [0]),
+    }
+    async with new_session() as session:
+        await content.request_lesson(session, data.concept, "")
+        await content.report_exercise(session, exercise.id or 0, "")
+    model.gate.clear()
+    ingestion_id = await add_ingestion(data, IngestionStep.EXERCISES, Draft())
+    tasks = [
+        asyncio.create_task(ingestion.run(ingestion_id)),
+        content.start_correction(exercise.id or 0),
+    ]
+    await asyncio.sleep(0.1)
+    async with new_session() as session:
+        await session.exec(delete(Subject).where(col(Subject.id) == data.subject))
+        await session.commit()
+    model.gate.set()
+    await asyncio.gather(*tasks)
+    assert [item for item in caplog.records if item.levelname == "ERROR"] == []

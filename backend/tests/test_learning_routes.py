@@ -416,6 +416,8 @@ async def test_exercises_hide_solutions(
             "text": CHOICE.text,
             "choices": ["2", "3", "4"],
             "last_score": 1,
+            "correcting": False,
+            "correction_error": None,
         },
         {
             "id": open_id,
@@ -424,6 +426,8 @@ async def test_exercises_hide_solutions(
             "text": OPEN.text,
             "choices": [],
             "last_score": None,
+            "correcting": False,
+            "correction_error": None,
         },
     ]
     assert (await http.get("/concepts/0/exercises")).status_code == 404
@@ -816,6 +820,17 @@ async def test_subject_limits(
 ) -> None:
     response = await http.post("/subjects", json=data)
     assert response.status_code == status
+
+
+async def test_change_subject(http: httpx2.AsyncClient, subject: Subject) -> None:
+    path = f"/subjects/{subject.id}"
+    data = {"title": "Sums", "description": "To add", "language": "German"}
+    response = await http.put(path, json=data)
+    assert response.json() == {"id": subject.id, "icon_path": None, **data}
+    subjects = {item["id"]: item for item in (await http.get("/subjects")).json()}
+    assert subjects[key(subject)] | data == subjects[key(subject)]
+    assert (await http.put(path, json={"title": ""})).status_code == 422
+    assert (await http.put("/subjects/0", json=data)).status_code == 404
 
 
 @pytest.mark.parametrize("number", [2**31, 2**63, 10**30])

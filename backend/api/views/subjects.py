@@ -19,6 +19,7 @@ from api.models import (
     Theme,
 )
 from api.models.types import ShortText
+from api.services import subjects as service
 from api.services.completions import concept_progress
 from api.services.content import ContentState, content_state
 from api.services.icons import read_icon
@@ -88,6 +89,26 @@ async def create_subject(session: SessionDep, data: SubjectInput) -> Subject:
     session.add(subject)
     await session.commit()
     return subject
+
+
+@router.put("/{subject_id}")
+async def change_subject(
+    session: SessionDep, subject_id: int, data: SubjectInput
+) -> Subject:
+    """Change the details. A new language applies only to new texts."""
+    await require(session, Subject, subject_id)
+    subject = await session.get_one(Subject, subject_id)
+    subject.sqlmodel_update(data)
+    await session.commit()
+    return subject
+
+
+@router.delete("/{subject_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_subject(session: SessionDep, subject_id: int) -> None:
+    """Delete the subject with its themes, concepts, lessons, exercises and progress.
+    The documents stay in the library."""
+    await require(session, Subject, subject_id)
+    await service.delete_subject(session, subject_id)
 
 
 @router.get("")

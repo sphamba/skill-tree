@@ -131,7 +131,11 @@ async def summary(session: SessionDep, ingestion: Ingestion) -> IngestionSummary
 
 async def require(session: SessionDep, table: type, key: int) -> None:
     if await session.get(table, key) is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"{table.__name__} not found")
+        name = table.__name__.lower()
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            f"This {name} does not exist. It was possibly deleted or replaced.",
+        )
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)

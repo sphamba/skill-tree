@@ -891,7 +891,9 @@ def test_prompts_have_no_unfilled_fields() -> None:
     for prompt in (
         extraction.PROMPT,
         exercises.PROMPT,
+        exercises.CORRECTION_PROMPT,
         lessons.PROMPT,
+        lessons.CORRECTION_PROMPT,
         lessons.REPLACEMENT_PROMPT,
         writer.DESCRIPTION_PROMPT,
     ):

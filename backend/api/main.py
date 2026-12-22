@@ -7,7 +7,8 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, FastAPI, Request, status
 from fastapi.responses import JSONResponse
 from openai import OpenAIError
-from sqlalchemy.exc import DataError, SQLAlchemyError
+from psycopg.errors import ForeignKeyViolation
+from sqlalchemy.exc import DataError, IntegrityError, SQLAlchemyError
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from api.config import ConfigurationError, get_settings
@@ -105,6 +106,16 @@ async def handle_refused_value(request: Request, error: Exception) -> JSONRespon
     return JSONResponse(
         {"detail": "The request has a value that the database cannot store."},
         status.HTTP_422_UNPROCESSABLE_CONTENT,
+    )
+
+
+@app.exception_handler(IntegrityError)
+async def handle_deleted_item(request: Request, error: IntegrityError) -> JSONResponse:
+    if not isinstance(error.orig, ForeignKeyViolation):
+        raise error
+    return JSONResponse(
+        {"detail": "The item was deleted or replaced at the same time."},
+        status.HTTP_409_CONFLICT,
     )
 
 

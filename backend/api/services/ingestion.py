@@ -12,7 +12,7 @@ from sqlmodel import col, delete, func, select, update
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from api.config import ConfigurationError, get_settings
-from api.db import get_engine, when_available
+from api.db import exists, get_engine, when_available
 from api.models import (
     Concept,
     ConceptParent,
@@ -220,8 +220,12 @@ async def run(ingestion_id: int) -> None:
             logger.warning("Ingestion %d is paused: %s", ingestion_id, error)
             await _save_error(ingestion_id, str(error))
         except Exception:
-            logger.exception("Ingestion %d is paused", ingestion_id)
-            await _save_error(ingestion_id, "Unexpected error. See the backend log.")
+            if await when_available(lambda: exists(Ingestion, ingestion_id)):
+                logger.exception("Ingestion %d is paused", ingestion_id)
+                message = "Unexpected error. See the backend log."
+                await _save_error(ingestion_id, message)
+            else:
+                logger.info("Ingestion %d was deleted during its work", ingestion_id)
         finally:
             try:
                 await connection.execute(
@@ -271,8 +275,11 @@ async def _change(
 async def _save_error(ingestion_id: int, error: str) -> None:
     async def save() -> None:
         async with new_session() as session:
-            ingestion = await session.get_one(Ingestion, ingestion_id)
-            ingestion.error = error
+            await session.exec(
+                update(Ingestion)
+                .where(col(Ingestion.id) == ingestion_id)
+                .values(error=error)
+            )
             await session.commit()
 
     await when_available(save)
