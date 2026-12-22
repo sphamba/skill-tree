@@ -25,3 +25,5 @@ Each file records one decision and its reasons. The records always describe the 
 | [0011](0011-file-storage.md) | File storage |
 | [0012](0012-document-ingestion.md) | Document conversion with docling |
 | [0013](0013-llm-ingestion.md) | Ingestion with an LLM orchestrator |
+| [0015](0015-frontend-style.md) | Frontend style |
+| [0016](0016-markdown-and-equations.md) | Markdown and equations |
