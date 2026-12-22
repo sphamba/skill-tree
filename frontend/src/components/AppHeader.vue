@@ -9,20 +9,25 @@
         :icon="symRoundedArrowBackIosNew"
         :aria-label="backLabel"
       />
-      <router-link v-else to="/" aria-label="Skill tree">
-        <svg width="44" height="44" viewBox="-9 -9 44 44" class="block">
-          <g
-            v-for="{ theme, branch, x, y } in logo"
-            :key="theme"
-            :class="theme"
-            fill="none"
-            stroke="var(--theme)"
-            stroke-width="3.5"
-            stroke-linecap="round"
-          >
-            <path :d="branch" />
-            <circle :cx="x" :cy="y" r="1.75" />
+      <router-link v-else to="/" style="color: inherit" aria-label="Skill tree">
+        <svg
+          width="44"
+          height="44"
+          viewBox="-13 -13 90 90"
+          fill="currentColor"
+          stroke="currentColor"
+          stroke-linecap="round"
+          class="block"
+        >
+          <g stroke="none">
+            <circle cx="32" cy="11" r="8" />
+            <circle cx="22.5" cy="27.5" r="8" />
+            <circle cx="41.5" cy="27.5" r="8" />
+            <circle cx="13" cy="44" r="8" />
+            <circle cx="32" cy="44" r="8" />
           </g>
+          <circle cx="51" cy="44" r="6" fill="none" stroke-width="4" />
+          <path d="M32 50V60" stroke-width="6" />
         </svg>
       </router-link>
 
@@ -102,7 +107,6 @@ import { computed, watchEffect } from "vue";
 import { useRoute, type RouteLocationRaw } from "vue-router";
 
 import { appearance, type Appearance } from "@/composables/appearance";
-import { themeClass } from "@/learning";
 
 defineSlots<{
   /** The buttons of the page. */
@@ -125,12 +129,6 @@ const {
   back?: RouteLocationRaw;
   backLabel?: string;
 }>();
-
-const logo = [
-  { theme: themeClass(0), branch: "M11 25c0-7-6-7-6-13", x: 5, y: 9 },
-  { theme: themeClass(1), branch: "M13 25V8", x: 13, y: 4.5 },
-  { theme: themeClass(3), branch: "M15 25c0-7 6-7 6-13", x: 21, y: 9 }
-];
 
 const modes: { value: Appearance; label: string; icon: string }[] = [
   { value: "auto", label: "Same as the system", icon: symRoundedContrast },
