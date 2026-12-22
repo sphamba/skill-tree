@@ -10,13 +10,14 @@ import struct
 import sys
 import sysconfig
 from collections.abc import Callable
-from functools import cache
+from functools import cache, lru_cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from api.config import ConfigurationError, get_settings
 
 TIMEOUT = 60  # seconds
+PARALLEL_SCRIPTS = 2
 MAX_MEMORY = 1024**3
 MAX_OUTPUT = 64 * 1024
 MAX_FILE_SIZE = 1024**2
@@ -90,14 +91,24 @@ async def sandbox_problem() -> str | None:
     return await asyncio.to_thread(_examine_sandbox)
 
 
-async def run_script(script: str, seed: int) -> str:
-    """Run a script with `SEED` and a seeded `random`, and return what it prints."""
+@lru_cache
+def script_limit() -> asyncio.Semaphore:
+    return asyncio.Semaphore(PARALLEL_SCRIPTS)
+
+
+async def run_script(script: str, seed: int, seconds: int | None = None) -> str:
+    """Run a script with `SEED` and a seeded `random`, and return what it prints.
+
+    The time starts when the script gets its place."""
     problem = await sandbox_problem()
     if problem is None:
-        return await _run(script, seed, TOOLS[sys.platform][2])
-    if get_settings().scripts_without_sandbox:
-        return await _run(script, seed, _no_sandbox)
-    raise ConfigurationError(f"Scripts cannot run. {problem}")
+        sandbox = TOOLS[sys.platform][2]
+    elif get_settings().scripts_without_sandbox:
+        sandbox = _no_sandbox
+    else:
+        raise ConfigurationError(f"Scripts cannot run. {problem}")
+    async with script_limit():
+        return await _run(script, seed, sandbox, seconds or TIMEOUT)
 
 
 @cache
@@ -121,11 +132,11 @@ async def _check(sandbox: Sandbox) -> None:
         *PYTHON_COMMAND, "-c", IMPORT_PACKAGES, env=ENVIRONMENT
     )
     await process.wait()
-    await _run(CHECK_SCRIPT, 1, sandbox)
+    await _run(CHECK_SCRIPT, 1, sandbox, TIMEOUT)
 
 
-async def _run(script: str, seed: int, sandbox: Sandbox) -> str:
-    limits = (seed, TIMEOUT + 1, MAX_MEMORY, MAX_FILE_SIZE, MAX_OPEN_FILES)
+async def _run(script: str, seed: int, sandbox: Sandbox, seconds: int) -> str:
+    limits = (seed, seconds + 1, MAX_MEMORY, MAX_FILE_SIZE, MAX_OPEN_FILES)
     python = [*PYTHON_COMMAND, "-B", "-c", START, *map(str, limits)]
     calls, write_end = os.pipe()
     try:
@@ -143,22 +154,24 @@ async def _run(script: str, seed: int, sandbox: Sandbox) -> str:
                 pass_fds=[calls],
                 start_new_session=True,
             )
-            return await _output(process, script)
+            return await _output(process, script, seconds)
     finally:
         os.close(calls)
 
 
-async def _output(process: asyncio.subprocess.Process, script: str) -> str:
+async def _output(
+    process: asyncio.subprocess.Process, script: str, seconds: int
+) -> str:
     assert process.stdin and process.stdout and process.stderr  # noqa: S101
     try:
         process.stdin.write(script.encode(errors="replace"))
         process.stdin.close()
-        async with asyncio.timeout(TIMEOUT):
+        async with asyncio.timeout(seconds):
             output, errors, code = await asyncio.gather(
                 _read(process.stdout), _read(process.stderr), process.wait()
             )
     except TimeoutError:
-        raise ScriptError(f"The script did not stop after {TIMEOUT} seconds.") from None
+        raise ScriptError(f"The script did not stop after {seconds} seconds.") from None
     finally:
         try:
             os.killpg(process.pid, signal.SIGKILL)

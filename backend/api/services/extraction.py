@@ -87,11 +87,10 @@ class AnswerChoice(Content):
     explanation: str
 
 
-class AnswerQuestion(Content):
+class QuestionAnswer(Content):
     question: str
     choices: list[AnswerChoice]
     answer: str
-    difficulty: int
 
     def convert(self) -> MultipleChoiceQuestion | OpenQuestion:
         if not self.choices:
@@ -110,7 +109,13 @@ class AnswerQuestion(Content):
             )
             for choice in self.choices
         )
+        if len({choice.text.strip() for choice in choices}) < len(choices):
+            raise ValueError(f'"{self.question}" has two equal choices.')
         return MultipleChoiceQuestion(text=self.question, choices=choices)
+
+
+class AnswerQuestion(QuestionAnswer):
+    difficulty: int
 
 
 class PageConcept(Content):

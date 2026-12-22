@@ -15,8 +15,10 @@ const concept = (id: number, title: string, parent_ids: number[]) => ({
   completed: false
 });
 
+const seen = { variant: 0, attempts: 0 };
 const choiceQuestion = {
   id: 11,
+  ...seen,
   difficulty: 1,
   answer_type: "multiple_choice",
   text: "Which maps are linear?",
@@ -26,6 +28,7 @@ const choiceQuestion = {
 };
 const openQuestion = {
   id: 12,
+  ...seen,
   difficulty: 3,
   answer_type: "open",
   text: "Give the matrix of the identity map.",
@@ -189,9 +192,9 @@ test("a wrong exercise comes back at the end, then the results show", async ({
     page.getByRole("link", { name: "Next concept: Vector" })
   ).toHaveAttribute("href", "/subjects/2/concepts/4/lesson");
   expect(attempts).toEqual([
-    { selected_choices: [1], dont_know: false, confidence: 0.9 },
+    { ...seen, selected_choices: [1], dont_know: false, confidence: 0.9 },
     expect.objectContaining({ text: "Ones on the diagonal", drawing: null }),
-    { selected_choices: [0, 2], dont_know: false, confidence: 1 }
+    { ...seen, selected_choices: [0, 2], dont_know: false, confidence: 1 }
   ]);
 
   await button(page, "Practice again").click();
@@ -502,9 +505,9 @@ test("a reported exercise leaves the session until its correction is ready", asy
   await page.route("**/api/concepts/5/exercises", route =>
     route.fulfill({ json: lists.exercises })
   );
-  const reports: string[] = [];
+  const reports: object[] = [];
   await page.route("**/api/exercises/*/report", route => {
-    reports.push(route.request().postDataJSON().text);
+    reports.push(route.request().postDataJSON());
     const id = Number(route.request().url().split("/").at(-2));
     lists.exercises = lists.exercises.map(item =>
       "id" in item && item.id === id ? { ...item, correcting: true } : item
@@ -527,9 +530,16 @@ test("a reported exercise leaves the session until its correction is ready", asy
   await button(page, "Report an error").click();
   await button(page, "Send the report").click();
   await expect(question).toHaveText("The model examines your report");
-  expect(reports).toEqual(["A translation is linear.", ""]);
+  expect(reports).toEqual([
+    { variant: 0, text: "A translation is linear." },
+    { variant: 0, text: "" }
+  ]);
 
-  const corrected = { ...choiceQuestion, id: 13, text: "Which are linear?" };
+  const corrected = {
+    ...choiceQuestion,
+    variant: 1,
+    text: "Which are linear?"
+  };
   lists.exercises = [{ ...openQuestion, correcting: true }, corrected];
   await expect(
     page.getByText("The corrected exercise is ready.")
@@ -544,6 +554,68 @@ test("a reported exercise leaves the session until its correction is ready", asy
     page.getByText("The model did not correct the exercise.")
   ).toBeVisible();
   await expect(page.getByText("Exercise 1 of 2")).toBeVisible();
+});
+
+test("a failed exercise comes back with a new question, or with the same one if no new one is ready", async ({
+  page
+}) => {
+  const texts = ["Which maps are linear?", "Which maps have an inverse?"];
+  let present: object = { ...choiceQuestion, text: texts[0] };
+  const attempts = await openPage(page, [present]);
+  await page.route("**/api/concepts/5/exercises", route =>
+    route.fulfill({ json: [present] })
+  );
+  const question = page.getByRole("heading", { level: 2 }).first();
+
+  await button(page, "I don’t know").click();
+  present = { ...present, attempts: 1 };
+  await button(page, "Try again").click();
+  await expect(page.getByText("new try")).toBeVisible();
+  await expect(question).toHaveText(texts[0]!);
+  await expect(question).toBeFocused();
+
+  await button(page, "I don’t know").click();
+  present = { ...present, text: texts[1], variant: 1, attempts: 2 };
+  await expect(button(page, "Try again")).toBeVisible();
+  await expect(question).toHaveText(texts[0]!);
+  await button(page, "Try again").click();
+  await expect(question).toHaveText(texts[1]!);
+
+  await page.getByRole("checkbox", { name: "A rotation" }).click();
+  await page.getByRole("checkbox", { name: "A reflection" }).click();
+  await button(page, "Check the answer").click();
+  present = { ...present, text: "Not seen", variant: 2, attempts: 3 };
+  await button(page, "Show the results").click();
+  await expect(page.getByText(texts[1]!)).toBeVisible();
+  await expect(page.getByText("Not seen")).toHaveCount(0);
+  expect(attempts).toMatchObject([
+    { variant: 0, attempts: 0 },
+    { variant: 0, attempts: 1 },
+    { variant: 1, attempts: 2 }
+  ]);
+});
+
+test("the page shows the present question if the answered one is too old", async ({
+  page
+}) => {
+  await openPage(page, [choiceQuestion]);
+  await page.route("**/api/exercises/11/attempts", route =>
+    route.fulfill({ status: 409, json: { detail: "The exercise changed." } })
+  );
+  const present = { ...choiceQuestion, variant: 3, text: "Which are linear?" };
+  await page.route("**/api/concepts/5/exercises", route =>
+    route.fulfill({ json: [present] })
+  );
+  await page.getByRole("checkbox").first().click();
+  await button(page, "Check the answer").click();
+  await expect(page.getByText("The exercise changed.")).toBeVisible();
+  const question = page.getByRole("heading", { level: 2 }).first();
+  await expect(question).toHaveText("Which are linear?");
+  await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(0);
+
+  await page.unroute("**/api/exercises/11/attempts");
+  await button(page, "I don’t know").click();
+  await expect(page.getByText("Here is the solution")).toBeVisible();
 });
 
 test.describe("on a phone", () => {

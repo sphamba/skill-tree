@@ -60,7 +60,7 @@
           :states="
             session!.exercises.map(item => exerciseState(session!, item))
           "
-          :present="session!.exercises.indexOf(exercise)"
+          :present="position"
         />
         <missing-concepts
           v-if="missing.length && isFirst"
@@ -196,6 +196,7 @@
           class="full-width"
           :icon-right="symRoundedArrowForward"
           :label="nextLabel"
+          :loading="busy"
           @click="next"
         />
       </div>
@@ -255,6 +256,7 @@ import {
   removeExercise,
   startSession,
   startStrengthening,
+  updateExercise,
   type Session
 } from "@/session";
 
@@ -269,14 +271,17 @@ const {
   strengthen?: boolean;
 }>();
 
+const loadExercises = () =>
+  api("get", "/api/concepts/{concept_id}/exercises", {
+    path: { concept_id: conceptId }
+  });
+
 const { data, error, load, refresh } = useLoad(async () => {
   const [tree, exercises] = await Promise.all([
     api("get", "/api/subjects/{subject_id}/tree", {
       path: { subject_id: subjectId }
     }),
-    api("get", "/api/concepts/{concept_id}/exercises", {
-      path: { concept_id: conceptId }
-    })
+    loadExercises()
   ]);
   return { tree, exercises };
 });
@@ -303,19 +308,25 @@ const correcting = computed(
 );
 usePolling(refresh, () => correcting.value);
 
+type Exercise = Schemas["ExerciseRead"];
 const session = shallowRef<Session>();
 const exercise = computed(() => session.value?.queue[0]);
 const isFirst = computed(
   () => !Object.keys(session.value?.scores ?? {}).length
 );
+const position = computed(
+  () =>
+    session.value?.exercises.findIndex(({ id }) => id === exercise.value?.id) ??
+    -1
+);
 const subtitle = computed(() => {
   if (!session.value?.exercises.length) return "";
   if (!exercise.value) return "Results";
   const { exercises } = session.value;
-  const position = `Exercise ${exercises.indexOf(exercise.value) + 1} of ${exercises.length}`;
+  const text = `Exercise ${position.value + 1} of ${exercises.length}`;
   return exerciseState(session.value, exercise.value) === "failed"
-    ? `${position}, new try`
-    : position;
+    ? `${text}, new try`
+    : text;
 });
 
 const emptyAnswer = () => ({
@@ -367,6 +378,10 @@ async function start() {
 }
 void start();
 
+/** The present variant of an exercise, for its next try. */
+const loadVariant = async (id: number) =>
+  (await loadExercises()).find(item => item.id === id);
+
 async function send(unknown: boolean) {
   const asked = exercise.value;
   if (!asked || busy.value) return;
@@ -381,13 +396,33 @@ async function send(unknown: boolean) {
           text: text.trim() || null,
           drawing: strokes.length ? drawingImage(strokes) : null
         };
+    const seen = { variant: asked.variant, attempts: asked.attempts };
     result.value = await api("post", "/api/exercises/{exercise_id}/attempts", {
       path: { exercise_id: asked.id },
       body: unknown
-        ? { dont_know: true, confidence: 1 }
-        : { ...given, dont_know: false, confidence: confidence / 100 }
+        ? { ...seen, dont_know: true, confidence: 1 }
+        : {
+            ...seen,
+            ...given,
+            dont_know: false,
+            confidence: confidence / 100
+          }
     });
-  } catch (reason) {
+  } catch (attemptReason) {
+    let reason = attemptReason;
+    if (!closed && reason instanceof ApiError && reason.status === 409) {
+      notifyError(reason);
+      try {
+        const variant = await loadVariant(asked.id);
+        if (variant && session.value) {
+          session.value = updateExercise(session.value, variant);
+        }
+        await showQuestion();
+        return;
+      } catch (loadReason) {
+        reason = loadReason;
+      }
+    }
     sendError.value = `The app did not check your answer. ${errorMessage(reason)}`;
     if (closed) notifyError(new ApiError(sendError.value));
   } finally {
@@ -406,15 +441,15 @@ async function showQuestion() {
 
 /** The learner continues with the other exercises during the correction. */
 function report() {
-  const { id } = exercise.value!;
+  const { id, variant } = exercise.value!;
   askReport(
-    "The model compares the exercise with the sources. If it finds an error, a corrected exercise replaces this one. You can continue with the other exercises.",
+    "The model compares the exercise with the sources. If it finds an error, it corrects the exercise. You can continue with the other exercises.",
     false
   ).onOk(async (text: string) => {
     try {
       await api("post", "/api/exercises/{exercise_id}/report", {
         path: { exercise_id: id },
-        body: { text }
+        body: { variant, text }
       });
     } catch (reason) {
       notifyError(reason);
@@ -444,25 +479,34 @@ watch(data, (value, old) => {
       !value.exercises.some(item => item.id === id && item.correcting)
   );
   if (!session.value || !ready?.length) return;
-  for (const { id } of ready) {
-    const kept = value.exercises.find(item => item.id === id);
-    if (kept?.correction_error) {
+  const corrected = new Set<number>();
+  for (const { id, variant } of ready) {
+    const item = value.exercises.find(item => item.id === id);
+    if (!item) continue;
+    if (item.correction_error) {
       notifyError(
         new ApiError(
-          `The model did not correct the exercise. ${kept.correction_error}`
+          `The model did not correct the exercise. ${item.correction_error}`
         )
       );
-    } else {
+    } else if (item.variant === variant) {
       Notify.create(
-        kept
-          ? "The model found no error, so the exercise did not change. If you are sure, report the error again with more details."
-          : "The corrected exercise is ready."
+        "The model found no error, so the exercise did not change. If you are sure, report the error again with more details."
       );
+    } else {
+      corrected.add(id);
+      Notify.create("The corrected exercise is ready.");
     }
   }
   // The results stay until the learner starts again.
   if (exercise.value || !session.value.exercises.length) {
-    session.value = addExercises(session.value, value.exercises);
+    session.value = addExercises(
+      session.value,
+      value.exercises.map(item => ({
+        ...item,
+        passed: item.passed && !corrected.has(item.id)
+      }))
+    );
   }
 });
 
@@ -483,8 +527,22 @@ function record() {
 
 async function next(event: Event) {
   // The second click of a double click on "Check the answer" must not hide the feedback.
-  if ((event as MouseEvent).detail > 1) return;
+  if ((event as MouseEvent).detail > 1 || busy.value) return;
+  const { queue, scores } = recordScore(session.value!, result.value!.score);
+  let variant: Exercise | undefined;
+  if (queue[0] && scores[queue[0].id]) {
+    busy.value = true;
+    try {
+      variant = await loadVariant(queue[0].id);
+    } catch (reason) {
+      notifyError(reason);
+      return;
+    } finally {
+      busy.value = false;
+    }
+  }
   record();
+  if (variant) session.value = updateExercise(session.value!, variant);
   await showQuestion();
 }
 

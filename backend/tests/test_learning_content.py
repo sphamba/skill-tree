@@ -27,11 +27,8 @@ from api.models import (
 )
 from api.models.exercise import (
     Choice,
-    FixedExercise,
     MultipleChoiceQuestion,
     OpenQuestion,
-    PromptExercise,
-    ScriptExercise,
 )
 from api.models.lesson import EquationIllustration, ImageIllustration
 from api.models.source import SourceKind, TextBox
@@ -86,9 +83,7 @@ async def make_exercise(session: AsyncSession) -> Exercise:
     concept = await make_concept(session)
     return await save(
         session,
-        Exercise(
-            concept_id=key(concept), difficulty=1, content=FixedExercise(question=OPEN)
-        ),
+        Exercise(concept_id=key(concept), difficulty=1, question=OPEN),
     )
 
 
@@ -242,21 +237,15 @@ async def test_database_refuses_incorrect_links(session: AsyncSession) -> None:
 
 async def test_json_content_and_generated_columns(session: AsyncSession) -> None:
     concept_id = key(await make_concept(session))
-    contents = [
-        (FixedExercise(question=CHOICE), "fixed", "multiple_choice"),
-        (ScriptExercise(answer_type="open", script="..."), "script", "open"),
-        (PromptExercise(prompt="Ask.", question=OPEN), "prompt", "open"),
-    ]
-    for content, origin, answer_type in contents:
-        exercise = await save(
-            session, Exercise(concept_id=concept_id, difficulty=5, content=content)
-        )
-        await session.refresh(exercise)
-        assert exercise.content == content
-        assert (exercise.origin, exercise.answer_type) == (origin, answer_type)
-        exercise.content = FixedExercise(question=OPEN)
-        await session.flush()
-        assert (exercise.origin, exercise.answer_type) == ("fixed", "open")
+    exercise = await save(
+        session, Exercise(concept_id=concept_id, difficulty=5, question=CHOICE)
+    )
+    await session.refresh(exercise)
+    assert (exercise.question, exercise.variant) == (CHOICE, None)
+    assert exercise.answer_type == "multiple_choice"
+    exercise.question = OPEN
+    await session.flush()
+    assert exercise.answer_type == "open"
 
     lesson = await save(session, Lesson(concept_id=concept_id))
     page = await save(
@@ -278,10 +267,10 @@ async def test_json_content_and_generated_columns(session: AsyncSession) -> None
 
 async def test_incorrect_json_content_is_refused(session: AsyncSession) -> None:
     concept_id = key(await make_concept(session))
-    with pytest.raises(StatementError, match="question"):
+    with pytest.raises(StatementError, match="reference_answer"):
         async with session.begin_nested():
-            content: Any = {"origin": "prompt", "prompt": "Ask."}
-            row = Exercise(concept_id=concept_id, difficulty=1, content=content)
+            question: Any = {"answer_type": "open", "text": "Why?"}
+            row = Exercise(concept_id=concept_id, difficulty=1, question=question)
             await save(session, row)
     with pytest.raises(ValidationError, match="must be correct"):
         MultipleChoiceQuestion(text="?", choices=(Choice(text="a", correct=False),) * 2)

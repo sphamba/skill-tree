@@ -25,9 +25,12 @@ from api.services.exercises import (
     EXERCISES_PER_CONCEPT,
     add_exercises,
     correct_exercise,
+    select_reported_variant,
 )
 from api.services.lessons import correct_lesson, write_lesson
 from api.services.llm import InvalidAnswerError
+from api.services.sandbox import ScriptError
+from api.services.variants import make_variant
 from api.services.writer import REQUIREMENTS, Work, WorkState
 
 logger = logging.getLogger(__name__)
@@ -39,6 +42,8 @@ MAX_SERVICE_ERRORS = 5
 _tasks: dict[int, asyncio.Task[Exception | None]] = {}
 _corrections: dict[int, asyncio.Task[None]] = {}
 """The tasks that correct an exercise, by its id."""
+_variants: dict[int, asyncio.Task[None]] = {}
+"""The tasks that make the next variant of an exercise, by its id."""
 _work: dict[int, Work] = {}
 """The present work of the tasks, by the id of the concept."""
 
@@ -109,7 +114,9 @@ async def _lock_concept(session: AsyncSession, concept_id: int) -> Concept:
     return concept
 
 
-async def report_exercise(session: AsyncSession, exercise_id: int, report: str) -> None:
+async def report_exercise(
+    session: AsyncSession, exercise_id: int, variant: int, report: str
+) -> None:
     """Request the correction of an exercise, or continue a failed request."""
     # The session can contain the row from before the lock.
     exercise = await session.get_one(
@@ -119,16 +126,29 @@ async def report_exercise(session: AsyncSession, exercise_id: int, report: str) 
         not exercise.report_error or exercise_id in _corrections
     ):
         raise ContentStateError("The model already corrects this exercise.")
+    select_reported_variant(exercise, variant)
     exercise.report = report or exercise.report or ""
     exercise.report_error = None
     await session.commit()
 
 
 def start_correction(exercise_id: int) -> asyncio.Task[None]:
+    if variant := _variants.get(exercise_id):
+        variant.cancel()
     task = asyncio.create_task(when_available(lambda: _correct(exercise_id)))
     _corrections[exercise_id] = task
     task.add_done_callback(lambda _: _corrections.pop(exercise_id, None))
     return task
+
+
+def start_variant(exercise_id: int) -> None:
+    """Make the next variant, if no task does it already."""
+    if exercise_id in _variants:
+        return
+    with priority.set(Priority.REQUEST):
+        task = asyncio.create_task(when_available(lambda: _make_variant(exercise_id)))
+    _variants[exercise_id] = task
+    task.add_done_callback(lambda _: _variants.pop(exercise_id, None))
 
 
 def start(
@@ -190,14 +210,19 @@ async def start_interrupted() -> None:
 
 
 async def stop() -> None:
-    await stop_work(_tasks, _corrections)
+    await stop_work(_tasks, {**_corrections, **_variants})
 
 
 async def stop_work(concept_ids: Iterable[int], exercise_ids: Iterable[int]) -> None:
     """Stop the work on the content of these concepts and on these exercises."""
     tasks = [
         *(_tasks[key] for key in concept_ids if key in _tasks),
-        *(_corrections[key] for key in exercise_ids if key in _corrections),
+        *(
+            tasks[key]
+            for tasks in (_corrections, _variants)
+            for key in exercise_ids
+            if key in tasks
+        ),
     ]
     for task in tasks:
         task.cancel()
@@ -258,7 +283,9 @@ async def _write(concept_id: int) -> Exception | None:
 async def _correct(exercise_id: int) -> None:
     try:
         with priority.set(Priority.LEARNER):
-            await correct_exercise(exercise_id)
+            is_changed = await correct_exercise(exercise_id)
+        if is_changed:
+            start_variant(exercise_id)
         return
     except (InvalidAnswerError, OpenAIError, ConfigurationError) as error:
         message = str(error)
@@ -276,6 +303,21 @@ async def _correct(exercise_id: int) -> None:
             .values(report_error=message)
         )
         await session.commit()
+
+
+async def _make_variant(exercise_id: int) -> None:
+    try:
+        await make_variant(exercise_id)
+    except (
+        InvalidAnswerError,
+        OpenAIError,
+        ConfigurationError,
+        ScriptError,
+    ) as error:
+        logger.warning("No new variant for exercise %d: %s", exercise_id, error)
+    except Exception:
+        if await exists(Exercise, exercise_id):
+            logger.exception("No new variant for exercise %d", exercise_id)
 
 
 async def write_missing(subject_id: int) -> list[str]:

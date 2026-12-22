@@ -18,6 +18,7 @@ def exercise_progress() -> Subquery:
             Completion.exercise_id,
             func.bool_or(col(Completion.score) >= PASSING_SCORE).label("passed"),
             func.max(Completion.completed_at).label("last_attempt_at"),
+            func.count(col(Completion.id)).label("attempts"),
         )
         .where(col(Completion.exercise_id).is_not(None))
         .group_by(col(Completion.exercise_id))
@@ -28,8 +29,7 @@ def exercise_progress() -> Subquery:
 def concept_progress() -> Subquery:
     """The number of exercises and passed exercises of each concept.
 
-    A concept is completed if it has one or more exercises and all are passed. Script
-    exercises do not count, because the app cannot run them yet.
+    A concept is completed if it has one or more exercises and all are passed.
     """
     progress = exercise_progress()
     exercises = func.count(col(Exercise.id))
@@ -42,13 +42,7 @@ def concept_progress() -> Subquery:
             and_(exercises > 0, exercises == passed).label("completed"),
         )
         .select_from(Concept)
-        .outerjoin(
-            Exercise,
-            and_(
-                col(Exercise.concept_id) == col(Concept.id),
-                col(Exercise.origin) != "script",
-            ),
-        )
+        .outerjoin(Exercise, col(Exercise.concept_id) == col(Concept.id))
         .outerjoin(progress, progress.c.exercise_id == col(Exercise.id))
         .group_by(col(Concept.id))
         .subquery()

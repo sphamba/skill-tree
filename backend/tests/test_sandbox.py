@@ -224,6 +224,25 @@ async def test_scripts_do_not_run_without_a_sandbox(no_tool: None) -> None:
         await run_script("print(1)", 1)
 
 
+async def test_two_scripts_run_at_the_same_time(
+    permitted: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    active: list[int] = []
+    most = 0
+
+    async def run(script: str, seed: int, *_: object) -> str:
+        nonlocal most
+        active.append(seed)
+        most = max(most, len(active))
+        await asyncio.sleep(0.01)
+        active.remove(seed)
+        return ""
+
+    monkeypatch.setattr(sandbox, "_run", run)
+    await asyncio.gather(*(run_script("", seed) for seed in range(5)))
+    assert most == sandbox.PARALLEL_SCRIPTS
+
+
 async def test_the_variable_permits_scripts_without_a_sandbox(
     permitted: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:

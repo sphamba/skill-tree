@@ -38,34 +38,6 @@ Question = Annotated[
 ]
 
 
-class FixedExercise(Content):
-    origin: Literal["fixed"] = "fixed"
-    question: Question
-
-
-class ScriptExercise(Content):
-    """The Python script makes a new question for each attempt."""
-
-    origin: Literal["script"] = "script"
-    answer_type: Literal["multiple_choice", "open"]
-    script: Text
-
-
-class PromptExercise(Content):
-    """An LLM makes a new question from the prompt. Without an LLM, the app uses the
-    computed question."""
-
-    origin: Literal["prompt"] = "prompt"
-    prompt: Text
-    question: Question
-
-
-ExerciseContent = Annotated[
-    FixedExercise | ScriptExercise | PromptExercise,
-    ContentField(discriminator="origin"),
-]
-
-
 class Exercise(SQLModel, table=True):
     __table_args__ = (CheckConstraint("difficulty BETWEEN 1 AND 5", name="difficulty"),)
     __mapper_args__ = {"eager_defaults": True}
@@ -73,25 +45,34 @@ class Exercise(SQLModel, table=True):
     id: int | None = primary_key()
     concept_id: int = Field(foreign_key="concept.id", ondelete="CASCADE", index=True)
     difficulty: int
-    content: ExerciseContent = Field(sa_type=ValidatedJSON(ExerciseContent))
+    question: Question = Field(sa_type=ValidatedJSON(Question))
+    """The first variant. Only a correction changes it."""
+    script: str | None = None
+    """The Python script that makes the variants. Without it, an LLM makes them."""
+    variant: Question | None = Field(default=None, sa_type=ValidatedJSON(Question))
+    """The present variant, or None if this is the first one."""
+    previous_variant: Question | None = Field(
+        default=None, sa_type=ValidatedJSON(Question)
+    )
+    """The variant before, because the learner can still read it."""
+    variant_number: int = 0
+    """The number of the present variant. The previous one has the number before it."""
     report: str | None = None
     """What the learner reported as wrong, until a correction is ready. The text can be
     empty."""
     report_error: str | None = None
     """The reason why the correction stopped. It continues when this is empty."""
-    origin: str | None = Field(
-        default=None,
-        nullable=False,
-        sa_column_args=[Computed("content ->> 'origin'", persisted=True)],
-    )
     answer_type: str | None = Field(
         default=None,
         nullable=False,
-        sa_column_args=[
-            Computed(
-                "coalesce(content ->> 'answer_type', "
-                "content -> 'question' ->> 'answer_type')",
-                persisted=True,
-            )
-        ],
+        sa_column_args=[Computed("question ->> 'answer_type'", persisted=True)],
     )
+
+    @property
+    def present_variant(self) -> Question:
+        return self.variant or self.question
+
+    def show(self, variant: Question) -> None:
+        self.previous_variant = self.present_variant
+        self.variant = variant
+        self.variant_number += 1

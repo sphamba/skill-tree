@@ -15,6 +15,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from api.config import ConfigurationError, get_settings
 from api.db import get_engine, when_available
 from api.services import content, ingestion
+from api.services.variants import VariantChangedError
 from api.views import concepts, exercises, health, ingestions, sources, subjects
 
 logger = logging.getLogger(__name__)
@@ -107,6 +108,7 @@ app.include_router(api_router)
 
 @app.exception_handler(ingestion.IngestionStateError)
 @app.exception_handler(content.ContentStateError)
+@app.exception_handler(VariantChangedError)
 async def handle_wrong_state(request: Request, error: Exception) -> JSONResponse:
     return JSONResponse({"detail": str(error)}, status.HTTP_409_CONFLICT)
 

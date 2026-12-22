@@ -8,7 +8,7 @@ from sqlmodel import SQLModel
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from api.models import Completion, Concept, Exercise, Subject, Theme
-from api.models.exercise import FixedExercise, OpenQuestion
+from api.models.exercise import OpenQuestion
 from api.services.repetition import _grade, memory
 from api.views.subjects import read_tree
 
@@ -131,7 +131,7 @@ async def test_due_concepts_have_the_most_urgent_first(session: AsyncSession) ->
             exercise = Exercise(
                 concept_id=concept,
                 difficulty=1,
-                content=FixedExercise(question=question),
+                question=question,
             )
             exercises.append(await save(exercise))
         for ago in days:
@@ -156,7 +156,7 @@ async def test_due_concepts_have_the_most_urgent_first(session: AsyncSession) ->
     assert await to_strengthen() == [oldest, failed, old]
 
     await session.delete(replaced)
-    new = Exercise(concept_id=oldest, difficulty=1, content=replaced.content)
+    new = Exercise(concept_id=oldest, difficulty=1, question=replaced.question)
     await save(new)
     assert await to_strengthen() == [failed, old]
     session.add_all(tries(now, [(new.id or 0, 1, 1)]))

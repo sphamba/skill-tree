@@ -28,7 +28,7 @@ from api.models import (
     SubjectSource,
     Theme,
 )
-from api.models.exercise import FixedExercise
+from api.models.exercise import MultipleChoiceQuestion
 from api.models.ingestion import IngestionStep, PageResult
 from api.models.source import SourceKind, TextBox
 from api.models.types import EMBEDDING_DIMENSIONS, Box
@@ -41,6 +41,7 @@ from api.services import (
     lessons,
     llm,
     sources,
+    variants,
     writer,
 )
 from api.services.ingestion import IngestionStateError, new_session
@@ -147,7 +148,8 @@ def answer(kind: str, prompt: str) -> dict[str, Any]:
         return {"themes": [{"title": "Basics", "concepts": keys}]}
     if kind == "ExerciseAnswer":
         count = int(prompt.partition("Number of exercises: ")[2][0])
-        return {"exercises": [question(number) for number in range(1, count + 1)]}
+        items = [question(number) for number in range(1, count + 1)]
+        return {"exercises": [item | {"calculated": False} for item in items]}
     if kind == "LessonAnswer":
         equation = {
             "kind": "equation",
@@ -302,10 +304,6 @@ async def test_ingestion_from_pages_to_exercises(
         assert await count(session, Exercise) == 10
         references = (await session.exec(select(SourceReference))).all()
         assert sum(item.exercise_id is not None for item in references) == 10
-        first = (
-            await session.exec(select(Exercise).order_by(col(Exercise.id)))
-        ).first()
-        assert first and isinstance(first.content, FixedExercise)
 
 
 async def test_second_document_changes_approved_concepts(
@@ -722,7 +720,7 @@ async def test_invalid_description_keeps_the_draft_text(
 async def test_invalid_exercise_does_not_remove_the_others(
     model: FakeModel, ids: tuple[int, int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(exercises.random, "sample", lambda items, _: items[::-1])
+    monkeypatch.setattr(variants.random, "sample", lambda items, _: items[::-1])
 
     def one_without_answer(kind: str, prompt: str) -> dict[str, Any]:
         result = answer(kind, prompt)
@@ -744,10 +742,9 @@ async def test_invalid_exercise_does_not_remove_the_others(
         rows = (await session.exec(select(Exercise).order_by(col(Exercise.id)))).all()
     assert len(rows) == 8
     first_correct = [
-        item.content.question.choices[0].correct
+        item.question.choices[0].correct
         for item in rows
-        if isinstance(item.content, FixedExercise)
-        and item.content.question.answer_type == "multiple_choice"
+        if isinstance(item.question, MultipleChoiceQuestion)
     ]
     # The exercise of the document keeps its order. The others are mixed.
     assert first_correct == [True, *[False] * 5]
@@ -892,6 +889,7 @@ def test_prompts_have_no_unfilled_fields() -> None:
         extraction.PROMPT,
         exercises.PROMPT,
         exercises.CORRECTION_PROMPT,
+        variants.VARIANT_PROMPT,
         lessons.PROMPT,
         lessons.CORRECTION_PROMPT,
         lessons.REPLACEMENT_PROMPT,

@@ -9,6 +9,7 @@ import {
   sessionResults,
   startSession,
   startStrengthening,
+  updateExercise,
   verdict,
   type Session
 } from "@/session";
@@ -70,6 +71,18 @@ test("a failed exercise comes back at the end until it is passed", () => {
   expect(exercises.map(({ tries }) => tries)).toEqual([3, 1, 2]);
   expect(passed).toBe(3);
   expect(firstScore).toBe(50);
+});
+
+test("the next try has the new question, and the results have the answered one", () => {
+  const first = exercise(1, false, { text: "Old?", variant: 0 });
+  const second = { ...first, text: "New?", variant: 1 };
+  let session = recordScore(startSession([first, exercise(2)]), 0);
+  session = updateExercise(session, second);
+  expect(session.queue).toEqual([exercise(2), second]);
+  expect(session.exercises[0]).toEqual(first);
+  session = recordScore(recordScore(session, 1), 1);
+  expect(session.exercises).toEqual([second, exercise(2)]);
+  expect(sessionResults(session).exercises[0]!.tries).toBe(2);
 });
 
 test("a reported exercise leaves the session, and its correction comes at the end", () => {

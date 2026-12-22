@@ -28,7 +28,6 @@ from api.models import (
     SubjectSource,
     Theme,
 )
-from api.models.exercise import FixedExercise
 from api.models.ingestion import (
     OPEN_STEPS,
     Draft,
@@ -743,7 +742,7 @@ async def approve(session: AsyncSession, ingestion_id: int) -> Ingestion:
         exercise = Exercise(
             concept_id=ids[item.concept],
             difficulty=item.difficulty,
-            content=FixedExercise(question=item.question),
+            question=item.question,
         )
         session.add(exercise)
         await session.flush()

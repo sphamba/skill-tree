@@ -29,7 +29,7 @@ from api.models import (
     Theme,
 )
 from api.models.concept import ContentRequest
-from api.models.exercise import FixedExercise, OpenQuestion
+from api.models.exercise import OpenQuestion
 from api.models.ingestion import ConceptEdit, Draft, DraftReference, IngestionStep
 from api.models.source import SourceKind
 from api.models.types import EMBEDDING_DIMENSIONS, Box
@@ -45,6 +45,7 @@ DIAGRAM = (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">'
     '<circle cx="200" cy="150" r="40" stroke="line"/></svg>'
 )
+SEEN = {"variant": 0}
 SERVICE_ERROR = APIConnectionError(request=httpx2.Request("POST", "http://llm.test"))
 
 
@@ -66,11 +67,19 @@ def question(number: int, passages: list[int]) -> dict[str, Any]:
     choice = {"text": "Yes", "correct": True, "explanation": ""}
     return {
         "question": f"Question {number}?",
-        "choices": [choice, choice | {"correct": False}] if number % 2 else [],
+        "choices": [choice, choice | {"text": "No", "correct": False}]
+        if number % 2
+        else [],
         "answer": "" if number % 2 else "Answer",
         "difficulty": number,
         "passages": passages,
     }
+
+
+def variant(number: int) -> dict[str, Any]:
+    fields = question(number, [])
+    del fields["difficulty"], fields["passages"]
+    return fields | {"solution": "Steps"}
 
 
 class FakeModel:
@@ -102,7 +111,8 @@ class FakeModel:
         role: llm.Role,
     ) -> str:
         kind = response_format["json_schema"]["name"]
-        assert role == ("drawer" if kind == "DrawingAnswer" else "writer")
+        roles = {"DrawingAnswer": "drawer", "VariantAnswer": "recipe"}
+        assert role == roles.get(kind, "writer")
         prompt = str(list(messages)[1:])
         self.calls.append(kind)
         self.prompts.append(prompt)
@@ -116,8 +126,13 @@ class FakeModel:
         if kind == "ExerciseAnswer" and kind not in self.answers:
             count = int(prompt.partition("Number of exercises: ")[2][0])
             passages = [] if "Passages: (none)" in prompt else [0]
-            items = [question(number, passages) for number in range(1, count + 1)]
+            items = [
+                question(number, passages) | {"calculated": False}
+                for number in range(1, count + 1)
+            ]
             return json.dumps({"exercises": items})
+        if kind == "VariantAnswer" and kind not in self.answers:
+            return json.dumps(variant(6 if "Write an open question" in prompt else 7))
         answer = self.answers[kind]
         if isinstance(answer, list):
             answer = answer.pop(0)
@@ -587,10 +602,8 @@ async def test_approved_ingestion_writes_missing_content(
 
     monkeypatch.setattr(ingestion, "add_missing_icons", add_missing_icons)
     async with new_session() as session:
-        content_row = FixedExercise(
-            question=OpenQuestion(text="Why?", reference_answer="Because.")
-        )
-        session.add(Exercise(concept_id=data.basic, difficulty=1, content=content_row))
+        why = OpenQuestion(text="Why?", reference_answer="Because.")
+        session.add(Exercise(concept_id=data.basic, difficulty=1, question=why))
         await session.commit()
     ingestion_id = await add_ingestion(data, IngestionStep.EXERCISES, Draft())
 
@@ -877,23 +890,23 @@ async def list_exercises(
     return {item["id"]: item for item in response.json()}
 
 
-async def test_report_replaces_one_exercise(
+async def test_report_corrects_the_first_variant(
     model: FakeModel, data: Data, http: httpx2.AsyncClient
 ) -> None:
     await write(data.concept)
-    old, *others = await add_attempts(data.concept)
+    old, *_ = await add_attempts(data.concept)
     before = await list_exercises(http, data.concept)
     path = f"/exercises/{old.id}/report"
-    assert (await http.post(path, json={"text": "x" * 501})).status_code == 422
-    assert (await http.post("/exercises/0/report", json={})).status_code == 404
+    assert (await http.post(path, json=SEEN | {"text": "x" * 501})).status_code == 422
+    assert (await http.post("/exercises/0/report", json=SEEN)).status_code == 404
 
     model.gate.clear()
     model.prompts.clear()
     model.answers["ExerciseCorrection"] = [
-        {"finding": "", "exercise": question(2, [0])},
+        {"finding": "", "error": "original", "exercise": question(2, [0])},
         SERVICE_ERROR,
     ]
-    body = {"text": ' "No" is correct '}
+    body = SEEN | {"text": ' "No" is correct '}
     responses = await asyncio.gather(*(http.post(path, json=body) for _ in range(2)))
     assert sorted(response.status_code for response in responses) == [202, 409]
     assert (await list_exercises(http, data.concept))[old.id or 0]["correcting"]
@@ -906,27 +919,30 @@ async def test_report_replaces_one_exercise(
 
     # The new try keeps the report, and it continues after a restart.
     model.gate.clear()
-    assert (await http.post(path, json={})).status_code == 202
+    assert (await http.post(path, json=SEEN)).status_code == 202
     await model.wait_for_calls(1)
     await content.stop()
     model.gate.set()
     model.answers["ExerciseCorrection"] = {
         "finding": "",
-        "exercise": question(5, [0]) | {"question": "New?"},
+        "error": "original",
+        "exercise": question(5, [0]) | {"question": "Correct?"},
     }
     await content.start_interrupted()
     await asyncio.gather(*content._corrections.values())
-    prompt = model.prompts[-1]
+    model_prompts = [item for item in model.prompts if "Report of the learner" in item]
+    await asyncio.gather(*content._variants.values())
+    prompt = model_prompts[-1]
     assert 'Report of the learner: "\\\\"No\\\\" is correct"' in prompt
     assert "Question 1?" in prompt and '"correct":true' in prompt
     after = await list_exercises(http, data.concept)
-    kept = {row.id or 0 for row in others}
-    assert {key: after[key] for key in kept} == {key: before[key] for key in kept}
-    [new] = [item for key, item in after.items() if key not in kept]
-    assert (new["text"], new["difficulty"], new["passed"]) == ("New?", 1, False)
-    assert new["id"] != old.id and not new["correcting"]
-    attempt = await http.post(f"/exercises/{old.id}/attempts", json={"dont_know": True})
-    assert attempt.status_code == 404
+    new, shown_before = after.pop(old.id or 0), before.pop(old.id or 0)
+    assert after == before
+    assert (new["text"], new["variant"]) == ("Question 7?", 2)
+    same = ("difficulty", "passed", "attempts", "correcting")
+    assert [new[name] for name in same] == [shown_before[name] for name in same]
+    [row, *_] = await exercises(data.concept)
+    assert (row.id, row.question.text) == (old.id, "Correct?")
 
 
 async def test_report_without_an_error_keeps_the_exercise(
@@ -935,8 +951,13 @@ async def test_report_without_an_error_keeps_the_exercise(
     await write(data.concept)
     old, *_ = await add_attempts(data.concept)
     before = await list_exercises(http, data.concept)
-    model.answers["ExerciseCorrection"] = {"finding": "Correct.", "exercise": None}
-    assert (await http.post(f"/exercises/{old.id}/report", json={})).status_code == 202
+    model.answers["ExerciseCorrection"] = {
+        "finding": "Correct.",
+        "error": "none",
+        "exercise": None,
+    }
+    path = f"/exercises/{old.id}/report"
+    assert (await http.post(path, json=SEEN)).status_code == 202
     await content._corrections[old.id or 0]
     assert await list_exercises(http, data.concept) == before
     assert model.priorities["ExerciseCorrection"] == Priority.LEARNER
@@ -967,7 +988,7 @@ async def test_deletion_of_a_subject_stops_its_work(
     path = f"/concepts/{data.outside}/lesson"
     assert (await http.post(path, json={})).status_code == 202
     path = f"/exercises/{exercise.id}/report"
-    assert (await http.post(path, json={})).status_code == 202
+    assert (await http.post(path, json=SEEN)).status_code == 202
     await model.wait_for_calls(3)
 
     try:
@@ -997,11 +1018,12 @@ async def test_work_of_a_different_process_ends_after_the_deletion(
     [exercise, *_] = await exercises(data.concept)
     model.answers["ExerciseCorrection"] = {
         "finding": "",
+        "error": "original",
         "exercise": question(1, [0]),
     }
     async with new_session() as session:
         await content.request_lesson(session, data.concept, "")
-        await content.report_exercise(session, exercise.id or 0, "")
+        await content.report_exercise(session, exercise.id or 0, 0, "")
     model.gate.clear()
     ingestion_id = await add_ingestion(data, IngestionStep.EXERCISES, Draft())
     tasks = [

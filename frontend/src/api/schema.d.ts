@@ -153,7 +153,7 @@ export interface paths {
         };
         /**
          * List Exercises
-         * @description Return the exercises that the app can run, without their solutions.
+         * @description Return the present variants of the exercises, without their solutions.
          */
         get: operations["list_exercises_api_concepts__concept_id__exercises_get"];
         put?: never;
@@ -175,7 +175,8 @@ export interface paths {
         put?: never;
         /**
          * Create Attempt
-         * @description Score an answer and save the score, but not the answer.
+         * @description Score an answer to a variant and save the score, but not the answer. Then make
+         *     the next variant in the background.
          */
         post: operations["create_attempt_api_exercises__exercise_id__attempts_post"];
         delete?: never;
@@ -197,8 +198,9 @@ export interface paths {
          * Report Exercise
          * @description Examine a reported error in the background.
          *
-         *     A corrected exercise replaces this one and its attempts. The exercise does not
-         *     change if the sources do not confirm the error, or if the correction fails.
+         *     The correction keeps the exercise and its attempts, and gives a new variant. The
+         *     exercise does not change if the sources do not confirm the error, or if the
+         *     correction fails.
          */
         post: operations["report_exercise_api_exercises__exercise_id__report_post"];
         delete?: never;
@@ -460,6 +462,10 @@ export interface components {
          * @description Selected choices, "I don't know", or a text and/or a drawing.
          */
         AttemptInput: {
+            /** Variant */
+            variant: number;
+            /** Attempts */
+            attempts: number;
             /** Selected Choices */
             selected_choices?: number[] | null;
             /** Text */
@@ -769,6 +775,10 @@ export interface components {
             text: string;
             /** Choices */
             choices: string[];
+            /** Variant */
+            variant: number;
+            /** Attempts */
+            attempts: number;
             /** Passed */
             passed: boolean;
             /** Last Attempt At */
@@ -780,6 +790,8 @@ export interface components {
         };
         /** ExerciseReport */
         ExerciseReport: {
+            /** Variant */
+            variant: number;
             /**
              * Text
              * @default
@@ -1557,8 +1569,15 @@ export interface operations {
                     "application/json": components["schemas"]["AttemptResult"];
                 };
             };
-            /** @description The exercise does not exist, or it cannot run. */
+            /** @description The exercise does not exist. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The variant is too old, or it has a newer attempt. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1620,14 +1639,14 @@ export interface operations {
                     "application/json": unknown;
                 };
             };
-            /** @description The exercise does not exist, or it cannot run. */
+            /** @description The exercise does not exist. */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description The model already corrects the exercise. */
+            /** @description The model already corrects it, or it changed. */
             409: {
                 headers: {
                     [name: string]: unknown;

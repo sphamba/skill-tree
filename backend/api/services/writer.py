@@ -17,7 +17,6 @@ from api.models import (
     Subject,
     Theme,
 )
-from api.models.exercise import FixedExercise, PromptExercise
 from api.models.ingestion import DraftConcept
 from api.models.types import Content
 from api.services.extraction import DOCUMENT_IS_DATA
@@ -112,30 +111,44 @@ class ConceptContext:
     theme: str
     required: Sequence[Concept]
     next_titles: Sequence[str]
-    questions: list[str]
-    exercises: int
+    exercises: Sequence[Exercise]
     passages: Sequence[tuple[SourceReference, SourcePart, SourceImage]]
     """Empty if no source explains the concept."""
 
+    @property
+    def questions(self) -> list[str]:
+        return [exercise.question.text for exercise in self.exercises]
+
     def describe(self) -> list[str]:
-        concept = self.concept
         pages = {part.id: part.text for _, part, _ in self.passages}
         content = [
-            f"Write in this language: {self.subject.language}",
-            f"Subject: {self.subject.title}\nTheme: {self.theme}",
-            f"Concept: {concept.title}\n{concept.description}",
+            *self._describe_concept(),
             "The learner already knows these concepts:",
             *(f"{item.title}: {item.description}" for item in self.required),
             "Later concepts that need this concept: "
             + ("; ".join(self.next_titles) or "(none)"),
+            *self._describe_passages(),
         ]
-        if not self.passages:
-            return [
-                *content,
-                "Passages: (none). Use general knowledge that you are sure about.",
-            ]
+        if self.passages:
+            content += ["Full pages, for context:", *list(pages.values())[:MAX_PAGES]]
+        return content
+
+    def describe_briefly(self) -> list[str]:
+        """Without the full pages and the other concepts."""
+        return [*self._describe_concept(), *self._describe_passages()]
+
+    def _describe_concept(self) -> list[str]:
+        concept = self.concept
         return [
-            *content,
+            f"Write in this language: {self.subject.language}",
+            f"Subject: {self.subject.title}\nTheme: {self.theme}",
+            f"Concept: {concept.title}\n{concept.description}",
+        ]
+
+    def _describe_passages(self) -> list[str]:
+        if not self.passages:
+            return ["Passages: (none). Use general knowledge that you are sure about."]
+        return [
             "Passages:",
             *(
                 f"[{i}] Image: {image.caption or 'no caption'}"
@@ -143,8 +156,6 @@ class ConceptContext:
                 else f"[{i}] {passage_text(reference, part)}"
                 for i, (reference, part, image) in enumerate(self.passages)
             ),
-            "Full pages, for context:",
-            *list(pages.values())[:MAX_PAGES],
         ]
 
 
@@ -184,11 +195,6 @@ async def load_context(concept_id: int) -> ConceptContext:
             theme=theme.title,
             required=required.all(),
             next_titles=next_titles.all(),
-            questions=[
-                item.content.question.text
-                for item in exercises
-                if isinstance(item.content, FixedExercise | PromptExercise)
-            ],
-            exercises=len(exercises),
+            exercises=exercises,
             passages=passages.all() if concept.from_sources else [],
         )

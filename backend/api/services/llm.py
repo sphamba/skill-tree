@@ -1,7 +1,8 @@
 import json
 import logging
 import re
-from collections.abc import AsyncIterable, Callable, Iterable, Iterator
+from collections.abc import AsyncIterable, Awaitable, Callable, Iterable, Iterator
+from inspect import isawaitable
 from typing import Annotated, Any, Literal, cast
 
 from openai import (
@@ -167,7 +168,7 @@ def _texts(value: object) -> Iterator[str]:
 
 
 def check_texts(answer: object) -> None:
-    """Refuse JSON texts with control characters, which are usually damaged LaTeX."""
+    """Refuse JSON texts with damaged LaTeX. Control characters usually show it."""
     for text in _texts(answer):
         if match := CONTROL_CHARACTER.search(text):
             part = text[max(0, match.start() - 10) : match.end() + 10]
@@ -179,12 +180,15 @@ def check_texts(answer: object) -> None:
             # An amount of money in one paragraph can look like the start of a formula.
             if sign == "$$" or "\n\n" not in formula:
                 check_formula(formula)
+                braces = re.sub(r"\\.", "", formula)
+                if braces.count("{") != braces.count("}"):
+                    raise ValueError(f"The formula {formula!r} misses a brace.")
 
 
 async def ask[T: BaseModel, R](
     messages: Iterable[ChatCompletionMessageParam],
     answer_type: type[T],
-    accept: Callable[[T], R],
+    accept: Callable[[T], R | Awaitable[R]],
     *,
     role: Role,
     has_formulas: bool = True,
@@ -211,7 +215,8 @@ async def ask[T: BaseModel, R](
             answer = answer_type.model_validate_json(text)
             if has_formulas:
                 check_texts(json.loads(text))
-            return accept(answer)
+            result = accept(answer)
+            return await result if isawaitable(result) else result
         except ValueError as error:
             problem = str(error)
         logger.info("The LLM must correct its answer: %s", problem)

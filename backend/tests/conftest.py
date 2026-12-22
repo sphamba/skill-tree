@@ -12,6 +12,7 @@ from api.config import Settings, get_settings
 from api.db import get_engine
 from api.main import app
 from api.services.calls import call_limit
+from api.services.sandbox import script_limit
 
 TEST_DATABASE = f"{Settings().postgres_db}_test"
 
@@ -34,6 +35,7 @@ def clear_caches() -> Iterator[None]:
     get_settings.cache_clear()
     get_engine.cache_clear()
     call_limit.cache_clear()
+    script_limit.cache_clear()
 
 
 @pytest.fixture

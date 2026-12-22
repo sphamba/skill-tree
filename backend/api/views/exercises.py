@@ -12,7 +12,7 @@ from sqlmodel import select
 
 from api.db import SessionDep
 from api.models import Concept, Exercise, Subject, Theme
-from api.models.exercise import MultipleChoiceQuestion, Question, ScriptExercise
+from api.models.exercise import MultipleChoiceQuestion, Question
 from api.models.types import Fraction
 from api.services import content
 from api.services.answer_drawings import MAX_SIDE, DrawingError, read_drawing
@@ -20,6 +20,7 @@ from api.services.completions import record_attempt, record_dont_know
 from api.services.llm import InvalidAnswerError
 from api.services.references import Reference, load_references
 from api.services.scoring import score_answer
+from api.services.variants import lock_try
 
 router = APIRouter(prefix="/exercises", tags=["exercises"])
 
@@ -38,6 +39,11 @@ AnswerText = Annotated[
 class AttemptInput(BaseModel):
     """Selected choices, "I don't know", or a text and/or a drawing."""
 
+    variant: int
+    """The number of the variant that the learner saw."""
+    attempts: int
+    """The number of attempts of the exercise that the learner saw. Thus, the API can
+    refuse a second attempt of a double click."""
     selected_choices: Annotated[set[int], Field(min_length=1)] | None = None
     text: AnswerText | None = None
     drawing: Annotated[
@@ -64,6 +70,8 @@ class AttemptInput(BaseModel):
 
 
 class ExerciseReport(BaseModel):
+    variant: int
+    """The number of the variant that the learner saw."""
     text: str = Field(default="", max_length=500)
     """What is wrong."""
 
@@ -82,7 +90,8 @@ class AttemptResult(BaseModel):
     status_code=status.HTTP_201_CREATED,
     max_body_size=MAX_BODY_SIZE,
     responses={
-        404: {"description": "The exercise does not exist, or it cannot run."},
+        404: {"description": "The exercise does not exist."},
+        409: {"description": "The variant is too old, or it has a newer attempt."},
         413: {"description": "The request is larger than 1 MiB."},
         502: {"description": "The LLM gave no valid score."},
         503: {"description": "The LLM is not available."},
@@ -91,25 +100,29 @@ class AttemptResult(BaseModel):
 async def create_attempt(
     session: SessionDep, exercise_id: int, data: AttemptInput
 ) -> AttemptResult:
-    """Score an answer and save the score, but not the answer."""
-    row = (
+    """Score an answer to a variant and save the score, but not the answer. Then make
+    the next variant in the background."""
+    language = (
         await session.exec(
-            select(Exercise, Subject)
+            select(Subject.language)
+            .select_from(Exercise)
             .join(Concept)
             .join(Theme)
             .join(Subject)
             .where(Exercise.id == exercise_id)
         )
     ).first()
-    if row is None or isinstance(row[0].content, ScriptExercise):
+    if language is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_FOUND)
-    question, language = row[0].content.question, row[1].language
+    seen = {"variant": data.variant, "attempts": data.attempts}
+    question = await lock_try(session, exercise_id, **seen)
     references = (await load_references(session, "exercise_id", [exercise_id])).get(
         exercise_id, []
     )
 
     if data.dont_know:
         await record_dont_know(session, exercise_id)
+        content.start_variant(exercise_id)
         return AttemptResult(
             score=0, feedback=None, solution=question, references=references
         )
@@ -137,8 +150,10 @@ async def create_attempt(
         except InvalidAnswerError as error:
             raise HTTPException(502, "The LLM gave no valid score.") from error
         score, feedback = result.score, result.feedback
+        await lock_try(session, exercise_id, **seen)
 
     await record_attempt(session, exercise_id, score=score, confidence=data.confidence)
+    content.start_variant(exercise_id)
     return AttemptResult(
         score=score, feedback=feedback, solution=question, references=references
     )
@@ -148,8 +163,8 @@ async def create_attempt(
     "/{exercise_id}/report",
     status_code=status.HTTP_202_ACCEPTED,
     responses={
-        404: {"description": "The exercise does not exist, or it cannot run."},
-        409: {"description": "The model already corrects the exercise."},
+        404: {"description": "The exercise does not exist."},
+        409: {"description": "The model already corrects it, or it changed."},
     },
 )
 async def report_exercise(
@@ -157,11 +172,11 @@ async def report_exercise(
 ) -> None:
     """Examine a reported error in the background.
 
-    A corrected exercise replaces this one and its attempts. The exercise does not
-    change if the sources do not confirm the error, or if the correction fails.
+    The correction keeps the exercise and its attempts, and gives a new variant. The
+    exercise does not change if the sources do not confirm the error, or if the
+    correction fails.
     """
-    exercise = await session.get(Exercise, exercise_id)
-    if exercise is None or isinstance(exercise.content, ScriptExercise):
+    if await session.get(Exercise, exercise_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_FOUND)
-    await content.report_exercise(session, exercise_id, data.text.strip())
+    await content.report_exercise(session, exercise_id, data.variant, data.text.strip())
     content.start_correction(exercise_id)

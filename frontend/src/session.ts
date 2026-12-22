@@ -8,8 +8,12 @@ export const isPassed = (score: number) => score >= PASS_SCORE;
 
 /** The exercises that the learner does one after the other. */
 export interface Session {
+  /** With the question of the last try. */
   exercises: Exercise[];
-  /** The exercises that are not passed. The first one is the present exercise. */
+  /**
+   * The exercises that are not passed, with the question of the next try. The first one
+   * is the present exercise.
+   */
   queue: Exercise[];
   /** The scores of each exercise id, from the first try to the last try. */
   scores: Record<number, number[]>;
@@ -72,12 +76,21 @@ export function addExercises(session: Session, all: Exercise[]): Session {
   };
 }
 
+const replace = (exercises: Exercise[], item: Exercise) =>
+  exercises.map(old => (old.id === item.id ? item : old));
+
+/** Gives the next try of an exercise a new question. */
+export const updateExercise = (session: Session, item: Exercise): Session => ({
+  ...session,
+  queue: replace(session.queue, item)
+});
+
 /** Saves the score of the present exercise. A failed exercise goes to the end. */
 export function recordScore(session: Session, score: number): Session {
   const [present, ...others] = session.queue;
   if (!present) return session;
   return {
-    ...session,
+    exercises: replace(session.exercises, present),
     queue: isPassed(score) ? others : [...others, present],
     scores: {
       ...session.scores,
