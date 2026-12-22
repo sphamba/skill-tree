@@ -89,6 +89,10 @@ class Draft(Content):
     edits: dict[str, ConceptEdit] = {}
     exercises: tuple[DraftExercise, ...] = ()
     last_key: int = 0
+    revised: bool = False
+    """The last revision is done, and no page changed the draft after it."""
+    written: tuple[str, ...] = ()
+    """The keys of the concepts and edits with a final description."""
 
 
 class Ingestion(SQLModel, table=True):

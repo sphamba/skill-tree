@@ -254,6 +254,26 @@ def test_removal_keeps_the_path() -> None:
         apply_revision(tree, revision(), max_concepts=1)
 
 
+def test_only_unchanged_concepts_stay_written() -> None:
+    tree = make_tree(
+        nc1=concept("A"), nc2=concept("B"), nc3=concept("C", page=2), nc4=concept("D")
+    )
+    keys = ("nc1", "nc2", "nc3", "nc4")
+    tree.draft = tree.draft.model_copy(update={"revised": True, "written": keys})
+    draft = apply_revision(
+        tree,
+        revision(
+            updates=[
+                update("nc2", title="B", add_requires=["nc4"]),
+                update("nc4", title="New"),
+            ],
+            merges=[ConceptMerge(into="nc1", merged=["nc3"])],
+        ),
+    )
+    assert draft.written == ("nc2",)
+    assert not draft.revised
+
+
 def test_outline() -> None:
     tree = make_tree(nc1=concept("A", "c2", "c1"))
     assert tree.outline() == (

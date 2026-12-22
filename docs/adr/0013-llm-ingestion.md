@@ -12,7 +12,8 @@ flowchart LR
     read --> orchestrator["Orchestrator (page by page)"]
     orchestrator <--> draft[(Draft)]
     draft --> revision[Last revision]
-    revision --> review{Review}
+    revision --> writer["Concept descriptions (parallel)"]
+    writer --> review{Review}
     review -- condense --> revision
     review -- approve --> tables[(Subject tables)]
     review -- reject --> rejected[Rejected]
@@ -33,7 +34,15 @@ flowchart LR
 - The orchestrator returns only changes: new concepts, updates, merges, and the use of each page result. The code applies them to a copy of the draft. It checks the keys, cycles, titles, and that no page result is forgotten.
 - A call gets a list of the problems in its answer, and can correct it two times.
 - After the last page, one more call improves the full structure.
-- `ORCHESTRATOR_MODEL` and `ORCHESTRATOR_EFFORT` can select a stronger model or more reasoning than for the page calls. In a test, reasoning in a page call gave the same main concepts and was six times slower. An orchestrator without reasoning kept 71 concepts from 36 pages, with many duplicates.
+- The orchestrator is a separate [LLM role](0005-model-services.md), so that it can use a stronger model or more reasoning than the page calls. In a test, reasoning in a page call gave the same main concepts and was six times slower. An orchestrator without reasoning kept 71 concepts from 36 pages, with many duplicates.
+
+### Concept descriptions
+
+- After the last revision, the writer writes the description of each new concept: one call for each concept, with the title, the description of the orchestrator, and the passages. `INGESTION_PARALLEL_CALLS` limits the number of calls at the same time.
+- An edited description of an approved concept with new references also gets a call, with the approved description. Outside concepts keep the description of the orchestrator.
+- The draft lists the concepts with a final description in `written`. A change of the title, description or references removes the concept from the list. Thus, a condensation or a resumed ingestion writes only the necessary descriptions.
+- The ingestion stays in the step `reading` or `condensing` during these calls. Each description is saved immediately. `revised` prevents a second revision when the ingestion continues.
+- If an answer stays invalid, the concept keeps the description of the orchestrator.
 
 ### Draft
 

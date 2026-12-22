@@ -511,6 +511,16 @@ export interface components {
              * @default 0
              */
             last_key: number;
+            /**
+             * Revised
+             * @default false
+             */
+            revised: boolean;
+            /**
+             * Written
+             * @default []
+             */
+            written: string[];
         };
         /** DraftConcept */
         DraftConcept: {

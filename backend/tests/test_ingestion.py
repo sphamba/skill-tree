@@ -30,7 +30,7 @@ from api.models.exercise import FixedExercise
 from api.models.ingestion import IngestionStep
 from api.models.source import SourceKind, TextBox
 from api.models.types import EMBEDDING_DIMENSIONS, Box
-from api.services import exercises, extraction, ingestion, llm
+from api.services import exercises, extraction, ingestion, llm, writer
 from api.services.ingestion import IngestionStateError, new_session
 
 pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("database")]
@@ -127,6 +127,9 @@ def answer(kind: str, prompt: str) -> dict[str, Any]:
     if kind == "ExerciseAnswer":
         count = int(prompt.partition("Number of exercises: ")[2][0])
         return {"exercises": [question(number) for number in range(1, count + 1)]}
+    if kind == "ConceptDescription":
+        title = prompt.partition("Concept: ")[2].partition("\\n")[0]
+        return {"description": f"Final {title}."}
     raise AssertionError(kind)
 
 
@@ -134,6 +137,7 @@ ROLES = {
     "PageAnswer": "reader",
     "PageChanges": "orchestrator",
     "Revision": "orchestrator",
+    "ConceptDescription": "writer",
     "ExerciseAnswer": "writer",
 }
 
@@ -241,6 +245,8 @@ async def test_ingestion_from_pages_to_exercises(
     # The empty page needs no call.
     assert model.calls.count("PageAnswer") == 3
     assert model.calls.count("Revision") == 1
+    descriptions = [item.description for item in row.draft.concepts.values()]
+    assert descriptions == ["Final Set.", "Final Map."]
 
     async with new_session() as session:
         assert await count(session, Concept) == 0
@@ -294,7 +300,14 @@ async def test_second_document_changes_approved_concepts(
         link = {"exercise": "e1", "concept": f"c{concept.id}"}
         return EMPTY_CHANGES | {"updates": [update], "exercises": [link]}
 
-    model.answer = improve
+    prompts: list[str] = []
+
+    def record(kind: str, prompt: str) -> dict[str, Any]:
+        if kind == "ConceptDescription":
+            prompts.append(prompt)
+        return improve(kind, prompt)
+
+    model.answer = record
     ingestion_id = await ingest(ids)
     async with new_session() as session:
         unchanged = await session.get_one(Concept, concept.id)
@@ -302,7 +315,10 @@ async def test_second_document_changes_approved_concepts(
     async with new_session() as session:
         await ingestion.approve(session, ingestion_id)
         changed = await session.get_one(Concept, concept.id)
-        assert (changed.description, changed.from_sources) == ("New", True)
+        assert (changed.description, changed.from_sources) == ("Final Set.", True)
+        assert len(prompts) == 1
+        for text in ("description: New", "Approved description: Old", "A set is"):
+            assert text in prompts[0]
         assert await count(session, Theme) == 1
         assert await count(session, SourceReference) == 2
 
@@ -312,12 +328,14 @@ async def test_condense_and_reject(model: FakeModel, ids: tuple[int, int]) -> No
     async with new_session() as session:
         with pytest.raises(IngestionStateError, match="open ingestion"):
             await ingestion.create_ingestion(session, *ids)
+        model.calls.clear()
         await ingestion.condense(session, ingestion_id, 1)
         with pytest.raises(IngestionStateError, match="condensing"):
             await ingestion.approve(session, ingestion_id)
     await ingestion.run(ingestion_id)
     row = await load(ingestion_id)
     assert row.step == IngestionStep.REVIEW
+    assert model.calls == ["Revision", "ConceptDescription"]
     assert list(row.draft.concepts) == ["nc3"]
     assert [item.concept for item in row.draft.exercises] == ["nc3"]
 
@@ -351,7 +369,12 @@ async def test_failed_page_can_be_read_again(
     async with new_session() as session:
         await ingestion.resume(session, ingestion_id)
     await ingestion.run(ingestion_id)
-    assert model.calls == ["PageAnswer", "PageChanges", "Revision"]
+    assert model.calls == [
+        "PageAnswer",
+        "PageChanges",
+        "Revision",
+        "ConceptDescription",
+    ]
     row = await load(ingestion_id)
     assert row.step == IngestionStep.REVIEW
     assert len(row.draft.concepts["nc3"].references) == 2
@@ -377,8 +400,52 @@ async def test_service_error_pauses_and_keeps_the_work(
     async with new_session() as session:
         await ingestion.resume(session, ingestion_id)
     await ingestion.run(ingestion_id)
-    assert model.calls == ["PageChanges", "Revision"]
+    assert model.calls == ["PageChanges", "Revision", *["ConceptDescription"] * 2]
     assert (await load(ingestion_id)).step == IngestionStep.REVIEW
+
+
+async def test_service_error_keeps_the_written_descriptions(
+    model: FakeModel, ids: tuple[int, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("INGESTION_PARALLEL_CALLS", "1")
+    get_settings.cache_clear()
+
+    def fail_on_map(kind: str, prompt: str) -> dict[str, Any]:
+        if kind == "ConceptDescription" and "Concept: Map" in prompt:
+            raise APIConnectionError(request=httpx2.Request("POST", "http://llm.test"))
+        return answer(kind, prompt)
+
+    model.answer = fail_on_map
+    ingestion_id = await ingest(ids)
+    row = await load(ingestion_id)
+    assert (row.step, row.error) == (IngestionStep.READING, "Connection error.")
+    assert row.draft.written == ("nc1",)
+
+    model.answer = answer
+    model.calls.clear()
+    async with new_session() as session:
+        await ingestion.resume(session, ingestion_id)
+    await ingestion.run(ingestion_id)
+    assert model.calls == ["ConceptDescription"]
+    row = await load(ingestion_id)
+    assert row.step == IngestionStep.REVIEW
+    descriptions = [item.description for item in row.draft.concepts.values()]
+    assert descriptions == ["Final Set.", "Final Map."]
+
+
+async def test_invalid_description_keeps_the_draft_text(
+    model: FakeModel, ids: tuple[int, int]
+) -> None:
+    def empty(kind: str, prompt: str) -> dict[str, Any]:
+        if kind == "ConceptDescription" and "Concept: Map" in prompt:
+            return {"description": " "}
+        return answer(kind, prompt)
+
+    model.answer = empty
+    row = await load(await ingest(ids))
+    assert (row.step, row.error) == (IngestionStep.REVIEW, None)
+    descriptions = [item.description for item in row.draft.concepts.values()]
+    assert descriptions == ["Final Set.", "About Map."]
 
 
 async def test_ingestion_pauses_if_all_pages_fail(
@@ -422,7 +489,11 @@ async def test_start_continues_interrupted_ingestion(
 
 
 def test_prompts_have_no_unfilled_fields() -> None:
-    for prompt in (extraction.PROMPT, exercises.PROMPT):
+    for prompt in (
+        extraction.PROMPT,
+        exercises.PROMPT,
+        writer.DESCRIPTION_PROMPT,
+    ):
         assert "{" not in prompt
 
 

@@ -41,6 +41,7 @@ from api.services.extraction import Page, extract, make_pages
 from api.services.llm import InvalidAnswerError
 from api.services.orchestrator import Tree, add_page, revise
 from api.services.sources import ensure_parts
+from api.services.writer import write_description
 
 logger = logging.getLogger(__name__)
 
@@ -350,19 +351,92 @@ async def _revise(
     async with new_session() as session:
         tree = await load_tree(session, ingestion.subject_id, ingestion.draft)
     draft, error = ingestion.draft, None
-    if draft.concepts and (max_concepts is None or len(draft.concepts) > max_concepts):
+    if draft.concepts and (
+        len(draft.concepts) > max_concepts if max_concepts else not draft.revised
+    ):
         try:
             draft = await revise(subject, tree, max_concepts)
         except PAGE_ERRORS as problem:
             logger.warning("The revision failed: %s", problem)
             error = f"The revision of the draft failed: {problem}"
+        else:
+            tree.draft = draft.model_copy(update={"revised": True})
+            await _change(_id(ingestion), ingestion.step, draft=tree.draft)
+    await _write_descriptions(ingestion, subject, tree)
     await _change(
         _id(ingestion),
         ingestion.step,
         step=IngestionStep.REVIEW,
-        draft=draft,
+        draft=tree.draft,
         error=error,
     )
+
+
+async def _write_descriptions(
+    ingestion: Ingestion, subject: Subject, tree: Tree
+) -> None:
+    draft = tree.draft
+    changed = draft.concepts | {
+        key: tree.concepts[key]
+        for key, edit in draft.edits.items()
+        if edit.description and edit.references
+    }
+    async with new_session() as session:
+        texts = dict(
+            (
+                await session.exec(
+                    select(SourcePart.id, SourcePart.text).where(
+                        SourcePart.source_id == ingestion.source_id
+                    )
+                )
+            ).all()
+        )
+        captions = dict(
+            (
+                await session.exec(
+                    select(SourceImage.id, SourceImage.caption)
+                    .join(SourcePart)
+                    .where(SourcePart.source_id == ingestion.source_id)
+                )
+            ).all()
+        )
+
+    def passage(reference: DraftReference) -> str:
+        if reference.source_image_id:
+            return f"Image: {captions[reference.source_image_id] or 'no caption'}"
+        start = reference.start or 0
+        return texts[reference.source_part_id][start : start + (reference.length or 0)]
+
+    limit = asyncio.Semaphore(get_settings().ingestion_parallel_calls)
+
+    async def write(key: str, concept: DraftConcept) -> tuple[str, str | None]:
+        async with limit:
+            try:
+                return key, await write_description(
+                    subject,
+                    concept,
+                    tree.approved.get(key),
+                    [passage(reference) for reference in concept.references],
+                )
+            except PAGE_ERRORS as error:
+                logger.warning("%s keeps its description: %s", concept.title, error)
+                return key, None
+
+    tasks = [
+        asyncio.create_task(write(key, concept))
+        for key, concept in changed.items()
+        if concept.from_sources and key not in draft.written
+    ]
+    try:
+        async for task in asyncio.as_completed(tasks):
+            key, description = await task
+            if description:
+                tree.set_description(key, description)
+                await _change(_id(ingestion), ingestion.step, draft=tree.draft)
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 def _concept_text(title: str, description: str) -> str:

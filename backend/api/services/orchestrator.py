@@ -156,6 +156,15 @@ class Tree:
             )
         return concepts
 
+    def set_description(self, key: str, description: str) -> None:
+        """Set the final description of a new concept or an edit."""
+        name = "concepts" if key in self.draft.concepts else "edits"
+        items = getattr(self.draft, name)
+        item = items[key].model_copy(update={"description": description})
+        self.draft = self.draft.model_copy(
+            update={name: items | {key: item}, "written": (*self.draft.written, key)}
+        )
+
     def outline(self, *, descriptions: bool = False) -> str:
         concepts = self.concepts
         lines = []
@@ -198,6 +207,7 @@ class Editor:
         self.edits = dict(tree.draft.edits)
         self.exercises = list(tree.draft.exercises)
         self.last_key = tree.draft.last_key
+        self.written = set(tree.draft.written)
         self.temporary: dict[str, str] = {}
         self.merged: dict[str, str] = {}
         self.problems: list[str] = []
@@ -236,6 +246,12 @@ class Editor:
         return key
 
     def change(self, key: str, **values: object) -> None:
+        item = self.item(key)
+        if any(
+            name in values and values[name] != getattr(item, name)
+            for name in ("title", "description", "references")
+        ):
+            self.written.discard(key)
         if key in self.concepts:
             self.concepts[key] = self.concepts[key].model_copy(update=values)
         else:
@@ -337,6 +353,11 @@ class Editor:
                 for exercise in self.exercises
             ),
             last_key=self.last_key,
+            written=tuple(
+                key
+                for key in self.tree.draft.written
+                if key in self.written and (key in self.concepts or key in self.edits)
+            ),
         )
         concepts = Tree(self.tree.approved_themes, self.tree.approved, draft).concepts
         titles: dict[str, str] = {}
