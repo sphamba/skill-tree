@@ -392,6 +392,10 @@ const waiting = computed(() => {
   }[exercise.value!.answer_type];
 });
 const sendError = ref<string>();
+watch(
+  () => answer.value.text,
+  () => (sendError.value = undefined)
+);
 let closed = false;
 /** Changes for each try, so that the answer components start again. */
 const tryKey = ref(0);
@@ -418,6 +422,9 @@ async function start() {
     session.value = (strengthen ? startStrengthening : startSession)(
       data.value.exercises
     );
+    await nextTick();
+    // The drawing area scrolls into view, but the learner reads the question first.
+    window.scrollTo({ top: 0 });
   }
 }
 void start();

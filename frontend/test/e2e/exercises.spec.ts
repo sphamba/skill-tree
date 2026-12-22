@@ -791,6 +791,7 @@ test("a typed formula has a preview, and an unreadable text is not an attempt", 
     (request.postData() ?? "").includes('"omega^2"')
   );
   await field.fill("omega^2");
+  await expect(page.getByRole("alert")).toHaveCount(0);
   await old;
   await field.fill("omega^2+omega");
   const formula = page.locator(".preview math");
@@ -873,6 +874,13 @@ test.describe("on a touch screen", () => {
   }) => {
     await openCalculation(page);
     await expect(page.getByText("Draw your answer here")).toBeVisible();
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+    await draw(page, page.getByRole("img", { name: "Your drawing" }), line);
+    await button(page, "Read the drawing").tap();
+    const problem = (await page.getByRole("alert").boundingBox())!;
+    const footer = (await page.locator(".q-footer").boundingBox())!;
+    expect(problem.y + problem.height).toBeLessThanOrEqual(footer.y);
+
     await page.getByRole("tab", { name: "Text" }).tap();
     const field = page.getByRole("textbox", { name: "Your answer" });
     await field.fill("2");

@@ -58,7 +58,12 @@
         label="Read the drawing"
         @click="read"
       />
-      <p v-if="readError" role="alert" class="text-negative q-mt-sm q-mb-none">
+      <p
+        v-if="readError"
+        ref="readProblem"
+        role="alert"
+        class="read-problem text-negative q-mt-sm q-mb-none"
+      >
         <q-icon :name="symRoundedWarning" size="sm" />
         {{ readError }}
       </p>
@@ -146,6 +151,7 @@ import {
 import type { QInput } from "quasar";
 import {
   computed,
+  nextTick,
   onBeforeUnmount,
   ref,
   shallowRef,
@@ -240,6 +246,7 @@ onBeforeUnmount(() => clearTimeout(timer));
 
 const reading = ref(false);
 const readError = ref<string>();
+const readProblem = useTemplateRef("readProblem");
 const wasRead = ref(false);
 const hasField = computed(
   () => input.value === "text" || wasRead.value || !!text.value
@@ -258,6 +265,8 @@ async function read() {
     wasRead.value = true;
   } catch (reason) {
     readError.value = errorMessage(reason);
+    await nextTick();
+    readProblem.value?.scrollIntoView({ block: "nearest" });
   } finally {
     reading.value = false;
   }
@@ -296,7 +305,8 @@ function insert(characters: string) {
 </script>
 
 <style scoped lang="scss">
-/* The header and the footer must not hide the field above the keyboard. */
+/* The header and the footer must not hide the field above the keyboard, or a problem. */
+.read-problem,
 :deep(input) {
   scroll-margin: 70px 0 220px;
 }
