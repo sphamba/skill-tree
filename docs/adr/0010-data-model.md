@@ -44,7 +44,7 @@ erDiagram
 
 ### Lessons and exercises
 
-- Each lesson page has a short Markdown text and exactly one illustration.
+- Each lesson page has a short Markdown text and exactly one illustration. The source of a diagram is an [SVG drawing](0014-drawings.md).
 - A text links to a concept with its id, for example `[derivative](concept:42)`.
 - An exercise has an answer type (multiple choice or open) and an origin (fixed, script or prompt). A prompt recipe also contains one computed question, which the no-LLM mode uses.
 - Illustrations and exercises are JSON. The column type `ValidatedJSON` validates them with Pydantic on each write and read. The JSON contains the discriminators `type`, `answer_type` and `origin`, and PostgreSQL generated columns expose them for queries.

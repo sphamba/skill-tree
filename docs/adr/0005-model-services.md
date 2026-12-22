@@ -14,7 +14,7 @@ The application must work with different model providers, hosted or local.
   | --- | --- | --- |
   | Reader | Reads the pages and formulas of a document | `READER_*` |
   | Orchestrator | Builds the skill tree from the page results | `ORCHESTRATOR_*` |
-  | Writer | Writes concept descriptions and exercises | `WRITER_*` |
+  | Writer | Writes concept descriptions, exercises and [drawings](0014-drawings.md) | `WRITER_*` |
   | Recipe | Makes questions from exercise recipes. No code uses it yet. | `RECIPE_*` |
   | Scorer | Scores the texts and drawings of a learner | `SCORER_*` |
 
@@ -29,6 +29,6 @@ The application must work with different model providers, hosted or local.
 
 - Contributors can start the application without a model provider.
 - The embedding model must return 4096 dimensions. A different size needs a code change and a migration.
-- The reader and the scorer need an LLM that accepts images.
+- The reader, the writer and the scorer need an LLM that accepts images.
 - If `LLM_EFFORT` has a value, a role cannot omit the effort. It can only use a different value.
 - A reranker with a different format, such as Hugging Face TEI, needs a code change.
