@@ -74,6 +74,11 @@ class Exercise(SQLModel, table=True):
     concept_id: int = Field(foreign_key="concept.id", ondelete="CASCADE", index=True)
     difficulty: int
     content: ExerciseContent = Field(sa_type=ValidatedJSON(ExerciseContent))
+    report: str | None = None
+    """What the learner reported as wrong, until a correction is ready. The text can be
+    empty."""
+    report_error: str | None = None
+    """The reason why the correction stopped. It continues when this is empty."""
     origin: str | None = Field(
         default=None,
         nullable=False,

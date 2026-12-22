@@ -39,6 +39,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/subjects/{subject_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change Subject
+         * @description Change the details. A new language applies only to new texts.
+         */
+        put: operations["change_subject_api_subjects__subject_id__put"];
+        post?: never;
+        /**
+         * Delete Subject
+         * @description Delete the subject with its themes, concepts, lessons, exercises and progress.
+         *     The documents stay in the library.
+         */
+        delete: operations["delete_subject_api_subjects__subject_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/subjects/{subject_id}/tree": {
         parameters: {
             query?: never;
@@ -85,12 +110,34 @@ export interface paths {
         put?: never;
         /**
          * Write Lesson
-         * @description Write the lesson in the background, or write it again, and add missing exercises.
+         * @description Write the lesson in the background, or rewrite it, and add missing exercises.
          *
          *     The old lesson stays available until the new one is ready. After a failure without
          *     a new instruction, only the missing part is written.
          */
         post: operations["write_lesson_api_concepts__concept_id__lesson_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/concepts/{concept_id}/lesson/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report Lesson
+         * @description Examine a reported error in the background, and correct the pages that have it.
+         *
+         *     The lesson does not change if the sources do not confirm the error.
+         */
+        post: operations["report_lesson_api_concepts__concept_id__lesson_report_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -131,6 +178,29 @@ export interface paths {
          * @description Score an answer and save it. If the scoring fails, nothing is saved.
          */
         post: operations["create_attempt_api_exercises__exercise_id__attempts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/exercises/{exercise_id}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report Exercise
+         * @description Examine a reported error in the background.
+         *
+         *     A corrected exercise replaces this one and its attempts. The exercise does not
+         *     change if the sources do not confirm the error, or if the correction fails.
+         */
+        post: operations["report_exercise_api_exercises__exercise_id__report_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -522,6 +592,8 @@ export interface components {
             state: components["schemas"]["ContentState"];
             /** Error */
             error: string | null;
+            /** Correcting */
+            correcting: boolean;
             /** New Information */
             new_information: boolean;
         };
@@ -667,6 +739,18 @@ export interface components {
             choices: string[];
             /** Last Score */
             last_score: number | null;
+            /** Correcting */
+            correcting: boolean;
+            /** Correction Error */
+            correction_error: string | null;
+        };
+        /** ExerciseReport */
+        ExerciseReport: {
+            /**
+             * Text
+             * @default
+             */
+            text: string;
         };
         /** FailedPage */
         FailedPage: {
@@ -799,12 +883,21 @@ export interface components {
             state: components["schemas"]["ContentState"];
             /** Error */
             error: string | null;
+            /** Correcting */
+            correcting: boolean;
             /** New Information */
             new_information: boolean;
             /** Id */
             id: number | null;
             /** Pages */
             pages: components["schemas"]["LessonPageRead"][];
+        };
+        /** LessonReport */
+        LessonReport: {
+            /** Page Id */
+            page_id: number;
+            /** Text */
+            text: string;
         };
         /** LessonRequest */
         LessonRequest: {
@@ -1117,6 +1210,70 @@ export interface operations {
             };
         };
     };
+    change_subject_api_subjects__subject_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                subject_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubjectInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Subject"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_subject_api_subjects__subject_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                subject_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     read_tree_api_subjects__subject_id__tree_get: {
         parameters: {
             query?: never;
@@ -1252,6 +1409,48 @@ export interface operations {
             };
         };
     };
+    report_lesson_api_concepts__concept_id__lesson_report_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                concept_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LessonReport"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContentStatus"];
+                };
+            };
+            /** @description The lesson changed or is being written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_exercises_api_concepts__concept_id__exercises_get: {
         parameters: {
             query?: never;
@@ -1343,6 +1542,55 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    report_exercise_api_exercises__exercise_id__report_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                exercise_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExerciseReport"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description The exercise does not exist, or it cannot run. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The model already corrects the exercise. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

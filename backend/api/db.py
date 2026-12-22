@@ -7,6 +7,7 @@ from typing import Annotated
 from fastapi import Depends
 from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlmodel import SQLModel
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from api.config import get_settings
@@ -28,6 +29,11 @@ def get_engine() -> AsyncEngine:
 async def get_session() -> AsyncIterator[AsyncSession]:
     async with AsyncSession(get_engine(), expire_on_commit=False) as session:
         yield session
+
+
+async def exists(table: type[SQLModel], key: int) -> bool:
+    async with AsyncSession(get_engine()) as session:
+        return await session.get(table, key) is not None
 
 
 async def when_available[T](work: Callable[[], Awaitable[T]]) -> T:

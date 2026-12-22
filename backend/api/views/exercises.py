@@ -14,6 +14,7 @@ from api.db import SessionDep
 from api.models import Answer, Concept, Exercise, Subject, Theme
 from api.models.exercise import MultipleChoiceQuestion, Question, ScriptExercise
 from api.models.types import Fraction
+from api.services import content
 from api.services.answer_drawings import (
     MAX_SIDE,
     DrawingError,
@@ -28,6 +29,7 @@ from api.services.scoring import score_answer
 router = APIRouter(prefix="/exercises", tags=["exercises"])
 
 MAX_BODY_SIZE = 3 * 1024 * 1024
+NOT_FOUND = "This exercise does not exist. It was possibly deleted or replaced."
 
 # PostgreSQL cannot store the character U+0000.
 AnswerText = Annotated[
@@ -66,6 +68,11 @@ class AttemptInput(BaseModel):
         return self
 
 
+class ExerciseReport(BaseModel):
+    text: str = Field(default="", max_length=500)
+    """What is wrong."""
+
+
 class AttemptResult(BaseModel):
     score: float
     feedback: str | None
@@ -100,7 +107,7 @@ async def create_attempt(
         )
     ).first()
     if row is None or isinstance(row[0].content, ScriptExercise):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Exercise not found")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_FOUND)
     question, language = row[0].content.question, row[1].language
     references = (await load_references(session, "exercise_id", [exercise_id])).get(
         exercise_id, []
@@ -150,3 +157,26 @@ async def create_attempt(
     return AttemptResult(
         score=score, feedback=feedback, solution=question, references=references
     )
+
+
+@router.post(
+    "/{exercise_id}/report",
+    status_code=status.HTTP_202_ACCEPTED,
+    responses={
+        404: {"description": "The exercise does not exist, or it cannot run."},
+        409: {"description": "The model already corrects the exercise."},
+    },
+)
+async def report_exercise(
+    session: SessionDep, exercise_id: int, data: ExerciseReport
+) -> None:
+    """Examine a reported error in the background.
+
+    A corrected exercise replaces this one and its attempts. The exercise does not
+    change if the sources do not confirm the error, or if the correction fails.
+    """
+    exercise = await session.get(Exercise, exercise_id)
+    if exercise is None or isinstance(exercise.content, ScriptExercise):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_FOUND)
+    await content.report_exercise(session, exercise_id, data.text.strip())
+    content.start_correction(exercise_id)

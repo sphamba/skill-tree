@@ -37,6 +37,10 @@ class ContentRequest(Content):
     lesson: bool = True
     """False if only exercises are missing."""
     instruction: str = ""
+    report: str = ""
+    """What is wrong in the present lesson. The writer corrects only this."""
+    page_id: int | None = None
+    """The lesson page that the report is about."""
 
 
 class Concept(SQLModel, table=True):

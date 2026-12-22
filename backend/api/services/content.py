@@ -1,10 +1,12 @@
 """Writes the lessons and exercises of concepts in the background.
 
-The request is in the row of the concept, so that the work continues after a restart.
+The request is in the row of the concept or the exercise, so that the work continues
+after a restart.
 """
 
 import asyncio
 import logging
+from collections.abc import Iterable
 from enum import StrEnum
 from graphlib import TopologicalSorter
 
@@ -14,12 +16,16 @@ from sqlmodel import col, func, select, update
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from api.config import ConfigurationError, get_settings
-from api.db import get_engine, when_available
-from api.models import Concept, Exercise, Ingestion, Lesson, Theme
+from api.db import exists, get_engine, when_available
+from api.models import Concept, Exercise, Ingestion, Lesson, LessonPage, Theme
 from api.models.concept import ContentRequest
 from api.models.ingestion import IngestionStep
-from api.services.exercises import EXERCISES_PER_CONCEPT, add_exercises
-from api.services.lessons import write_lesson
+from api.services.exercises import (
+    EXERCISES_PER_CONCEPT,
+    add_exercises,
+    correct_exercise,
+)
+from api.services.lessons import correct_lesson, write_lesson
 from api.services.llm import InvalidAnswerError
 from api.services.writer import REQUIREMENTS
 
@@ -30,6 +36,8 @@ MAX_SERVICE_ERRORS = 5
 """After this number of concepts in sequence, the cause is the service."""
 
 _tasks: dict[int, asyncio.Task[Exception | None]] = {}
+_corrections: dict[int, asyncio.Task[None]] = {}
+"""The tasks that correct an exercise, by its id."""
 
 
 class ContentStateError(ValueError):
@@ -59,14 +67,55 @@ async def request_lesson(
     session: AsyncSession, concept_id: int, instruction: str
 ) -> Concept:
     """Request a new lesson and the missing exercises, or continue a failed request."""
-    concept = await session.get_one(Concept, concept_id, with_for_update=True)
-    if concept.content_request and (not concept.content_error or concept_id in _tasks):
-        raise ContentStateError("The lesson of this concept is being written.")
+    concept = await _lock_concept(session, concept_id)
     if instruction or not concept.content_request:
         concept.content_request = ContentRequest(instruction=instruction)
     concept.content_error = None
     await session.commit()
     return concept
+
+
+async def report_lesson(
+    session: AsyncSession, concept_id: int, page_id: int, report: str
+) -> Concept:
+    """Request the correction of an error in the present lesson."""
+    concept = await _lock_concept(session, concept_id)
+    page = select(LessonPage.id).join(Lesson)
+    page = page.where(Lesson.concept_id == concept_id, LessonPage.id == page_id)
+    if (await session.exec(page)).first() is None:
+        raise ContentStateError(
+            "The lesson changed after you opened this page. Read the new page first."
+        )
+    concept.content_request = ContentRequest(report=report, page_id=page_id)
+    concept.content_error = None
+    await session.commit()
+    return concept
+
+
+async def _lock_concept(session: AsyncSession, concept_id: int) -> Concept:
+    concept = await session.get_one(Concept, concept_id, with_for_update=True)
+    if concept.content_request and (not concept.content_error or concept_id in _tasks):
+        raise ContentStateError("The lesson of this concept is being written.")
+    return concept
+
+
+async def report_exercise(session: AsyncSession, exercise_id: int, report: str) -> None:
+    """Request the correction of an exercise, or continue a failed request."""
+    exercise = await session.get_one(Exercise, exercise_id, with_for_update=True)
+    if exercise.report is not None and (
+        not exercise.report_error or exercise_id in _corrections
+    ):
+        raise ContentStateError("The model already corrects this exercise.")
+    exercise.report = report or exercise.report or ""
+    exercise.report_error = None
+    await session.commit()
+
+
+def start_correction(exercise_id: int) -> asyncio.Task[None]:
+    task = asyncio.create_task(when_available(lambda: _correct(exercise_id)))
+    _corrections[exercise_id] = task
+    task.add_done_callback(lambda _: _corrections.pop(exercise_id, None))
+    return task
 
 
 def start(concept_id: int) -> asyncio.Task[Exception | None]:
@@ -111,10 +160,26 @@ async def start_interrupted() -> None:
         for concept_id in ids:
             if concept_id:
                 start(concept_id)
+        ids = await session.exec(
+            select(Exercise.id).where(
+                col(Exercise.report).is_not(None), col(Exercise.report_error).is_(None)
+            )
+        )
+        for exercise_id in ids:
+            if exercise_id:
+                start_correction(exercise_id)
 
 
 async def stop() -> None:
-    tasks = list(_tasks.values())
+    await stop_work(_tasks, _corrections)
+
+
+async def stop_work(concept_ids: Iterable[int], exercise_ids: Iterable[int]) -> None:
+    """Stop the work on the content of these concepts and on these exercises."""
+    tasks = [
+        *(_tasks[key] for key in concept_ids if key in _tasks),
+        *(_corrections[key] for key in exercise_ids if key in _corrections),
+    ]
     for task in tasks:
         task.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
@@ -123,10 +188,10 @@ async def stop() -> None:
 async def _write(concept_id: int) -> Exception | None:
     """Return the error if a part of the content is missing."""
     async with AsyncSession(get_engine()) as session:
-        concept = await session.get_one(Concept, concept_id)
+        concept = await session.get(Concept, concept_id)
+        if concept is None or concept.content_request is None:
+            return None
         request, title = concept.content_request, concept.title
-    if request is None:
-        return None
     failure: Exception | None = None
     messages = []
     # The lesson prepares the learner for the exercises, so it gets their questions.
@@ -134,12 +199,17 @@ async def _write(concept_id: int) -> Exception | None:
         try:
             if name == "Exercises":
                 await add_exercises(concept_id)
+            elif request.report:
+                await correct_lesson(concept_id, request.report, request.page_id)
             else:
                 await write_lesson(concept_id, request.instruction)
         except (InvalidAnswerError, OpenAIError, ConfigurationError) as error:
             failure = error
             messages.append(f"{name}: {error}")
         except Exception as error:
+            if not await exists(Concept, concept_id):
+                logger.info("The concept was deleted during the work: %s", title)
+                return None
             failure = error
             logger.exception("No content for %s", title)
             messages.append(f"{name}: Unexpected error. See the backend log.")
@@ -159,6 +229,28 @@ async def _write(concept_id: int) -> Exception | None:
     else:
         logger.info("Content written: %s", title)
     return failure
+
+
+async def _correct(exercise_id: int) -> None:
+    try:
+        await correct_exercise(exercise_id)
+        return
+    except (InvalidAnswerError, OpenAIError, ConfigurationError) as error:
+        message = str(error)
+        logger.warning("Exercise %d is not corrected: %s", exercise_id, error)
+    except Exception:
+        if not await exists(Exercise, exercise_id):
+            logger.info("Exercise %d was deleted during the work", exercise_id)
+            return
+        message = "Unexpected error. See the backend log."
+        logger.exception("Exercise %d is not corrected", exercise_id)
+    async with AsyncSession(get_engine()) as session:
+        await session.exec(
+            update(Exercise)
+            .where(col(Exercise.id) == exercise_id)
+            .values(report_error=message)
+        )
+        await session.commit()
 
 
 async def write_missing(subject_id: int) -> list[str]:

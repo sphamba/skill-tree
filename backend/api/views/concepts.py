@@ -1,7 +1,7 @@
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 from sqlmodel import col, select
 
 from api.db import SessionDep
@@ -38,6 +38,8 @@ class ContentStatus(BaseModel):
     """none: no lesson. writing: the writer works on the lesson or the exercises. The
     old lesson stays available. failed: a new request tries again."""
     error: str | None
+    correcting: bool
+    """The request is the correction of a reported error, not a new lesson."""
     new_information: bool
     """A document added information after the lesson was written."""
 
@@ -53,6 +55,15 @@ class LessonRequest(BaseModel):
     """A wish of the learner for the lesson."""
 
 
+class LessonReport(BaseModel):
+    page_id: int
+    """The page on which the learner found the error."""
+    text: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
+    ]
+    """What is wrong."""
+
+
 class ExerciseRead(BaseModel):
     """An exercise without its solution."""
 
@@ -63,6 +74,11 @@ class ExerciseRead(BaseModel):
     choices: list[str]
     """The texts of the choices. An attempt uses their indexes in this list."""
     last_score: float | None
+    correcting: bool
+    """The model examines a reported error. A corrected exercise has a new id, and it
+    has no attempts."""
+    correction_error: str | None
+    """The reason why the last correction stopped."""
 
 
 @router.get("/{concept_id}")
@@ -80,6 +96,7 @@ def status_values(concept: Concept, *, has_lesson: bool) -> dict[str, Any]:
     return {
         "state": content_state(concept, has_lesson=has_lesson),
         "error": concept.content_error,
+        "correcting": bool(concept.content_request and concept.content_request.report),
         "new_information": has_lesson and concept.new_information,
     }
 
@@ -132,7 +149,7 @@ async def read_lesson(session: SessionDep, concept_id: int) -> LessonRead:
 async def write_lesson(
     session: SessionDep, concept_id: int, data: LessonRequest
 ) -> ContentStatus:
-    """Write the lesson in the background, or write it again, and add missing exercises.
+    """Write the lesson in the background, or rewrite it, and add missing exercises.
 
     The old lesson stays available until the new one is ready. After a failure without
     a new instruction, only the missing part is written.
@@ -147,6 +164,25 @@ async def write_lesson(
     result = ContentStatus(
         **status_values(concept, has_lesson=has_lesson.first() is not None)
     )
+    content.start(concept_id)
+    return result
+
+
+@router.post(
+    "/{concept_id}/lesson/report",
+    status_code=status.HTTP_202_ACCEPTED,
+    responses={409: {"description": "The lesson changed or is being written."}},
+)
+async def report_lesson(
+    session: SessionDep, concept_id: int, data: LessonReport
+) -> ContentStatus:
+    """Examine a reported error in the background, and correct the pages that have it.
+
+    The lesson does not change if the sources do not confirm the error.
+    """
+    await require(session, Concept, concept_id)
+    concept = await content.report_lesson(session, concept_id, data.page_id, data.text)
+    result = ContentStatus(**status_values(concept, has_lesson=True))
     content.start(concept_id)
     return result
 
@@ -178,6 +214,8 @@ async def list_exercises(session: SessionDep, concept_id: int) -> list[ExerciseR
                 text=question.text,
                 choices=[choice.text for choice in choices],
                 last_score=score,
+                correcting=exercise.report is not None and not exercise.report_error,
+                correction_error=exercise.report_error,
             )
         )
     return result
