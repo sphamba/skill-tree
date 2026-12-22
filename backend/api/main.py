@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
@@ -8,22 +9,28 @@ from openai import OpenAIError
 from sqlalchemy.exc import SQLAlchemyError
 
 from api.config import ConfigurationError
-from api.db import get_engine
+from api.db import get_engine, when_available
 from api.services import content, ingestion
 from api.views import concepts, exercises, health, ingestions, sources, subjects
 
 logger = logging.getLogger(__name__)
 
 
+async def continue_work() -> None:
+    try:
+        await when_available(ingestion.start_interrupted)
+        await when_available(content.start_interrupted)
+    except SQLAlchemyError as error:
+        logger.warning("Cannot continue the interrupted work: %s", error)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     engine = get_engine()
-    try:
-        await ingestion.start_interrupted()
-        await content.start_interrupted()
-    except SQLAlchemyError as error:
-        logger.warning("Cannot continue the interrupted work: %s", error)
+    work = asyncio.create_task(continue_work())
     yield
+    work.cancel()
+    await asyncio.gather(work, return_exceptions=True)
     await ingestion.stop()
     await content.stop()
     await engine.dispose()

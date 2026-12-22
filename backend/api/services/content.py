@@ -13,7 +13,7 @@ from sqlmodel import col, func, select, update
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from api.config import ConfigurationError, get_settings
-from api.db import get_engine
+from api.db import get_engine, when_available
 from api.models import Concept, Exercise, Ingestion, Lesson, Theme
 from api.models.concept import ContentRequest
 from api.models.ingestion import IngestionStep
@@ -58,7 +58,7 @@ async def request_lesson(
 ) -> Concept:
     """Request a new lesson and the missing exercises, or continue a failed request."""
     concept = await session.get_one(Concept, concept_id, with_for_update=True)
-    if concept.content_request and not concept.content_error:
+    if concept.content_request and (not concept.content_error or concept_id in _tasks):
         raise ContentStateError("The lesson of this concept is being written.")
     if instruction or not concept.content_request:
         concept.content_request = ContentRequest(instruction=instruction)
@@ -74,11 +74,14 @@ def start(concept_id: int) -> asyncio.Task[Exception | None]:
     async def write_after_previous() -> Exception | None:
         if previous:
             await asyncio.wait([previous])
-        return await _write(concept_id)
+        return await when_available(lambda: _write(concept_id))
 
     def forget(task: asyncio.Task[Exception | None]) -> None:
         if _tasks.get(concept_id) is task:
-            del _tasks[concept_id]
+            if previous and not previous.done():
+                _tasks[concept_id] = previous
+            else:
+                del _tasks[concept_id]
 
     task = asyncio.create_task(write_after_previous())
     _tasks[concept_id] = task
@@ -159,7 +162,18 @@ async def _write(concept_id: int) -> Exception | None:
 async def write_missing(subject_id: int) -> list[str]:
     """Write the missing lessons and exercises of the concepts that the sources
     explain, and do the open requests. Return the titles of the failed concepts."""
-    await _request_missing(subject_id)
+    try:
+        await _request_missing(subject_id)
+        return await _write_requests(subject_id)
+    except Exception as error:
+        message = "Unexpected error. See the backend log."
+        if isinstance(error, ConfigurationError | OpenAIError):
+            message = str(error)
+        await when_available(lambda: _fail_waiting(subject_id, message))
+        raise
+
+
+async def _write_requests(subject_id: int) -> list[str]:
     async with AsyncSession(get_engine()) as session:
         concepts = (
             await session.exec(
@@ -197,23 +211,25 @@ async def write_missing(subject_id: int) -> list[str]:
                     raise error
             else:
                 service_errors = 0
-    except (ConfigurationError, OpenAIError) as error:
-        await _cancel(tasks)
-        async with AsyncSession(get_engine()) as session:
-            await session.exec(
-                update(Concept)
-                .where(
-                    _in_subject(subject_id),
-                    col(Concept.content_request).is_not(None),
-                    col(Concept.content_error).is_(None),
-                )
-                .values(content_error=str(error))
-            )
-            await session.commit()
-        raise
     finally:
         await _cancel(tasks)
     return [title for _, title in concepts if title in failed]
+
+
+async def _fail_waiting(subject_id: int, error: str) -> None:
+    """Save the error for the requests that no task does."""
+    async with AsyncSession(get_engine()) as session:
+        await session.exec(
+            update(Concept)
+            .where(
+                _in_subject(subject_id),
+                col(Concept.content_request).is_not(None),
+                col(Concept.content_error).is_(None),
+                col(Concept.id).not_in(_tasks),
+            )
+            .values(content_error=error)
+        )
+        await session.commit()
 
 
 async def _cancel(tasks: list[asyncio.Task[tuple[str, Exception | None]]]) -> None:

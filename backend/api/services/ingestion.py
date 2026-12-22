@@ -12,7 +12,7 @@ from sqlmodel import col, func, select, update
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from api.config import ConfigurationError, get_settings
-from api.db import get_engine
+from api.db import get_engine, when_available
 from api.models import (
     Concept,
     ConceptParent,
@@ -255,10 +255,13 @@ async def _change(
 
 
 async def _save_error(ingestion_id: int, error: str) -> None:
-    async with new_session() as session:
-        ingestion = await session.get_one(Ingestion, ingestion_id)
-        ingestion.error = error
-        await session.commit()
+    async def save() -> None:
+        async with new_session() as session:
+            ingestion = await session.get_one(Ingestion, ingestion_id)
+            ingestion.error = error
+            await session.commit()
+
+    await when_available(save)
 
 
 async def _save_pages(

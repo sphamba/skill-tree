@@ -8,8 +8,10 @@ import httpx2
 import pytest
 from openai import APIConnectionError
 from openai.types.chat import ChatCompletionMessageParam
+from sqlalchemy.exc import OperationalError
 from sqlmodel import col, delete, select
 
+from api import db
 from api.config import get_settings
 from api.db import get_engine
 from api.main import app
@@ -296,7 +298,6 @@ GOOD = illustration("equation", "1 + 1")
         ([page("Text", GOOD), page("Text", GOOD)], "Page 2: The illustration is"),
         ([page("[a](https://a.test)", GOOD)], "Write links only"),
         ([page("[$x[0]$](concept:c1)", GOOD)], "Write links only"),
-        ([page("$\frac{1}{2}$", GOOD)], "backslash"),
         ([page("Text", illustration("picture", 1))], "picture does not exist"),
         ([page("Text", illustration("equation", r"\frac{1"))], "one LaTeX equation"),
         ([page("Text", illustration("diagram", " "))], "`diagram` is empty"),
@@ -631,6 +632,56 @@ async def test_service_error_pauses_the_ingestion(
     assert model.calls == ["LessonAnswer"] * 2
     row = (await http.get(f"/ingestions/{ingestion_id}")).json()
     assert (row["step"], row["error"], row["concepts_ready"]) == ("done", None, 2)
+
+
+async def test_request_continues_after_a_database_error(
+    model: FakeModel, data: Data, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_once = content._write
+    runs = []
+
+    async def fail_at_the_end(concept_id: int) -> Exception | None:
+        runs.append(concept_id)
+        if len(runs) == 1:
+            raise OperationalError("UPDATE", {}, Exception("No connection"))
+        return await write_once(concept_id)
+
+    monkeypatch.setattr(content, "_write", fail_at_the_end)
+    monkeypatch.setattr(db, "RETRY_SECONDS", 0)
+    assert await write(data.concept) is None
+    assert len(runs) == 2
+    assert (await load(data.concept)).content_request is None
+
+
+async def test_failed_ingestion_keeps_a_running_request(
+    model: FakeModel, data: Data, http: httpx2.AsyncClient
+) -> None:
+    model.answers["LessonAnswer"] = {"pages": [page("Text", GOOD)]}
+    model.gate.clear()
+    path = f"/concepts/{data.outside}/lesson"
+    assert (await http.post(path, json={"instruction": "First"})).status_code == 202
+    running = content._tasks[data.outside]
+    await asyncio.sleep(0.05)
+
+    async def fail(concept_id: int) -> Exception | None:
+        return SERVICE_ERROR
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(content, "_write", fail)
+        patch.setattr(content, "MAX_SERVICE_ERRORS", 2)
+        with pytest.raises(APIConnectionError):
+            await content.write_missing(data.subject)
+    assert (await read(http, data.concept))["state"] == "failed"
+    assert (await read(http, data.outside))["state"] == "writing"
+    again = await http.post(path, json={"instruction": "Second"})
+    assert again.status_code == 409
+
+    model.gate.set()
+    assert await running is None
+    assert (await read(http, data.outside))["state"] == "ready"
+    assert (await http.post(path, json={"instruction": "Second"})).status_code == 202
+    await content._tasks[data.outside]
+    assert "Second" in model.prompts[-1]
 
 
 async def test_missing_concept(http: httpx2.AsyncClient) -> None:

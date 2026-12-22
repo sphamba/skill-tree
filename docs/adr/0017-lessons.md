@@ -43,10 +43,10 @@ flowchart LR
   | `failed` | Yes | Yes | The old one, if it exists |
   | `ready` | No | No | Yes |
 
-- The request and the lesson change in the same transaction. After a restart, the app continues the requests without an error. A new request after a failure does only the missing part, and keeps the instruction.
-- The API refuses a request for a concept in the state `writing`.
+- The request and the lesson change in the same transaction. After a restart, the app continues the requests without an error. If the database is not available, the work waits and continues. A new request after a failure does only the missing part, and keeps the instruction.
+- The API refuses a request for a concept in the state `writing`, or while a task writes its content.
 - After the approval of a draft, the step `exercises` of the [ingestion](0013-llm-ingestion.md) makes requests for all concepts that the sources explain and that have no lesson or fewer than five exercises.
-- A failed concept does not stop the others. If the service fails for five concepts in sequence, or for all concepts, the ingestion pauses.
+- A failed concept does not stop the others. If the service fails for five concepts in sequence, or for all concepts, the ingestion pauses. Its waiting requests get the error, but a request of the learner that is in work continues.
 - `INGESTION_PARALLEL_CALLS` is one limit for all lessons, exercises, diagrams and icons. The same number limits the concepts that are in work in an ingestion. Without this second limit, all concepts wait for their diagrams, and none is ready early.
 
 ### Replacement
