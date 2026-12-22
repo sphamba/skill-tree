@@ -30,26 +30,27 @@ flowchart LR
 - The call contains the page image only if the text is possibly not sufficient: the page has pictures, display formulas, tables, unknown characters, or little text. An empty page needs no call.
 - The answer lists a maximum of three main ideas, and the exercises. Each one cites the numbers of its text blocks or images. The numbers continue through the group. The code refuses a missing number, and converts the numbers to references with the page and the position.
 - The code saves one result for each page. A concept is in the result of the first page that it cites.
-- `INGESTION_PARALLEL_CALLS` limits the number of page calls at the same time. In a test with a hosted service, 12 calls gave 2.6 times more output than 3 calls, and 24 calls gave errors with the status 429. The default is 8, because the orchestrator adds a maximum of 4 calls.
+- `PARALLEL_CALLS` limits the [calls to all services](0005-model-services.md). It is also the number of page groups in work, so that the images of a long document are not all in memory.
 
 ### Orchestrator
 
 - The orchestrator processes the page results of a section in page order. One call gets the results of consecutive pages with a maximum of 24 concepts and exercises together, an outline of the tree (keys, titles and links), and the full text of a maximum of 30 similar concepts. It never gets the page text.
 - A long document has a maximum of four sections with the same number of page groups. A section has 10 or more groups, so a short document has only one. The sections go into the same draft at the same time. The calls of one section run one after the other, because adjacent pages have related concepts. When adjacent pages went into the draft at the same time, the tree of a long document contained some concepts and themes two times.
 - The code applies each answer to the present draft, which can be newer than the outline in the call. If two calls add a concept with the same title, the code makes one concept with the references of both.
-- The orchestrator gets the best number of new concepts for its pages: one for 8,000 characters, and 20 or more for the full document. This is a text of 5 to 15 minutes for each concept. Without this number, a long document gave twice as many concepts.
+- The orchestrator gets the best number of new concepts for its pages: one for 8,000 characters, and one or more. This is a text of 5 to 15 minutes for each concept. Without this number, a long document gave twice as many concepts.
 - Embeddings of "title: description" find the similar concepts.
 - The orchestrator has no access to the database. It gets text, and returns JSON.
 - The orchestrator returns only changes: new concepts, updates, merges, and the use of each page result. The code applies them to a copy of the draft. It checks the keys, cycles, titles, that each requirement exists, and that no page result is forgotten.
 - A call gets a list of the problems in its answer, and can correct it two times.
 - After the last page, one more call improves the full structure. It also merges small concepts if the draft has many more than the best number.
-- Then a short call makes the final themes. It gets only the titles, and returns each theme with the keys of its concepts. The code checks that each new concept has one theme, that approved concepts do not move, and that a new theme has four or more concepts (not for a document with eight or fewer new concepts). Without this step, the sections of a long document gave several small themes about the same topic. If the answer stays invalid, the draft keeps its themes.
+- Then a short call makes the final themes. It gets the titles, the pages of each concept and the headings of the document with their pages, and returns each theme with the keys of its concepts. The code checks that each new concept has one theme, that approved concepts do not move, and that a theme has two or more concepts (not for a document with four or fewer new concepts). Without this step, the sections of a long document gave several small themes about the same topic. If the answer stays invalid, the draft keeps its themes.
+- The themes follow the chapters or the main sections of the document. A theme has no maximum number of concepts. A chapter with one or two concepts goes to the chapter with the nearest topic. The LLM finds the chapters in the list of headings, because docling gives all headings the same level and many documents have no PDF outline. For a document of 981 pages, this list has approximately 9,000 tokens.
 - The code removes the marks of the outline, such as "[nc1]", from the titles of an answer. If the title of a theme is only a key, the code uses the title of the theme with this key, or refuses the answer.
 - The orchestrator is a separate [LLM role](0005-model-services.md), so that it can use a stronger model or more reasoning than the page calls. In a test, reasoning in a page call gave the same main concepts and was six times slower. An orchestrator without reasoning kept 71 concepts from 36 pages, with many duplicates.
 
 ### Concept descriptions
 
-- After the last revision, the writer writes the description of each new concept: one call for each concept, with the title, the description of the orchestrator, and the passages. `INGESTION_PARALLEL_CALLS` limits the number of calls at the same time.
+- After the last revision, the writer writes the description of each new concept: one call for each concept, with the title, the description of the orchestrator, and the passages.
 - An edited description of an approved concept with new references also gets a call, with the approved description. Outside concepts keep the description of the orchestrator.
 - The draft lists the concepts with a final description in `written`. A change of the title, description or references removes the concept from the list. Thus, a condensation or a resumed ingestion writes only the necessary descriptions.
 - The ingestion stays in the step `reading` or `condensing` during these calls. Each description is saved immediately. `revised` prevents a second revision when the ingestion continues.

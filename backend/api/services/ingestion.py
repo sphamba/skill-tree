@@ -56,6 +56,7 @@ from api.services.orchestrator import (
     add_pages,
     arrange_themes,
     best_tree_size,
+    describe_headings,
     revise,
 )
 from api.services.sources import ensure_parts
@@ -338,8 +339,6 @@ async def _read(ingestion: Ingestion, subject: Subject) -> None:
         vectors = await _approved_vectors(session, ingestion.subject_id)
 
     document = make_pages(parts, images)
-    characters = sum(len(part.text) for part in parts)
-    concepts_per_character = best_tree_size(characters) / max(characters, 1)
 
     async def read(
         pages: list[Page],
@@ -385,8 +384,9 @@ async def _read(ingestion: Ingestion, subject: Subject) -> None:
             try:
                 similar = await _similar(tree, result, vectors)
                 size = sum(len(page.part.text) for page, _ in batch)
-                best_size = max(1, round(size * concepts_per_character))
-                tree.draft = await add_pages(subject, tree, result, similar, best_size)
+                tree.draft = await add_pages(
+                    subject, tree, result, similar, best_tree_size(size)
+                )
             except PAGE_ERRORS as error:
                 if len(batch) == 1:
                     await fail(batch[0][0], error)
@@ -478,19 +478,20 @@ async def _revise(
 ) -> None:
     async with new_session() as session:
         tree = await load_tree(session, ingestion.subject_id, ingestion.draft)
-        characters = await session.scalar(
-            select(func.sum(func.length(SourcePart.text))).where(
-                SourcePart.source_id == ingestion.source_id
+        pages = (
+            await session.exec(
+                select(SourcePart.page_number, SourcePart.text)
+                .where(SourcePart.source_id == ingestion.source_id)
+                .order_by(col(SourcePart.page_number))
             )
-        )
+        ).all()
     draft, error = ingestion.draft, None
     if draft.concepts and (
         len(draft.concepts) > max_concepts if max_concepts else not draft.revised
     ):
         try:
-            draft = await revise(
-                subject, tree, best_tree_size(characters or 0), max_concepts
-            )
+            best_size = best_tree_size(sum(len(text) for _, text in pages))
+            draft = await revise(subject, tree, best_size, max_concepts)
         except PAGE_ERRORS as problem:
             logger.warning("The revision failed: %s", problem)
             error = f"The revision of the draft failed: {problem}"
@@ -498,7 +499,9 @@ async def _revise(
             tree.draft = draft
             if draft.concepts:
                 try:
-                    tree.draft = await arrange_themes(subject, tree)
+                    tree.draft = await arrange_themes(
+                        subject, tree, describe_headings(pages)
+                    )
                 except PAGE_ERRORS as problem:
                     logger.warning("The draft keeps its themes: %s", problem)
             tree.draft = tree.draft.model_copy(update={"revised": True})

@@ -1,5 +1,9 @@
+import json
+from typing import Any
+
 import pytest
 
+from api.models import Subject
 from api.models.exercise import OpenQuestion
 from api.models.ingestion import (
     Draft,
@@ -9,6 +13,7 @@ from api.models.ingestion import (
     FoundConcept,
     PageResult,
 )
+from api.services import llm
 from api.services.orchestrator import (
     ConceptMerge,
     ConceptUpdate,
@@ -22,8 +27,12 @@ from api.services.orchestrator import (
     apply_page,
     apply_revision,
     apply_themes,
+    arrange_themes,
     best_tree_size,
+    describe_headings,
 )
+
+pytestmark = pytest.mark.anyio
 
 
 def reference(page: int) -> DraftReference:
@@ -253,16 +262,17 @@ def test_themes_get_the_new_concepts() -> None:
         return apply_themes(tree, Themes(themes=themes))
 
     keys = [*concepts]
-    draft = arrange(Sets=keys[4:], **{approved: keys[:4]})
+    # A theme can have any number of concepts, but not only one.
+    draft = arrange(Sets=keys[2:], **{approved: keys[:2]})
     assert list(draft.themes.values()) == ["Sets"]
-    assert [item.theme for item in draft.concepts.values()].count(approved) == 4
+    assert [item.theme for item in draft.concepts.values()].count(approved) == 2
     with pytest.raises(ValueError) as error:
-        arrange(Sets=[*keys[:6], "c1"], Maps=keys[5:8])
+        arrange(Sets=[*keys[:7], "c1"], Maps=[keys[6], keys[7]])
     assert str(error.value).splitlines() == [
         "c1 is not a new concept.",
-        "nc6 is in two themes.",
+        "nc7 is in two themes.",
         "nc9 has no theme.",
-        'The theme "Maps" has only 2 concepts. Join it with a related theme.',
+        'The theme "Maps" has only 1 concepts. Join it with a related theme.',
     ]
 
 
@@ -296,8 +306,8 @@ def test_details_ignore_merged_concepts() -> None:
 
 
 def test_tree_size_follows_the_document_size() -> None:
-    sizes = [best_tree_size(size) for size in (0, 160_000, 800_000)]
-    assert sizes == [20, 20, 100]
+    sizes = [best_tree_size(size) for size in (0, 6_000, 16_000, 800_000)]
+    assert sizes == [1, 1, 2, 100]
 
 
 def test_removal_keeps_the_path() -> None:
@@ -361,3 +371,39 @@ def test_outline() -> None:
         "Theme [t1] Old theme\n[c1] One (outside)\n[c2] Two (requires: c1)\n\n"
         "Theme [nt1] New theme\n[nc1] A (requires: c2, c1)"
     )
+
+
+async def test_themes_get_the_structure_of_the_document(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    prompts: list[str] = []
+
+    async def complete(messages: list[Any], **_: object) -> str:
+        prompts.append(messages[1]["content"])
+        groups = [
+            {"title": "Sets", "concepts": ["nc1", "nc2"]},
+            {"title": "Maps", "concepts": ["nc3"]},
+        ]
+        return json.dumps({"themes": groups})
+
+    monkeypatch.setattr(llm, "complete", complete)
+    tree = make_tree(
+        nc1=concept("A", references=(reference(12), reference(3), reference(3))),
+        nc2=concept("B", "c1", references=(reference(4),)),
+        nc3=concept("C", references=(reference(20),)),
+    )
+    pages = [
+        (3, "## Chapter 1. Sets\n\nText ## no heading\n## Union"),
+        (20, "## Chapter 2. Maps"),
+    ]
+    headings = describe_headings(pages)
+    assert headings == "3: Chapter 1. Sets\n3: Union\n20: Chapter 2. Maps"
+    assert describe_headings([(1, "Text")]) == "(none)"
+
+    draft = await arrange_themes(Subject(title="S"), tree, headings)
+    assert [*draft.themes.values()] == ["Sets", "Maps"]
+    assert (
+        "[nc1] A (pages: 3, 12)\n[nc2] B (pages: 4)\n[nc3] C (pages: 20)"
+        in (prompts[0])
+    )
+    assert headings in prompts[0]

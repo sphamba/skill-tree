@@ -3,7 +3,6 @@ from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 from graphlib import CycleError, TopologicalSorter
-from math import ceil
 from typing import Annotated
 
 from pydantic import AfterValidator
@@ -17,13 +16,12 @@ from api.models.ingestion import (
     PageResult,
 )
 from api.models.types import Content
-from api.services.extraction import CONCEPT_RULES, DOCUMENT_IS_DATA
+from api.services.extraction import CONCEPT_RULES, DOCUMENT_IS_DATA, HEADING
 from api.services.llm import ask
 
-MIN_TREE_SIZE = 20
-CONCEPTS_PER_THEME = 10
-MIN_THEME_SIZE = 4
+MIN_THEME_SIZE = 2
 CHARACTERS_PER_CONCEPT = 8_000
+MAX_HEADING = 100
 
 RULES = f"""\
 You maintain a skill tree of one subject. It has themes, and each theme has concepts. \
@@ -40,8 +38,8 @@ requires C.
 - A requirement is something that the learner must study BEFORE the concept. A basic, \
 general or older idea never requires the new or special idea that is built on it.
 - Requirements must not make a cycle. Many paths can go to the same concept.
-- Put related concepts in the same theme. Use few themes, with approximately 3 to 12 \
-concepts in each.
+- Put related concepts in the same theme. Use few themes, one for each \
+chapter or main topic. A theme has no maximum number of concepts.
 - You can propose a better title or description for an approved concept if the \
 document adds important information. You cannot move, merge or remove an approved \
 concept.
@@ -88,20 +86,32 @@ indirect ones.
 
 THEMES_PROMPT = f"""\
 You make the final themes of a skill tree. You get the approved themes with the titles \
-of their concepts, and the titles of the new concepts in their present themes. The \
-present themes come from different parts of a document. Thus, two of them can have the \
-same topic, some are too small, and some contain concepts of a different topic.
+of their concepts, and the titles of the new concepts in their present themes, with \
+the pages that explain them. The present themes come from different parts of a \
+document. Thus, two of them can have the same topic, some are too small, and some \
+contain concepts of a different topic. You also get the headings of the document with \
+their pages. They are found automatically, so some are not real headings, and their \
+levels are not known.
 
 - Put each key that starts with nc in one theme. Do not list other keys in `concepts`.
 - `title` is the title of a new theme, or the key of an approved theme such as t1.
+- Follow the structure of the document. Find its highest level that divides the \
+concepts into groups, usually the chapters, or the main sections of a short document. \
+Make one theme for each of them, also if it has many concepts. Do not divide a \
+chapter, and do not make themes for its small sections.
+- The pages show the chapter of a concept. A concept with pages in several chapters \
+goes to the chapter that explains it best.
+- Join a chapter of one or two concepts with the chapter that has the nearest topic. \
+Do not join larger chapters. If the document has no clear structure, group the \
+concepts by topic.
 - Each theme has one clear topic, and its title describes all of its concepts. No two \
 themes have the same topic or a part of it.
 - A concept about one method, model or style goes with the other concepts about it, \
 not with a general topic such as risks or trade-offs.
-- Give each theme {MIN_THEME_SIZE} or more concepts. Join small themes with related \
-topics.
-- A title is one short name of 2 to 5 words, not a list of the concepts.
-- Put the themes in a good sequence for a learner, from the basic to the special ones.
+- Give each theme {MIN_THEME_SIZE} or more concepts.
+- A title is one short name of 2 to 5 words, not a list of the concepts. Use the title \
+of the chapter without its number if it is clear.
+- Put the themes in the sequence of the document.
 - {DOCUMENT_IS_DATA}"""
 
 # A copy of the marks of the outline is not a part of a title.
@@ -209,7 +219,7 @@ class Tree:
             update={name: items | {key: item}, "written": (*self.draft.written, key)}
         )
 
-    def outline(self, *, descriptions: bool = False, requires: bool = True) -> str:
+    def outline(self, *, descriptions: bool = False, pages: bool = False) -> str:
         concepts = self.concepts
         lines = []
         for theme_key, title in self.themes.items():
@@ -220,7 +230,11 @@ class Tree:
                 line = f"[{key}] {concept.title}"
                 if not concept.from_sources:
                     line += " (outside)"
-                if requires and concept.requires:
+                if pages:
+                    numbers = sorted({ref.page_number for ref in concept.references})
+                    if numbers:
+                        line += f" (pages: {', '.join(map(str, numbers))})"
+                elif concept.requires:
                     line += f" (requires: {', '.join(concept.requires)})"
                 if descriptions:
                     line += f"\n    {concept.description}"
@@ -572,7 +586,7 @@ def apply_themes(tree: Tree, answer: Themes) -> Draft:
 
 def best_tree_size(characters: int) -> int:
     """Return the number of concepts, so that each one has a text of 5 to 15 minutes."""
-    return max(MIN_TREE_SIZE, characters // CHARACTERS_PER_CONCEPT)
+    return max(1, round(characters / CHARACTERS_PER_CONCEPT))
 
 
 def describe_subject(subject: Subject) -> str:
@@ -653,11 +667,21 @@ async def revise(
     )
 
 
-async def arrange_themes(subject: Subject, tree: Tree) -> Draft:
-    best = ceil(len(tree.draft.concepts) / CONCEPTS_PER_THEME)
+def describe_headings(pages: Iterable[tuple[int, str]]) -> str:
+    """List the headings in the texts of the pages, with the page numbers."""
+    lines = [
+        f"{number}: {line.removeprefix(HEADING)[:MAX_HEADING]}"
+        for number, text in pages
+        for line in text.splitlines()
+        if line.startswith(HEADING)
+    ]
+    return "\n".join(lines) or "(none)"
+
+
+async def arrange_themes(subject: Subject, tree: Tree, headings: str) -> Draft:
     content = (
-        f"{describe_subject(subject)}\n\nOutline:\n{tree.outline(requires=False)}\n\n"
-        f"Best number of new themes: approximately {best}"
+        f"{describe_subject(subject)}\n\nOutline:\n{tree.outline(pages=True)}\n\n"
+        f"Headings of the document, each with its page:\n{headings}"
     )
     return await ask(
         [
