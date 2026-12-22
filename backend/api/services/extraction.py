@@ -40,7 +40,9 @@ images. The question, choices, explanations and answer must be complete and clea
 without them. State each fact directly. Never write "the passage", "the document", \
 "the text", "the author", "the figure" or "as described".
 - For a multiple-choice question, give 3 to 5 choices. One or more choices are \
-correct. Give each choice a short explanation, and set `answer` to an empty string.
+correct. Give each choice a short explanation, and set `answer` to an empty string. \
+The app shows which choices are correct, so do not start an explanation with "Correct" \
+or "Incorrect".
 - For an open question, set `choices` to an empty list, and give the reference answer \
 in `answer`. It must not be empty.
 - The difficulty is from 1 (recall) to 5 (hard problem)."""
