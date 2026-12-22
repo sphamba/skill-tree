@@ -56,7 +56,7 @@
           <p v-if="note" class="q-px-sm text-body2 text-secondary">
             {{ note }}
           </p>
-          <q-list class="q-pb-md">
+          <q-list role="none" class="q-pb-md">
             <q-item
               v-for="{ concept, caption } in items"
               :key="concept.id"

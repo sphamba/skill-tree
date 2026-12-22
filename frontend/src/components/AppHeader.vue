@@ -41,33 +41,43 @@
           :to
           :label
           :class="{ 'text-underline': isCurrent(to) }"
+          :aria-current="isCurrent(to) ? 'page' : undefined"
         />
       </nav>
       <slot />
       <q-btn flat round :icon="symRoundedMoreVert" aria-label="Menu">
-        <q-menu auto-close anchor="bottom right" self="top right">
-          <q-list style="min-width: 220px">
+        <q-menu role="menu" auto-close anchor="bottom right" self="top right">
+          <q-list role="none" style="min-width: 220px">
             <template v-if="!$q.screen.gt.sm">
-              <q-item v-for="{ label, to } in links" :key="label" clickable :to>
+              <q-item
+                v-for="{ label, to } in links"
+                :key="label"
+                clickable
+                role="menuitem"
+                :to
+                :aria-current="isCurrent(to) ? 'page' : undefined"
+              >
                 <q-item-section>{{ label }}</q-item-section>
               </q-item>
               <q-separator />
             </template>
-            <q-item-label header>Appearance</q-item-label>
-            <q-item
-              v-for="{ value, label, icon } in modes"
-              :key="value"
-              clickable
-              role="menuitemradio"
-              :aria-checked="appearance === value"
-              @click="appearance = value"
-            >
-              <q-item-section avatar><q-icon :name="icon" /></q-item-section>
-              <q-item-section>{{ label }}</q-item-section>
-              <q-item-section v-if="appearance === value" side>
-                <q-icon :name="symRoundedCheck" />
-              </q-item-section>
-            </q-item>
+            <div role="group" aria-label="Appearance">
+              <q-item-label header>Appearance</q-item-label>
+              <q-item
+                v-for="{ value, label, icon } in modes"
+                :key="value"
+                clickable
+                role="menuitemradio"
+                :aria-checked="appearance === value"
+                @click="appearance = value"
+              >
+                <q-item-section avatar><q-icon :name="icon" /></q-item-section>
+                <q-item-section>{{ label }}</q-item-section>
+                <q-item-section v-if="appearance === value" side>
+                  <q-icon :name="symRoundedCheck" />
+                </q-item-section>
+              </q-item>
+            </div>
           </q-list>
         </q-menu>
       </q-btn>

@@ -61,7 +61,7 @@
       <q-separator />
       <div class="q-pa-md">
         <h3 class="text-subtitle1">Learn this first</h3>
-        <q-list>
+        <q-list role="none">
           <q-item
             v-for="item in requires"
             :key="item.concept.id"

@@ -58,6 +58,7 @@
           />
           <q-btn
             v-if="next"
+            class="break-word"
             :outline="!concept?.completed"
             :color="concept?.completed ? 'primary' : undefined"
             :icon="symRoundedPlayArrow"

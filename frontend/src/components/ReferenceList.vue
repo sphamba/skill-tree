@@ -1,5 +1,5 @@
 <template>
-  <q-list>
+  <q-list role="none">
     <q-item
       v-for="page in mergeByPage(references)"
       :key="`${page.source_id}/${page.page_number}`"

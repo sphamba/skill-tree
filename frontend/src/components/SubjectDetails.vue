@@ -15,6 +15,7 @@
       <q-btn
         v-if="next"
         color="primary"
+        class="break-word"
         :icon="symRoundedPlayArrow"
         :label="`Continue: ${next.title}`"
         :to="{
