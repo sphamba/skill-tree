@@ -136,11 +136,15 @@ p:last-child {
 /* Quasar removes the outline with !important. */
 .q-btn:focus-visible,
 .q-radio:focus-visible,
+.q-checkbox:focus-visible,
+.q-slider__track-container:focus-visible,
+.q-tab:focus-visible,
 .q-item:focus-visible {
   outline: 3px solid var(--q-primary) !important;
 }
 
-.q-item:focus-visible {
+.q-item:focus-visible,
+.q-tab:focus-visible {
   outline-offset: -3px;
 }
 
@@ -250,6 +254,92 @@ p:last-child {
   justify-content: center;
   min-width: 44px;
   min-height: 44px;
+}
+
+.q-checkbox {
+  &.disabled {
+    opacity: 1 !important;
+  }
+
+  .q-checkbox__inner {
+    width: 40px;
+    min-width: 40px;
+    height: 26px;
+    color: var(--outline);
+
+    &::before {
+      display: none;
+    }
+
+    &--truthy {
+      color: var(--theme, var(--q-primary));
+    }
+  }
+
+  &__bg {
+    top: 0;
+    left: 0;
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+  }
+
+  &__svg {
+    color: var(--on-theme, var(--on-primary));
+  }
+}
+
+.q-slider {
+  &__track-container--h {
+    padding: 17px 0;
+  }
+
+  &__track,
+  &__inner {
+    background: var(--track);
+  }
+
+  &__inner {
+    display: none;
+  }
+
+  &__track,
+  &__thumb {
+    color: var(--theme, var(--q-primary));
+  }
+
+  &__thumb-shape path {
+    fill: var(--surface);
+    stroke-width: 4;
+  }
+
+  &.disabled {
+    opacity: 0.5 !important;
+  }
+}
+
+.q-tabs {
+  border-bottom: 1px solid var(--line);
+}
+
+.q-tab {
+  &__alert {
+    background: var(--theme, var(--q-primary));
+  }
+
+  &__indicator {
+    height: 4px;
+    background: var(--theme, var(--q-primary));
+  }
+
+  &--inactive {
+    color: var(--q-secondary);
+    opacity: 1;
+  }
+}
+
+.q-tab-panels {
+  background: none;
 }
 
 .q-linear-progress {
