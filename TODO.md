@@ -24,7 +24,7 @@ The app generates custom lessons and exercises from the documents of the user, f
 
 - [x] Generate themes and concepts from a source, with a draft that the user approves
 - [x] Generate the parent concepts and the prerequisites from other themes
-- [ ] Decide what to do with the concepts that the sources mention but do not explain. They have no lessons and no exercises.
+- [ ] Generate the lesson and exercises of a concept that the sources mention but do not explain, when the user asks for it. The concept keeps the mark that no source explains it.
 - [ ] Pages in the app to follow, condense, approve and reject an ingestion
 - [x] Calculate the embedding of each concept from "title: description"
 - [ ] Generate icons for subjects, themes and concepts
@@ -32,6 +32,9 @@ The app generates custom lessons and exercises from the documents of the user, f
 - [ ] Decide on the display: a path (as in Duolingo), a skill tree, or both
 - [ ] Propose a learning order from the selected documents
 - [ ] Show the skill level of each concept
+- [ ] Find a concept in a list of all concepts
+- [ ] Show the parents and children of a concept in its panel, if the tree is not sufficient
+- [ ] Show which concepts were merged or removed when a draft is condensed
 
 ## Lessons
 
@@ -53,6 +56,7 @@ The app generates custom lessons and exercises from the documents of the user, f
 - [ ] Confidence slider, with 100% as the default
 - [ ] Drawings and handwritten equations as answers to open questions, read by a multimodal LLM
 - [ ] First quiz, to find what the learner knows
+- [ ] Partial score for multiple-choice questions with several correct choices
 
 ## Learning
 
