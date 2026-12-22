@@ -116,7 +116,7 @@ export function ingestionStage(ingestion: Ingestion): Stage {
         title: "The app writes the lessons and exercises",
         text: `Ready: ${ready}`,
         ...(concepts && { value: concepts_ready / concepts }),
-        note: `For a large document, this can take one hour or more. ${LEAVE} You can start to learn now, because each concept is ready when its lesson and exercises are ready.`
+        note: `For a large document, this can take 30 minutes or more. ${LEAVE} You can start to learn now, because each concept is ready when its lesson and exercises are ready.`
       };
     case "done":
       return {
