@@ -31,6 +31,7 @@ The app generates custom lessons and exercises from the documents of the user, f
 - [x] Show the concepts as a tree
 - [ ] Propose a learning order from the selected documents
 - [x] Show the progress of each concept
+- [ ] Show on the map that a concept with content has no source
 - [ ] Find a concept in a list of all concepts
 - [ ] Show the parents and children of a concept in its panel, if the tree is not sufficient
 - [ ] Show which concepts were merged or removed when a draft is condensed
@@ -39,13 +40,13 @@ The app generates custom lessons and exercises from the documents of the user, f
 
 - [x] Generate a lesson for each concept, with short pages for a phone screen
 - [x] Write a lesson again, with an instruction of the learner
-- [ ] Pages in the app to read a lesson, request it and write it again
-- [ ] Show one illustration on each page: image, diagram, equation or video
+- [x] Pages in the app to read a lesson, request it and write it again
+- [x] Show one illustration on each page: image, diagram or equation
 - [x] Decide on the format of the diagram source text: [SVG](docs/adr/0014-drawings.md)
 - [x] Generate the diagrams of the lesson pages
 - [ ] Videos as illustrations
 - [x] Link the concepts that a lesson mentions
-- [ ] Show the source pages for each piece of information, with the text or image highlighted
+- [x] Show the source pages of each lesson page, with the text or image highlighted
 
 ## Exercises
 

@@ -63,6 +63,14 @@ flowchart LR
 - A concept that the sources only mention gets a lesson and five exercises only if the learner requests them. The writer uses its general knowledge, and the content has no references. `from_sources` stays false.
 - With exercises, the concept counts in the progress of its theme.
 
+### Display
+
+- The app shows one page at a time: the illustration, the text and the sources of the page. The page number is in the URL, so that the Back button and a reload work.
+- The learner goes to a different page with the buttons, the page numbers or the arrow keys. There is no swipe, because wide equations and tables scroll to the side.
+- A link to a concept shows its description above the lesson. The app asks before it opens the skill tree, because this closes the lesson.
+- During the work of the writer, the app polls the lesson. When the lesson is replaced, the app shows the first page of the new one.
+- A lesson without a source shows on each page that the model used its general knowledge. The mark also stays in the panel of the concept.
+
 ## Consequences
 
 - The writer model must accept images.

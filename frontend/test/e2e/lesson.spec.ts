@@ -1,0 +1,305 @@
+import { expect, test, type Page } from "@playwright/test";
+
+import { mockApi } from "./mock-api";
+
+const concept = (id: number, title: string, changes: object = {}) => ({
+  id,
+  theme_id: 1,
+  title,
+  description: `The description of ${title}.`,
+  icon: null,
+  from_sources: true,
+  parent_ids: [],
+  prerequisite_ids: [],
+  exercises: 5,
+  exercises_passed: 0,
+  completed: false,
+  content_state: "ready",
+  lesson_pages: 3,
+  new_information: false,
+  ...changes
+});
+
+const references = [
+  {
+    source_id: 1,
+    source_title: "Lecture notes",
+    source_part_id: 1,
+    page_number: 3,
+    boxes: []
+  }
+];
+const lessonPages = (heading: string, firstId = 1) => [
+  {
+    id: firstId,
+    text: `## ${heading}\n\nIt moves each [vector](concept:4) of the plane.`,
+    illustration: {
+      type: "diagram",
+      alt: "A square and a parallelogram",
+      source:
+        '<svg viewBox="0 0 400 300"><rect x="50" y="50" width="200" height="200" fill="var(--drawing-theme)"/></svg>'
+    },
+    references
+  },
+  {
+    id: firstId + 1,
+    text: "## The rule\n\nThe sum stays a sum.",
+    illustration: {
+      type: "equation",
+      alt: "The map of a sum",
+      latex: `f(${Array.from({ length: 30 }, (_, i) => `x_{${i}}`).join("+")})`
+    },
+    references: []
+  },
+  {
+    id: firstId + 2,
+    text: "## A picture\n\nThe grid lines stay parallel.",
+    illustration: {
+      type: "image",
+      alt: "A grid before and after the map",
+      source_id: 1,
+      source_image_id: 7
+    },
+    references
+  }
+];
+const ready = {
+  state: "ready",
+  error: null as string | null,
+  new_information: false,
+  id: 1 as number | null,
+  pages: lessonPages("A linear map")
+};
+const none = { ...ready, state: "none", id: null, pages: [] };
+
+/** Gives the lesson of concept 5, which a test can change, and the sent instructions. */
+async function openLesson(page: Page, path = "", first: object = ready) {
+  const server = { lesson: first, instructions: [] as string[] };
+  await mockApi(page, {
+    "GET /api/subjects/2/tree": {
+      themes: [{ id: 1, title: "Matrices", icon: null }],
+      concepts: [
+        concept(4, "Vector"),
+        concept(5, "Linear map", { parent_ids: [4] }),
+        concept(6, "Rotation", { from_sources: false })
+      ]
+    },
+    "GET /api/concepts/5/lesson": route =>
+      route.fulfill({ json: server.lesson }),
+    "GET /api/concepts/6/lesson": ready,
+    "POST /api/concepts/5/lesson": route => {
+      server.instructions.push(route.request().postDataJSON().instruction);
+      server.lesson = { ...server.lesson, state: "writing", error: null };
+      return route.fulfill({ status: 202, json: server.lesson });
+    },
+    "GET /api/sources/1/pages/3": { pages: 9, text_boxes: [], pictures: [] },
+    "GET /api/sources/1/pages/4": { pages: 9, text_boxes: [], pictures: [] },
+    "GET /api/sources/1/images/7": route =>
+      route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="300"/>'
+      })
+  });
+  await page.goto(`/subjects/2/concepts/5/lesson${path}`);
+  return server;
+}
+
+const button = (page: Page, name: string) =>
+  page.getByRole("button", { name, exact: true });
+const heading = (page: Page, name: string) =>
+  page.getByRole("heading", { level: 2, name });
+
+test("the learner reads the pages with the buttons, the dots and the keyboard", async ({
+  page
+}) => {
+  await openLesson(page);
+  await expect(heading(page, "A linear map")).toBeVisible();
+  await expect(
+    page.getByRole("img", { name: "A square and a parallelogram" })
+  ).toBeVisible();
+  await expect(page.getByText("It is easier to learn first")).toContainText(
+    "Vector"
+  );
+  await expect(button(page, "Previous page")).toBeDisabled();
+  await page.keyboard.press("ArrowLeft");
+
+  await page.getByText("Lecture notes").click();
+  await expect(page.getByRole("dialog")).toContainText("Page 3 of 9");
+  await expect(page.locator(".q-dialog__inner")).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("dialog")).toContainText("Page 4 of 9");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(page).toHaveURL("/subjects/2/concepts/5/lesson");
+
+  await button(page, "Next page").click();
+  await expect(page).toHaveURL("/subjects/2/concepts/5/lesson/2");
+  await expect(
+    page.getByRole("article", { name: "Page 2 of 3" })
+  ).toBeFocused();
+  await expect(page.getByRole("group", { name: "The map" })).toBeVisible();
+  await expect(page.getByText("It is easier to learn first")).toBeHidden();
+
+  await page.keyboard.press("ArrowRight");
+  await expect(heading(page, "A picture")).toBeVisible();
+  await expect(
+    page.getByRole("img", { name: "A grid before and after the map" })
+  ).toHaveJSProperty("naturalWidth", 600);
+  await expect(button(page, "Next page")).toBeHidden();
+  await expect(
+    page.getByRole("link", { name: "Do the exercises" })
+  ).toHaveAttribute("href", "/subjects/2/concepts/5/exercises");
+
+  await page.goBack();
+  await expect(heading(page, "The rule")).toBeVisible();
+  await page.getByRole("link", { name: "Page 1 of 3" }).click();
+  await expect(heading(page, "A linear map")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Page 1 of 3" })).toHaveAttribute(
+    "aria-current",
+    "page"
+  );
+});
+
+test("a link shows the concept, and asks before it leaves the lesson", async ({
+  page
+}) => {
+  await openLesson(page);
+  const link = page
+    .getByRole("article")
+    .getByRole("link", { name: "vector", exact: true });
+  await link.press("Enter");
+  const card = page.getByRole("dialog", { name: "Vector" });
+  await expect(card).toContainText("The description of Vector.");
+  await expect(card).toContainText("Available");
+  await page.keyboard.press("Escape");
+  await expect(card).toBeHidden();
+  await expect(link).toBeFocused();
+
+  await link.click();
+  await button(page, "Open in the skill tree").click();
+  await button(page, "Stay").click();
+  await expect(card).toBeVisible();
+  await button(page, "Open in the skill tree").click();
+  await button(page, "Leave").click();
+  await expect(page).toHaveURL("/subjects/2/tree/4");
+});
+
+test("the old lesson stays until the new one is ready", async ({ page }) => {
+  const server = await openLesson(page, "/2", {
+    ...ready,
+    new_information: true
+  });
+  await expect(page.getByText("New information is available")).toBeVisible();
+  await button(page, "Write again").first().click();
+  const field = page.getByLabel("What do you want to change?");
+  await expect(field).toHaveAttribute("maxlength", "500");
+  await field.fill("Use shorter pages.");
+  await page.getByRole("dialog").getByRole("button", { name: "Write" }).click();
+  await expect(page.getByText("The model writes new content.")).toBeVisible();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  expect(server.instructions).toEqual(["Use shorter pages."]);
+  await expect(button(page, "Write again")).toBeDisabled();
+  await expect(heading(page, "The rule")).toBeVisible();
+
+  server.lesson = { ...ready, pages: lessonPages("The new lesson", 11) };
+  await expect(heading(page, "The new lesson")).toBeVisible();
+  await expect(page).toHaveURL("/subjects/2/concepts/5/lesson/1");
+  await expect(page.getByText("The new content is ready.")).toBeVisible();
+});
+
+test("a missing lesson can be written, also after a failure", async ({
+  page
+}) => {
+  const server = await openLesson(page, "", none);
+  await button(page, "Write the lesson").click();
+  await expect(heading(page, "The model writes this lesson")).toBeVisible();
+  server.lesson = {
+    ...none,
+    state: "failed",
+    error: "The LLM did not answer."
+  };
+  await expect(page.getByRole("alert")).toContainText("did not answer");
+  await button(page, "Try again").click();
+  await expect(heading(page, "The model writes this lesson")).toBeVisible();
+  server.lesson = ready;
+  await expect(heading(page, "A linear map")).toBeVisible();
+  expect(server.instructions).toEqual(["", ""]);
+});
+
+test("a failure keeps the old lesson", async ({ page }) => {
+  await openLesson(page, "", {
+    ...ready,
+    state: "failed",
+    error: "The LLM did not answer."
+  });
+  await expect(page.getByRole("alert")).toContainText("did not answer");
+  await expect(heading(page, "A linear map")).toBeVisible();
+  await button(page, "Try again").click();
+  await expect(page.getByText("The model writes new content.")).toBeVisible();
+});
+
+test("an unknown page, an unknown concept and a load error have a way back", async ({
+  page
+}) => {
+  await openLesson(page, "/9");
+  await expect(heading(page, "This lesson has no page 9")).toBeVisible();
+  await page.getByRole("link", { name: "Go to the first page" }).click();
+  await expect(heading(page, "A linear map")).toBeVisible();
+
+  await page.goto("/subjects/2/concepts/99/lesson");
+  await expect(
+    heading(page, "This subject does not have this concept")
+  ).toBeVisible();
+
+  await page.route("**/api/concepts/5/lesson", route => route.abort());
+  await page.goto("/subjects/2/concepts/5/lesson");
+  await expect(page.getByRole("alert")).toContainText("cannot connect");
+  await page.unroute("**/api/concepts/5/lesson");
+  await button(page, "Try again").click();
+  await expect(heading(page, "A linear map")).toBeVisible();
+});
+
+test("each page of a concept without a source has a mark", async ({ page }) => {
+  await openLesson(page);
+  await page.goto("/subjects/2/concepts/6/lesson/2");
+  await expect(
+    page.getByText("Your documents do not explain this concept.")
+  ).toBeVisible();
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 360, height: 740 }, hasTouch: true });
+
+  test("the footer has one row, also with 12 pages", async ({ page }) => {
+    const pages = [1, 4, 7, 10].flatMap(id => lessonPages("A linear map", id));
+    await openLesson(page, "/9", { ...ready, pages });
+    const present = page.getByRole("link", { name: "Page 9 of 12" });
+    await expect(present).toBeInViewport({ ratio: 1 });
+    const footer = page.locator(".q-footer");
+    expect((await footer.boundingBox())!.height).toBeLessThan(70);
+    expect((await present.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+    await button(page, "Previous page").tap();
+    await expect(page.getByRole("link", { name: "Page 8 of" })).toBeInViewport({
+      ratio: 1
+    });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth)
+    ).toBe(360);
+  });
+
+  test("a concept opens in a drawer", async ({ page }) => {
+    await openLesson(page);
+    await page
+      .getByRole("article")
+      .getByRole("link", { name: "vector", exact: true })
+      .tap();
+    const card = page.getByRole("dialog").locator(".q-card");
+    await expect(card).toBeVisible();
+    await expect
+      .poll(async () => {
+        const { y, height } = (await card.boundingBox())!;
+        return Math.round(y + height);
+      })
+      .toBe(740);
+  });
+});

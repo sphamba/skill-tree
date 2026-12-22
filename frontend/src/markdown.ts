@@ -17,6 +17,12 @@ function loadKatex() {
     });
 }
 
+/** The id in a link to a concept, for example `concept:42`. */
+export function conceptOfLink(url: string | number | null | undefined) {
+  const id = /^concept:(\d+)$/.exec(String(url))?.[1];
+  return id === undefined ? undefined : Number(id);
+}
+
 const markdown = new MarkdownIt();
 // An image can make a request to a different server.
 markdown.disable("image");
@@ -37,10 +43,16 @@ markdown.use(tex, {
     });
   }
 });
-markdown.validateLink = url => /^(https?:|mailto:)/i.test(url);
+markdown.validateLink = url =>
+  /^(https?:|mailto:)/i.test(url) || conceptOfLink(url) !== undefined;
 markdown.renderer.rules.link_open = (tokens, index, options, env, self) => {
-  tokens[index]!.attrSet("target", "_blank");
-  tokens[index]!.attrSet("rel", "noopener noreferrer");
+  const token = tokens[index]!;
+  if (conceptOfLink(token.attrGet("href")) !== undefined) {
+    token.attrSet("aria-haspopup", "dialog");
+  } else {
+    token.attrSet("target", "_blank");
+    token.attrSet("rel", "noopener noreferrer");
+  }
   return self.renderToken(tokens, index, options);
 };
 

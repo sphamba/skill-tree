@@ -1,19 +1,515 @@
 <template>
-  <q-page class="q-pa-lg text-center">
+  <q-page :class="theme">
     <app-header
-      title="Lesson"
-      :back="{ name: 'tree', params: { subjectId, conceptId } }"
-    />
-    <p>This page is not available yet.</p>
+      :title="concept?.title ?? 'Lesson'"
+      :subtitle="themeTitle"
+      :back="treeLink"
+      back-label="Back to the skill tree"
+    >
+      <q-btn
+        v-if="shown"
+        flat
+        :round="!$q.screen.gt.sm"
+        :disable="busy || lesson!.state === 'writing'"
+        :icon="symRoundedEditNote"
+        :label="$q.screen.gt.sm ? 'Write again' : undefined"
+        aria-label="Write again"
+        @click="writeAgain"
+      />
+    </app-header>
+
+    <load-state :ready="!!data" :error @retry="load">
+      <div v-if="!lesson || !concept" class="q-pa-xl text-center">
+        <h2 class="text-h5 q-mb-md">This subject does not have this concept</h2>
+        <q-btn
+          outline
+          :icon="symRoundedAccountTree"
+          label="Skill tree"
+          :to="{ name: 'tree', params: { subjectId } }"
+        />
+      </div>
+
+      <div
+        v-else-if="!lesson.pages.length"
+        class="empty column items-center gap-lg q-pa-lg text-center"
+      >
+        <missing-concepts
+          v-if="missing.length"
+          :subject-id
+          :concepts="missing"
+        />
+        <div v-if="lesson.state === 'writing'" role="status">
+          <q-spinner size="40px" class="q-mb-md" />
+          <h2 class="text-h5 q-mb-md">The model writes this lesson</h2>
+          <p>
+            This can take some minutes. You can leave this page. The work
+            continues.
+          </p>
+        </div>
+        <div v-else>
+          <h2 class="text-h5 q-mb-md">This concept has no lesson yet</h2>
+          <p
+            v-if="lesson.error"
+            role="alert"
+            class="text-negative lines break-word"
+          >
+            <q-icon :name="symRoundedWarning" size="sm" /> {{ lesson.error }}
+          </p>
+          <p v-if="!concept.from_sources">{{ NO_SOURCE }}</p>
+          <q-btn
+            color="primary"
+            :loading="busy"
+            :icon="symRoundedEditNote"
+            :label="lesson.error ? 'Try again' : 'Write the lesson'"
+            @click="write('')"
+          />
+        </div>
+      </div>
+
+      <div v-else-if="!shown" class="q-pa-xl text-center">
+        <h2 class="text-h5 q-mb-md">This lesson has no page {{ page }}</h2>
+        <q-btn
+          color="primary"
+          label="Go to the first page"
+          :to="pageLink(1)"
+          replace
+        />
+      </div>
+
+      <div v-else class="lesson">
+        <figure class="row flex-center">
+          <lesson-illustration
+            :key="shown.id"
+            :illustration="shown.illustration"
+            class="illustration"
+          />
+        </figure>
+        <article
+          ref="text"
+          tabindex="-1"
+          :aria-label="`Page ${page} of ${lesson.pages.length}`"
+          class="column no-wrap gap-md"
+        >
+          <div
+            v-if="lesson.state === 'writing'"
+            role="status"
+            class="note row no-wrap items-center"
+          >
+            <q-spinner size="24px" class="q-mr-md" style="flex: none" />
+            The model writes new content. You can read this lesson until it is
+            ready.
+          </div>
+          <div v-else-if="lesson.error" role="alert" class="note">
+            <p class="text-negative lines break-word">
+              <q-icon :name="symRoundedWarning" size="sm" />
+              The new content is not complete. {{ lesson.error }}
+            </p>
+            <q-btn
+              outline
+              :loading="busy"
+              label="Try again"
+              @click="write('')"
+            />
+          </div>
+          <div
+            v-else-if="lesson.new_information"
+            class="note row items-center justify-between gap-md"
+          >
+            <span>
+              <q-icon :name="symRoundedInfo" size="sm" />
+              New information is available
+            </span>
+            <q-btn
+              outline
+              :disable="busy"
+              label="Write again"
+              @click="writeAgain"
+            />
+          </div>
+          <missing-concepts
+            v-if="missing.length && page === 1"
+            :subject-id
+            :concepts="missing"
+          />
+          <markdown-text
+            :text="shown.text"
+            class="text"
+            @concept="openConcept"
+          />
+          <reference-list
+            v-if="shown.references.length"
+            :references="shown.references"
+          />
+          <p v-if="!concept.from_sources" class="text-body2 text-secondary">
+            <q-icon :name="STATUS.outside.icon" size="xs" />
+            {{ NO_SOURCE }}
+          </p>
+        </article>
+      </div>
+    </load-state>
+
+    <q-footer v-if="shown">
+      <div class="footer row items-center justify-center q-pa-sm">
+        <q-btn
+          flat
+          round
+          :disable="page === 1"
+          :icon="symRoundedArrowBackIosNew"
+          aria-label="Previous page"
+          @click="turn(-1)"
+        />
+        <lesson-dots :pages="lesson!.pages.length" :present="page" />
+        <q-btn
+          v-if="page < lesson!.pages.length"
+          round
+          unelevated
+          class="next"
+          :icon="symRoundedArrowForwardIos"
+          aria-label="Next page"
+          @click="turn(1)"
+        />
+        <q-btn
+          v-else-if="concept!.exercises"
+          color="primary"
+          class="exercises"
+          :icon="symRoundedEditNote"
+          label="Do the exercises"
+          :to="{ name: 'exercises', params: { subjectId, conceptId } }"
+        />
+      </div>
+    </q-footer>
+
+    <q-dialog
+      v-model="cardOpen"
+      :position="$q.screen.gt.sm ? 'standard' : 'bottom'"
+      :aria-label="linked?.concept.title"
+    >
+      <q-card v-if="linked" class="card" :class="linked.color">
+        <concept-summary
+          class="q-pb-md"
+          :concept="linked.concept"
+          :status="linked.status"
+          @close="cardOpen = false"
+        >
+          <q-btn
+            outline
+            class="self-start"
+            :icon="symRoundedAccountTree"
+            label="Open in the skill tree"
+            @click="leaveFor(linked.concept.id)"
+          />
+        </concept-summary>
+      </q-card>
+    </q-dialog>
   </q-page>
 </template>
 
 <script setup lang="ts">
-import AppHeader from "@/components/AppHeader.vue";
+import {
+  symRoundedAccountTree,
+  symRoundedArrowBackIosNew,
+  symRoundedArrowForwardIos,
+  symRoundedEditNote,
+  symRoundedInfo,
+  symRoundedWarning
+} from "@quasar/extras/material-symbols-rounded";
+import { Notify, useQuasar } from "quasar";
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+  useTemplateRef,
+  watch
+} from "vue";
+import { useRouter } from "vue-router";
 
-defineProps<{
+import { api, ApiError, notifyError, type Schemas } from "@/api/client";
+import AppHeader from "@/components/AppHeader.vue";
+import ConceptSummary from "@/components/ConceptSummary.vue";
+import LessonDots from "@/components/LessonDots.vue";
+import LessonIllustration from "@/components/LessonIllustration.vue";
+import LoadState from "@/components/LoadState.vue";
+import MarkdownText from "@/components/MarkdownText.vue";
+import MissingConcepts from "@/components/MissingConcepts.vue";
+import ReferenceList from "@/components/ReferenceList.vue";
+import { useLoad } from "@/composables/load";
+import { usePolling } from "@/composables/polling";
+import { conceptStatuses, missingConcepts, themeClass } from "@/learning";
+import { STATUS } from "@/tree";
+
+const NO_SOURCE =
+  "Your documents do not explain this concept. The model uses its general knowledge, and can make errors.";
+
+const {
+  subjectId,
+  conceptId,
+  page = 1
+} = defineProps<{
   subjectId: number;
   conceptId: number;
   page?: number | undefined;
 }>();
+
+const $q = useQuasar();
+const router = useRouter();
+
+const { data, error, load } = useLoad(async () => {
+  const [tree, lesson] = await Promise.all([
+    api("get", "/api/subjects/{subject_id}/tree", {
+      path: { subject_id: subjectId }
+    }),
+    api("get", "/api/concepts/{concept_id}/lesson", {
+      path: { concept_id: conceptId }
+    }).catch(reason => {
+      if (reason instanceof ApiError && reason.status === 404) return undefined;
+      throw reason;
+    })
+  ]);
+  return { tree, lesson };
+});
+watch(
+  () => [subjectId, conceptId],
+  () => {
+    data.value = undefined;
+    void load();
+  },
+  { immediate: true }
+);
+
+const lesson = computed(() => data.value?.lesson);
+usePolling(load, () => lesson.value?.state === "writing");
+
+const themeOf = ({ theme_id }: Schemas["ConceptNode"]) =>
+  data.value!.tree.themes.findIndex(({ id }) => id === theme_id);
+const concept = computed(() =>
+  data.value?.tree.concepts.find(({ id }) => id === conceptId)
+);
+const theme = computed(() =>
+  themeClass(concept.value ? themeOf(concept.value) : 0)
+);
+const themeTitle = computed(
+  () => concept.value && data.value?.tree.themes[themeOf(concept.value)]?.title
+);
+const missing = computed(() =>
+  concept.value && !concept.value.completed
+    ? missingConcepts(data.value!.tree, concept.value)
+    : []
+);
+
+const shown = computed(() =>
+  concept.value ? lesson.value?.pages[page - 1] : undefined
+);
+
+const treeLink = computed(() => ({
+  name: "tree",
+  params: { subjectId, conceptId }
+}));
+const pageLink = (number: number) => ({
+  name: "lesson",
+  params: { subjectId, conceptId, page: number }
+});
+
+function turn(step: number) {
+  const target = page + step;
+  if (shown.value && lesson.value?.pages[target - 1]) {
+    void router.push(pageLink(target));
+  }
+}
+
+const text = useTemplateRef("text");
+watch(
+  () => page,
+  async () => {
+    await nextTick();
+    window.scrollTo({ top: 0 });
+    text.value?.focus({ preventScroll: true });
+  }
+);
+
+/** Dialogs, menus, text fields and wide equations use the arrow keys themselves. */
+function turnWithKey(event: KeyboardEvent) {
+  const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+  const target = event.target as HTMLElement;
+  if (
+    !step ||
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.shiftKey ||
+    document.querySelector(".q-dialog, .q-menu") ||
+    (target.closest(".markdown") && target.scrollWidth > target.clientWidth)
+  ) {
+    return;
+  }
+  turn(step);
+}
+onMounted(() => window.addEventListener("keydown", turnWithKey));
+onBeforeUnmount(() => window.removeEventListener("keydown", turnWithKey));
+
+const busy = ref(false);
+async function write(instruction: string) {
+  busy.value = true;
+  try {
+    await api("post", "/api/concepts/{concept_id}/lesson", {
+      path: { concept_id: conceptId },
+      body: { instruction }
+    });
+  } catch (reason) {
+    notifyError(reason);
+  }
+  await load();
+  busy.value = false;
+}
+
+const writeAgain = () =>
+  $q
+    .dialog({
+      title: "Write this lesson again?",
+      message:
+        "The new lesson replaces this one. You can read this lesson until the new one is ready.",
+      prompt: {
+        model: "",
+        type: "textarea",
+        label: "What do you want to change? (optional)",
+        outlined: true,
+        maxlength: 500,
+        counter: true
+      },
+      ok: { label: "Write again", color: "primary" },
+      cancel: { label: "Cancel", outline: true, color: "primary" }
+    })
+    .onOk(write);
+
+watch(lesson, (value, old) => {
+  if (!value || value.state === "writing" || old?.state !== "writing") return;
+  if (value.pages[0]?.id !== old.pages[0]?.id) void router.replace(pageLink(1));
+  if (value.state === "ready") Notify.create("The new content is ready.");
+});
+
+const cardOpen = ref(false);
+/** The concept of the card. It stays while the card closes. */
+const linked = shallowRef<{
+  concept: Schemas["ConceptNode"];
+  status: keyof typeof STATUS;
+  color: string;
+}>();
+
+function openConcept(id: number) {
+  const { tree } = data.value!;
+  const target = tree.concepts.find(item => item.id === id);
+  if (!target) return;
+  linked.value = {
+    concept: target,
+    status: conceptStatuses(tree).get(id)!,
+    color: themeClass(themeOf(target))
+  };
+  cardOpen.value = true;
+}
+
+const leaveFor = (id: number) =>
+  $q
+    .dialog({
+      title: "Leave this lesson?",
+      message:
+        "The skill tree opens at the other concept, and this lesson closes.",
+      ok: { label: "Leave", color: "primary" },
+      cancel: { label: "Stay", outline: true, color: "primary" }
+    })
+    .onOk(() =>
+      router.push({ name: "tree", params: { subjectId, conceptId: id } })
+    );
 </script>
+
+<style scoped lang="scss">
+.empty {
+  max-width: 640px;
+  margin: 0 auto;
+}
+
+figure {
+  margin: 0;
+  padding: 16px;
+  background: var(--surface);
+}
+
+.illustration {
+  width: 100%;
+  max-height: 44svh;
+}
+
+article {
+  padding: 20px 16px 28px;
+}
+
+.text {
+  font-size: 1.125rem;
+  line-height: 1.55;
+
+  :deep(h2) {
+    font-family: var(--display-font);
+    font-size: 1.375rem;
+  }
+}
+
+.footer {
+  gap: 6px;
+}
+
+.next {
+  color: var(--on-theme);
+  background: var(--theme);
+}
+
+.exercises {
+  flex: 1 0 100%;
+}
+
+.card {
+  width: 480px;
+}
+
+@media (min-width: $breakpoint-md-min) {
+  .lesson {
+    display: grid;
+    grid-template-columns: minmax(0, 11fr) minmax(0, 9fr);
+    min-height: inherit;
+  }
+
+  figure {
+    position: sticky;
+    top: var(--header-height);
+    height: calc(100dvh - var(--header-height) - 63px);
+    padding: 32px;
+  }
+
+  .illustration {
+    max-width: 760px;
+    max-height: 100%;
+  }
+
+  article {
+    align-self: center;
+    max-width: 680px;
+    padding: 32px;
+  }
+
+  .text {
+    font-size: 1.25rem;
+
+    :deep(h2) {
+      font-size: 1.625rem;
+    }
+  }
+
+  .footer {
+    gap: 16px;
+  }
+
+  .exercises {
+    flex: none;
+  }
+}
+</style>
