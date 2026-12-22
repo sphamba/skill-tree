@@ -377,6 +377,56 @@ test("the page asks before an answer without a check is lost", async ({
   await expect(page).toHaveURL("/subjects/2/tree/5");
 });
 
+for (const { choice, path } of [
+  { choice: "Stay", path: "/subjects/2/concepts/5/exercises" },
+  { choice: "Leave", path: "/subjects/2/tree" }
+]) {
+  test(`one question shows for two steps back, then ${choice}`, async ({
+    page
+  }) => {
+    await openPage(page, [openQuestion]);
+    await page.goto("/subjects/2/tree");
+    await page.getByRole("button", { name: /^Linear map/ }).click();
+    await page.getByRole("link", { name: "Do the exercises" }).click();
+    const field = page.getByLabel("Your answer");
+    await field.fill("Ones");
+    await page.goBack();
+    await expect(page.getByRole("dialog")).toHaveCount(1);
+    await page.goBack();
+    await page.waitForTimeout(300);
+    await expect(page.getByRole("dialog")).toHaveCount(1);
+    await button(page, choice).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page).toHaveURL(path);
+    if (choice === "Stay") {
+      await expect(field).toHaveValue("Ones");
+      await page.goBack();
+      await expect(page.getByRole("dialog")).toHaveCount(1);
+    }
+  });
+}
+
+test("the learner can leave during the check, and a failure has a message", async ({
+  page
+}) => {
+  await openPage(page, [openQuestion]);
+  let answer = () => {};
+  await page.route("**/api/exercises/12/attempts", async route => {
+    await new Promise<void>(resolve => (answer = resolve));
+    await route.fulfill({ status: 503, json: { detail: "No LLM." } });
+  });
+  await page.getByLabel("Your answer").fill("Ones");
+  await button(page, "Check the answer").click();
+  await expect(page.getByText("The model reads your answer")).toBeVisible();
+  await page.getByRole("link", { name: "Back to the skill tree" }).click();
+  await expect(page).toHaveURL("/subjects/2/tree/5");
+  await expect(page.getByText("Leave this answer?")).toBeHidden();
+  answer();
+  await expect(page.locator(".q-notification")).toContainText(
+    "The app did not check your answer. A service is not available."
+  );
+});
+
 test("a concept without exercises has a way back", async ({ page }) => {
   await openPage(page, []);
   await expect(

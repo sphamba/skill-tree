@@ -106,7 +106,7 @@
         </div>
         <div v-if="sendError" role="alert" class="text-negative q-mb-sm">
           <q-icon :name="symRoundedWarning" size="sm" />
-          The app did not check your answer. {{ sendError }}
+          {{ sendError }}
         </div>
         <div v-if="!result" class="relative-position">
           <div :class="{ invisible: reading }">
@@ -183,12 +183,17 @@ import {
   onMounted,
   ref,
   shallowRef,
-  useTemplateRef,
-  watch
+  useTemplateRef
 } from "vue";
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
 
-import { api, errorMessage, type Schemas } from "@/api/client";
+import {
+  api,
+  ApiError,
+  errorMessage,
+  notifyError,
+  type Schemas
+} from "@/api/client";
 import AppHeader from "@/components/AppHeader.vue";
 import ExerciseChoices from "@/components/ExerciseChoices.vue";
 import ExerciseFeedback from "@/components/ExerciseFeedback.vue";
@@ -280,6 +285,7 @@ const reading = computed(
   () => busy.value && !dontKnow.value && exercise.value?.answer_type === "open"
 );
 const sendError = ref<string>();
+let closed = false;
 /** Changes for each try, so that the answer components start again. */
 const tryKey = ref(0);
 
@@ -303,7 +309,7 @@ async function start() {
     session.value = startSession(data.value.exercises);
   }
 }
-watch(() => conceptId, start, { immediate: true });
+void start();
 
 async function send(unknown: boolean) {
   const asked = exercise.value;
@@ -319,19 +325,15 @@ async function send(unknown: boolean) {
           text: text.trim() || null,
           drawing: strokes.length ? drawingPng(strokes) : null
         };
-    const response = await api(
-      "post",
-      "/api/exercises/{exercise_id}/attempts",
-      {
-        path: { exercise_id: asked.id },
-        body: unknown
-          ? { dont_know: true, confidence: 1 }
-          : { ...given, dont_know: false, confidence: confidence / 100 }
-      }
-    );
-    if (exercise.value === asked) result.value = response;
+    result.value = await api("post", "/api/exercises/{exercise_id}/attempts", {
+      path: { exercise_id: asked.id },
+      body: unknown
+        ? { dont_know: true, confidence: 1 }
+        : { ...given, dont_know: false, confidence: confidence / 100 }
+    });
   } catch (reason) {
-    if (exercise.value === asked) sendError.value = errorMessage(reason);
+    sendError.value = `The app did not check your answer. ${errorMessage(reason)}`;
+    if (closed) notifyError(new ApiError(sendError.value));
   } finally {
     busy.value = false;
   }
@@ -367,10 +369,17 @@ async function next(event: Event) {
 const $q = useQuasar();
 const isUnchecked = () => !!exercise.value && hasAnswer.value && !result.value;
 
-/** Is false if the learner wants to stay with an answer that is not checked. */
+/** The answer to the open dialog. A second navigation waits for the same answer. */
+let leaving: Promise<boolean> | undefined;
+
+/**
+ * Is false if the learner wants to stay with an answer that is not checked. A check that
+ * runs continues without the page.
+ */
 const canLeave = () =>
+  busy.value ||
   !isUnchecked() ||
-  new Promise<boolean>(resolve => {
+  (leaving ??= new Promise<boolean>(resolve => {
     $q.dialog({
       title: "Leave this answer?",
       message:
@@ -380,7 +389,7 @@ const canLeave = () =>
     })
       .onOk(() => resolve(true))
       .onDismiss(() => resolve(false));
-  });
+  }).finally(() => (leaving = undefined)));
 
 async function finish() {
   if (!(await canLeave())) return;
@@ -391,15 +400,17 @@ async function finish() {
 }
 
 onBeforeRouteLeave(canLeave);
-onBeforeRouteUpdate(canLeave);
+// The browser history can come back to this page after the learner stays.
+onBeforeRouteUpdate((to, from) => to.path === from.path || canLeave());
 
 const warnBeforeUnload = (event: BeforeUnloadEvent) => {
   if (isUnchecked()) event.preventDefault();
 };
 onMounted(() => window.addEventListener("beforeunload", warnBeforeUnload));
-onBeforeUnmount(() =>
-  window.removeEventListener("beforeunload", warnBeforeUnload)
-);
+onBeforeUnmount(() => {
+  closed = true;
+  window.removeEventListener("beforeunload", warnBeforeUnload);
+});
 </script>
 
 <style scoped lang="scss">
