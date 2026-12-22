@@ -45,6 +45,7 @@ flowchart LR
   | `ready` | No | No | Yes |
 
 - The request and the lesson change in the same transaction. After a restart, the app continues the requests without an error. If the database is not available, the work waits and continues. A new request after a failure does only the missing part, and keeps the instruction or the report.
+- The work on a concept has the state `exercises`, `lesson` or `diagrams`, with the number of diagrams that are done. This state is in memory only, because it is valid only while a task works on the concept. If no task does this, for example after a restart, the concept waits. The [page of the ingestion](0013-llm-ingestion.md) shows the states.
 - The API refuses a request for a concept in the state `writing`, or while a task writes its content.
 - After the approval of a draft, the step `exercises` of the [ingestion](0013-llm-ingestion.md) makes requests for all concepts that the sources explain and that have no lesson or fewer than five exercises.
 - The basic concepts come first: the work on a concept starts after the start of the work on its parents and prerequisites. A concept is ready immediately after its own lesson, so that the learner can start before the end of the work.

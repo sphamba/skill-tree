@@ -1,5 +1,6 @@
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -49,6 +50,24 @@ REQUIREMENTS = (
     )
     .subquery()
 )
+
+
+class WorkState(StrEnum):
+    """The states of a concept while the app writes its lesson and exercises."""
+
+    WAITING = "waiting"
+    EXERCISES = "exercises"
+    LESSON = "lesson"
+    DIAGRAMS = "diagrams"
+    READY = "ready"
+    FAILED = "failed"
+
+
+@dataclass
+class Work:
+    state: WorkState = WorkState.WAITING
+    diagrams: int = 0
+    diagrams_done: int = 0
 
 
 class ConceptDescription(Content):

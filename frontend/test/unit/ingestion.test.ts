@@ -1,6 +1,8 @@
 import { expect, test } from "vitest";
 
 import {
+  conceptsInWork,
+  conceptText,
   currentIngestion,
   ingestionStage,
   ingestionText,
@@ -72,6 +74,67 @@ test("the preparation shows its activity and the number of finished pages", () =
   ]);
   expect(stage("formulas", "pccf")[1]).toBe(0.5);
   expect(stage("saving", "pppf")[1]).toBeUndefined();
+});
+
+test("the icons come after the last concept, also if a concept failed", () => {
+  const stage = (concepts_ready: number, concepts_failed: number) =>
+    ingestionStage(
+      ingestion({
+        step: "exercises",
+        concepts: 4,
+        concepts_ready,
+        concepts_failed
+      })
+    );
+  expect(stage(2, 1).title).toBe("The app writes the lessons and exercises");
+  expect(stage(3, 1).title).toBe("The app draws the icons");
+  expect(stage(3, 1).value).toBeUndefined();
+});
+
+test("a concept in work keeps its line, and a new one gets a free line", () => {
+  type Concept = Parameters<typeof conceptText>[0];
+  const themes = (...states: Concept["state"][]) => [
+    {
+      id: 1,
+      title: "Theme",
+      concepts: states.map((state, id) => ({
+        id,
+        title: `${id}`,
+        state,
+        diagrams: 6,
+        diagrams_done: 2
+      }))
+    }
+  ];
+  const text = (lines: (Concept | undefined)[]) =>
+    lines.map(concept => concept && `${concept.id} ${conceptText(concept)}`);
+
+  let lines = conceptsInWork(
+    [],
+    themes("exercises", "lesson", "diagrams", "waiting", "waiting")
+  );
+  expect(text(lines)).toEqual([
+    "0 Writes the exercises",
+    "1 Writes the lesson",
+    "2 Draws the diagrams: 2 of 6"
+  ]);
+  lines = conceptsInWork(
+    lines,
+    themes("ready", "failed", "diagrams", "exercises", "waiting")
+  );
+  expect(text(lines)).toEqual([
+    "3 Writes the exercises",
+    undefined,
+    "2 Draws the diagrams: 2 of 6"
+  ]);
+  lines = conceptsInWork(
+    lines,
+    themes("ready", "failed", "ready", "lesson", "exercises")
+  );
+  expect(text(lines)).toEqual([
+    "3 Writes the lesson",
+    "4 Writes the exercises"
+  ]);
 });
 
 test("the open ingestion comes before the one that writes lessons", () => {

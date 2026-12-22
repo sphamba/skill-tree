@@ -611,6 +611,83 @@ async def test_approved_ingestion_writes_missing_content(
     assert (await read(http, data.outside))["state"] == "none"
 
 
+async def test_progress_of_each_concept(
+    model: FakeModel,
+    data: Data,
+    http: httpx2.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ingestion_id = await add_ingestion(data, IngestionStep.EXERCISES, Draft())
+
+    async def progress() -> dict[int, tuple[str, int, int]]:
+        [theme] = (await http.get(f"/ingestions/{ingestion_id}/content")).json()
+        assert theme["title"] == "Theme"
+        states = {
+            item["id"]: (item["state"], item["diagrams_done"], item["diagrams"])
+            for item in theme["concepts"]
+        }
+        row = (await http.get(f"/ingestions/{ingestion_id}")).json()
+        names = [state for state, *_ in states.values()]
+        assert row["concepts"] == len(names)
+        assert row["concepts_ready"] == names.count("ready")
+        assert row["concepts_failed"] == names.count("failed")
+        return states
+
+    gates = {
+        kind: asyncio.Event()
+        for kind in ("ExerciseAnswer", "LessonAnswer", "First", "DrawingAnswer")
+    }
+    complete = model.complete
+
+    async def complete_after_gate(
+        messages: Iterable[ChatCompletionMessageParam], **options: Any
+    ) -> str:
+        messages = list(messages)
+        kind = options["response_format"]["json_schema"]["name"]
+        is_first = kind == "DrawingAnswer" and "First circle" in str(messages)
+        await gates["First" if is_first else kind].wait()
+        return await complete(messages, **options)
+
+    monkeypatch.setattr(llm, "complete", complete_after_gate)
+    model.answers["LessonAnswer"] = {
+        "pages": [
+            page("One", illustration("diagram", "First circle"), 0),
+            page("Two", illustration("diagram", "Second circle")),
+            page("Three", GOOD),
+        ]
+    }
+    waiting = ("waiting", 0, 0)
+    assert await progress() == {data.basic: waiting, data.concept: waiting}
+
+    async with new_session() as session:
+        await content.request_lesson(session, data.concept, "")
+    task = content.start(data.concept)
+    for gate, state in (
+        (None, ("exercises", 0, 0)),
+        ("ExerciseAnswer", ("lesson", 0, 0)),
+        ("LessonAnswer", ("diagrams", 0, 2)),
+        ("First", ("diagrams", 1, 2)),
+    ):
+        if gate:
+            gates[gate].set()
+        await asyncio.sleep(0.2)
+        assert await progress() == {data.basic: waiting, data.concept: state}
+
+    await content.stop()
+    assert task.cancelled()
+    assert await progress() == {data.basic: waiting, data.concept: waiting}
+
+    gates["DrawingAnswer"].set()
+    assert await content.start(data.concept) is None
+    model.answers["LessonAnswer"] = {"pages": []}
+    assert await write(data.basic)
+    assert await progress() == {
+        data.basic: ("failed", 0, 0),
+        data.concept: ("ready", 0, 0),
+    }
+    assert not content._work.keys() & {data.basic, data.concept}
+
+
 async def test_basic_concepts_come_first(
     model: FakeModel, data: Data, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -894,6 +971,7 @@ async def test_deletion_of_a_subject_stops_its_work(
         assert (await http.delete(path)).status_code == 204
         assert model.active == 0
         assert (ingestion._tasks, content._tasks, content._corrections) == ({}, {}, {})
+        assert not content._work.keys() & {data.basic, data.concept, data.outside}
         assert (await http.delete(path)).status_code == 404
         assert (await http.get(f"{path}/tree")).status_code == 404
         files = [file.name for file in (tmp_path / "icons").iterdir()]

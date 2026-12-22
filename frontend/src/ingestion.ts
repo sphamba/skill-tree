@@ -3,6 +3,8 @@ import { plural } from "@/text";
 
 type Ingestion = Schemas["IngestionSummary"];
 type Progress = Schemas["IngestionProgress"];
+type Concept = Schemas["ConceptContent"];
+type Theme = Schemas["ThemeContent"];
 
 /** The letters are from the API. The sequence is that of the work. */
 export const PAGE_STATES = {
@@ -14,6 +16,51 @@ export const PAGE_STATES = {
   f: "Failed"
 };
 export type PageState = keyof typeof PAGE_STATES;
+
+/** A concept has the dot of a page at the same point of its work. */
+export const CONCEPT_DOTS = {
+  waiting: "w",
+  exercises: "c",
+  lesson: "p",
+  diagrams: "r",
+  ready: "d",
+  failed: "f"
+} satisfies Record<Concept["state"], PageState>;
+export const CONCEPT_STATES: Record<PageState, string> = {
+  w: "Waits",
+  c: "Writes the exercises",
+  p: "Writes the lesson",
+  r: "Draws the diagrams",
+  d: "Ready",
+  f: "Failed"
+};
+
+export const conceptText = ({ state, diagrams, diagrams_done }: Concept) =>
+  CONCEPT_STATES[CONCEPT_DOTS[state]] +
+  (state === "diagrams" ? `: ${diagrams_done} of ${diagrams}` : "");
+
+/**
+ * The concepts in work. Each one keeps its line, and a new one gets a free line. The free
+ * lines go away when no concept waits.
+ */
+export function conceptsInWork(
+  old: (Concept | undefined)[],
+  themes: Theme[]
+): (Concept | undefined)[] {
+  const concepts = themes.flatMap(theme => theme.concepts);
+  const working = concepts.filter(
+    ({ state }) =>
+      state === "exercises" || state === "lesson" || state === "diagrams"
+  );
+  const lines = old.map(line => working.find(({ id }) => id === line?.id));
+  for (const concept of working) {
+    if (lines.includes(concept)) continue;
+    const free = lines.indexOf(undefined);
+    lines[free < 0 ? lines.length : free] = concept;
+  }
+  const waits = concepts.some(({ state }) => state === "waiting");
+  return waits && working.length ? lines : lines.filter(Boolean);
+}
 
 /** An open ingestion blocks other ingestions of the same subject. */
 export const isOpen = ({ step }: Ingestion) =>
@@ -115,7 +162,8 @@ export function ingestionStage(
   ingestion: Ingestion,
   progress?: Progress
 ): Stage {
-  const { pages, pages_done, concepts, concepts_ready } = ingestion;
+  const { pages, pages_done, concepts, concepts_ready, concepts_failed } =
+    ingestion;
   const ready = `${concepts_ready} of ${plural(concepts, "concept")} of the subject`;
   switch (ingestion.step) {
     case "reading": {
@@ -160,6 +208,14 @@ export function ingestionStage(
         note: `This can take a few minutes. ${LEAVE}`
       };
     case "exercises":
+      if (concepts && concepts_ready + concepts_failed === concepts) {
+        return {
+          step: 3,
+          title: "The app draws the icons",
+          text: `Ready: ${ready}`,
+          note: `The skill tree shows an icon for each theme and concept. This can take a few minutes. ${LEAVE} You can start to learn now.`
+        };
+      }
       return {
         step: 3,
         title: "The app writes the lessons and exercises",

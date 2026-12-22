@@ -349,6 +349,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ingestions/{ingestion_id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Content Progress
+         * @description The progress of the last step: the lessons and exercises of each concept.
+         */
+        get: operations["read_content_progress_api_ingestions__ingestion_id__content_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ingestions/{ingestion_id}/condense": {
         parameters: {
             query?: never;
@@ -511,6 +531,18 @@ export interface components {
             correct: boolean;
             /** Explanation */
             explanation?: string | null;
+        };
+        /** ConceptContent */
+        ConceptContent: {
+            /** Id */
+            id: number;
+            /** Title */
+            title: string;
+            state: components["schemas"]["WorkState"];
+            /** Diagrams */
+            diagrams: number;
+            /** Diagrams Done */
+            diagrams_done: number;
         };
         /** ConceptDetails */
         ConceptDetails: {
@@ -1072,6 +1104,15 @@ export interface components {
             end: number;
             box: components["schemas"]["Box"];
         };
+        /** ThemeContent */
+        ThemeContent: {
+            /** Id */
+            id: number;
+            /** Title */
+            title: string;
+            /** Concepts */
+            concepts: components["schemas"]["ConceptContent"][];
+        };
         /** ThemeProgress */
         ThemeProgress: {
             /** Id */
@@ -1119,6 +1160,12 @@ export interface components {
             /** Url */
             url: string;
         };
+        /**
+         * WorkState
+         * @description The states of a concept while the app writes its lesson and exercises.
+         * @enum {string}
+         */
+        WorkState: "waiting" | "exercises" | "lesson" | "diagrams" | "ready" | "failed";
     };
     responses: never;
     parameters: never;
@@ -1958,6 +2005,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IngestionProgress"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_content_progress_api_ingestions__ingestion_id__content_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ingestion_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThemeContent"][];
                 };
             };
             /** @description Validation Error */

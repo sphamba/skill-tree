@@ -28,7 +28,7 @@ from api.services.exercises import (
 )
 from api.services.lessons import correct_lesson, write_lesson
 from api.services.llm import InvalidAnswerError
-from api.services.writer import REQUIREMENTS
+from api.services.writer import REQUIREMENTS, Work, WorkState
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +39,8 @@ MAX_SERVICE_ERRORS = 5
 _tasks: dict[int, asyncio.Task[Exception | None]] = {}
 _corrections: dict[int, asyncio.Task[None]] = {}
 """The tasks that correct an exercise, by its id."""
+_work: dict[int, Work] = {}
+"""The present work of the tasks, by the id of the concept."""
 
 
 class ContentStateError(ValueError):
@@ -56,6 +58,10 @@ def content_state(concept: Concept, *, has_lesson: bool) -> ContentState:
     if concept.content_request:
         return ContentState.FAILED if concept.content_error else ContentState.WRITING
     return ContentState.READY if has_lesson else ContentState.NONE
+
+
+def present_work(concept_id: int) -> Work:
+    return _work.get(concept_id) or Work()
 
 
 def _in_subject(subject_id: int) -> ColumnElement[bool]:
@@ -128,7 +134,10 @@ def start(
     async def write_after_previous() -> Exception | None:
         if previous:
             await asyncio.wait([previous])
-        return await when_available(lambda: _write(concept_id))
+        try:
+            return await when_available(lambda: _write(concept_id))
+        finally:
+            _work.pop(concept_id, None)
 
     def forget(task: asyncio.Task[Exception | None]) -> None:
         if _tasks.get(concept_id) is task:
@@ -196,18 +205,22 @@ async def _write(concept_id: int) -> Exception | None:
         if concept is None or concept.content_request is None:
             return None
         request, title = concept.content_request, concept.title
+    work = _work[concept_id] = Work()
     failure: Exception | None = None
     messages = []
     # The lesson prepares the learner for the exercises, so it gets their questions.
     for name in ("Exercises", "Lesson") if request.lesson else ("Exercises",):
+        work.state = WorkState.EXERCISES if name == "Exercises" else WorkState.LESSON
         try:
             if name == "Exercises":
                 await add_exercises(concept_id)
             elif request.report:
                 with priority.set(Priority.LEARNER):
-                    await correct_lesson(concept_id, request.report, request.page_id)
+                    await correct_lesson(
+                        concept_id, request.report, request.page_id, work
+                    )
             else:
-                await write_lesson(concept_id, request.instruction)
+                await write_lesson(concept_id, request.instruction, work)
         except (InvalidAnswerError, OpenAIError, ConfigurationError) as error:
             failure = error
             messages.append(f"{name}: {error}")

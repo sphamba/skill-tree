@@ -1,9 +1,10 @@
 from collections.abc import Sequence
+from dataclasses import asdict
 from typing import Annotated
 
 from fastapi import APIRouter, Body, HTTPException, status
 from pydantic import BaseModel, PositiveInt
-from sqlmodel import and_, col, func, select
+from sqlmodel import and_, case, col, func, select
 
 from api.db import SessionDep
 from api.models import (
@@ -19,9 +20,16 @@ from api.models import (
 from api.models.ingestion import Draft, DraftConcept, IngestionStep
 from api.services import ingestion as service
 from api.services import sources
+from api.services.content import present_work
 from api.services.conversion import PageState
+from api.services.writer import Work, WorkState
 
 router = APIRouter(prefix="/ingestions", tags=["ingestions"])
+
+IS_READY = and_(col(Concept.content_request).is_(None), col(Lesson.id).is_not(None))
+IS_FAILED = and_(
+    col(Concept.content_request).is_not(None), col(Concept.content_error).is_not(None)
+)
 
 
 class IngestionInput(BaseModel):
@@ -65,6 +73,21 @@ class IngestionProgress(BaseModel):
     of pages is not known."""
 
 
+class ConceptContent(BaseModel):
+    id: int
+    title: str
+    state: WorkState
+    diagrams: int
+    """The number of diagrams in the new lesson. It is 0 before their state."""
+    diagrams_done: int
+
+
+class ThemeContent(BaseModel):
+    id: int
+    title: str
+    concepts: list[ConceptContent]
+
+
 async def summaries(
     session: SessionDep, ingestions: Sequence[Ingestion]
 ) -> list[IngestionSummary]:
@@ -85,7 +108,6 @@ async def summaries(
             .group_by(col(IngestionPage.ingestion_id))
         )
     }
-    no_request = col(Concept.content_request).is_(None)
     concepts = {
         subject_id: {
             "concepts": count,
@@ -96,8 +118,8 @@ async def summaries(
             select(
                 Theme.subject_id,
                 func.count(),
-                func.count(col(Lesson.id)).filter(no_request),
-                func.count(col(Concept.content_error)).filter(~no_request),
+                func.count().filter(IS_READY),
+                func.count().filter(IS_FAILED),
             )
             .join(Concept)
             .outerjoin(Lesson)
@@ -229,6 +251,29 @@ async def read_progress(session: SessionDep, ingestion_id: int) -> IngestionProg
         activity=sources.Activity.READING if started else preparation.activity,
         pages="".join(pages),
     )
+
+
+@router.get("/{ingestion_id}/content")
+async def read_content_progress(
+    session: SessionDep, ingestion_id: int
+) -> list[ThemeContent]:
+    """The progress of the last step: the lessons and exercises of each concept."""
+    await require(session, Ingestion, ingestion_id)
+    ingestion = await session.get_one(Ingestion, ingestion_id)
+    themes: dict[int, ThemeContent] = {}
+    state = case((IS_READY, WorkState.READY), (IS_FAILED, WorkState.FAILED))
+    for theme, concept_id, title, end in await session.exec(
+        select(Theme, Concept.id, Concept.title, state)
+        .join(Concept)
+        .outerjoin(Lesson)
+        .where(Theme.subject_id == ingestion.subject_id, col(Concept.from_sources))
+        .order_by(col(Theme.position), col(Theme.id), col(Concept.id))
+    ):
+        work = Work(end) if end else present_work(concept_id)
+        themes.setdefault(
+            theme.id, ThemeContent(id=theme.id, title=theme.title, concepts=[])
+        ).concepts.append(ConceptContent(id=concept_id, title=title, **asdict(work)))
+    return list(themes.values())
 
 
 @router.post("/{ingestion_id}/condense")

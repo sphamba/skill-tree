@@ -109,7 +109,8 @@ async function mockIngestion(page: Page, changes: object = {}) {
     failed_pages: [] as object[],
     tree: tree as object,
     detailRequests: 0,
-    progress: { activity: "converting", pages: "" }
+    progress: { activity: "converting", pages: "" },
+    content: [] as object[]
   };
   const action = (change: object) => (route: Route) => {
     Object.assign(state.summary, change);
@@ -161,6 +162,8 @@ async function mockIngestion(page: Page, changes: object = {}) {
     },
     "GET /api/ingestions/7/progress": (route: Route) =>
       route.fulfill({ json: state.progress }),
+    "GET /api/ingestions/7/content": (route: Route) =>
+      route.fulfill({ json: state.content }),
     "GET /api/subjects/1/tree": (route: Route) =>
       route.fulfill({ json: state.tree }),
     "GET /api/concepts/2": {
@@ -271,7 +274,7 @@ test("each page has a dot, and the legend has the numbers", async ({
   await expect(page.getByText("Text found: 10")).toBeVisible();
   await expect(page.getByText("Waits: 990")).toBeVisible();
   const dots = page.getByRole("img", { name: "each of the 1000 pages" });
-  await dots.locator("[data-page='951']").hover();
+  await dots.locator("[data-dot='950']").hover();
   await expect(page.getByText("Page 951: Waits")).toBeVisible();
 
   Object.assign(state.summary, { pages: 1000, pages_done: 500 });
@@ -429,6 +432,72 @@ test("the approval starts the lessons, and the page shows their progress", async
   await expect(page.getByRole("status")).toHaveText("The ingestion is paused");
   await expect(page.getByText("The service does not answer.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Resume" })).toBeVisible();
+});
+
+test("each concept has a dot, and the page shows the concepts in work", async ({
+  page
+}) => {
+  const state = await mockIngestion(page, {
+    step: "exercises",
+    concepts: 4,
+    concepts_ready: 1
+  });
+  const item = (id: number, title: string, name: string, diagrams = 0) => ({
+    id,
+    title,
+    state: name,
+    diagrams,
+    diagrams_done: diagrams && 2
+  });
+  state.content = [
+    {
+      id: 1,
+      title: "Vectors",
+      concepts: [item(1, "Vector", "ready"), item(2, "Dot product", "lesson")]
+    },
+    {
+      id: 2,
+      title: "Matrices",
+      concepts: [
+        item(3, "Matrix", "diagrams", 6),
+        item(4, "Determinant", "waiting")
+      ]
+    }
+  ];
+  await page.clock.install();
+  await page.goto(url);
+  const now = page.getByRole("listitem");
+  await expect(now).toHaveText([
+    /Dot product\s*Writes the lesson/,
+    /Matrix\s*Draws the diagrams: 2 of 6/
+  ]);
+  const section = page.getByRole("button", {
+    name: "Progress of each concept"
+  });
+  await expect(section).toHaveAttribute("aria-expanded", "false");
+  await section.click();
+  await expect(page.getByText("Waits: 1")).toBeVisible();
+  const dots = page.getByRole("img", { name: "each of the 4 concepts" });
+  await expect(dots).toContainText("Matrices");
+  await dots.locator("[data-dot='2']").hover();
+  await expect(
+    page.getByText("Draws the diagrams: 2 of 6. Matrix")
+  ).toBeVisible();
+
+  Object.assign(state.summary, {
+    concepts_failed: 1,
+    error: "The service does not answer."
+  });
+  Object.assign(state.content[1]!, {
+    concepts: [item(3, "Matrix", "failed"), item(4, "Determinant", "waiting")]
+  });
+  await page.clock.runFor(3000);
+  await expect(page.getByText("Failed. Matrix")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Now" })).toBeHidden();
+
+  Object.assign(state.summary, { concepts_ready: 3, error: null });
+  await page.reload();
+  await expect(page.getByRole("status")).toHaveText("The app draws the icons");
 });
 
 test("the user must confirm that the draft is lost", async ({ page }) => {

@@ -34,7 +34,7 @@ from api.services.drawings import draw
 from api.services.extraction import DOCUMENT_IS_DATA, image_url
 from api.services.llm import InvalidAnswerError, Latex, ask
 from api.services.references import copy_reference
-from api.services.writer import ConceptContext, load_context
+from api.services.writer import ConceptContext, Work, WorkState, load_context
 
 logger = logging.getLogger(__name__)
 
@@ -230,7 +230,7 @@ class Page:
     illustration: Illustration | Diagram
 
 
-async def write_lesson(concept_id: int, instruction: str = "") -> None:
+async def write_lesson(concept_id: int, instruction: str, work: Work) -> None:
     """Write the lesson and replace the old one."""
     context = await load_context(concept_id)
     pictures = await _load_pictures(context)
@@ -260,11 +260,13 @@ async def write_lesson(concept_id: int, instruction: str = "") -> None:
     )
     await _save(
         context,
-        dict(enumerate(await _illustrate_all(context, pages, pages, pictures))),
+        dict(enumerate(await _illustrate_all(context, pages, pages, pictures, work))),
     )
 
 
-async def correct_lesson(concept_id: int, report: str, page_id: int | None) -> None:
+async def correct_lesson(
+    concept_id: int, report: str, page_id: int | None, work: Work
+) -> None:
     """Examine the report of the learner, and replace only the pages with the error."""
     context = await load_context(concept_id)
     pictures = await _load_pictures(context)
@@ -307,7 +309,7 @@ async def correct_lesson(concept_id: int, report: str, page_id: int | None) -> N
     )
     others = [page for position, page in present.items() if position not in pages]
     corrected = await _illustrate_all(
-        context, list(pages.values()), [*others, *pages.values()], pictures
+        context, list(pages.values()), [*others, *pages.values()], pictures, work
     )
     await _save(context, dict(zip(pages, corrected, strict=True)), is_correction=True)
 
@@ -532,13 +534,21 @@ async def _illustrate_all(
     pages: list[Page],
     lesson: list[Page],
     pictures: Sequence[tuple[SourceImage, int]],
+    work: Work,
 ) -> list[tuple[Page, Illustration]]:
+    work.diagrams = sum(isinstance(page.illustration, Diagram) for page in pages)
+    if work.diagrams:
+        work.state = WorkState.DIAGRAMS
+
+    async def illustrate(page: Page) -> Illustration:
+        is_diagram = isinstance(page.illustration, Diagram)
+        illustration = await _illustrate(context, page, lesson, pictures)
+        work.diagrams_done += is_diagram
+        return illustration
+
     try:
         async with asyncio.TaskGroup() as group:
-            tasks = [
-                group.create_task(_illustrate(context, page, lesson, pictures))
-                for page in pages
-            ]
+            tasks = [group.create_task(illustrate(page)) for page in pages]
     except ExceptionGroup as errors:
         raise errors.exceptions[0] from errors
     return [(page, task.result()) for page, task in zip(pages, tasks, strict=True)]

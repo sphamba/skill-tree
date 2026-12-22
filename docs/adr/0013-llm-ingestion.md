@@ -84,6 +84,7 @@ flowchart LR
 
 - The list of the ingestions contains the number of pages and concepts that are ready. Thus, the frontend can show the progress without the draft.
 - During the first step, `GET /api/ingestions/{id}/progress` gives the present activity and one letter for the state of each page. Thus, the answer for 1000 pages is approximately 1 kB. The states come from the memory during the preparation, and from the database after it.
+- During the last step, `GET /api/ingestions/{id}/content` gives the state of each concept, in groups by theme. The database gives the states "ready" and "failed", with the same conditions as the numbers in the list of the ingestions. The [work on the lessons](0017-lessons.md) gives the other states.
 - An ingestion is a task in the backend process. It continues after a restart, because each page result is in the database. A PostgreSQL advisory lock prevents two runs of the same ingestion.
 - If the answer for a group of pages or a batch of results stays invalid, the code divides it into two halves and tries again. A single page with an invalid answer is skipped and reported. The user can read it again.
 - After 10 failed pages without a result, the ingestion pauses, because the cause is probably the configuration.
@@ -96,6 +97,8 @@ flowchart LR
 - During the first step, a closed section contains one dot for each page: waits, text found, prepared, read, in the draft, or failed. The states differ in shape and color, and a legend shows the number of pages in each state. The page numbers are at intervals of 50.
 - `src/draft.ts` joins the draft and the tree of the subject. The source viewer calculates the boxes of a draft passage from the text boxes of the page, because the draft contains only the positions in the text.
 - After the approval, the page shows the number of concepts that are ready, not the tree. The learner can open the skill tree and start.
+- During the last step, the list "Now" shows the concepts in work and what the app does for each one. A concept keeps its line in the list until its work ends, so that the lines do not move. A closed section contains one dot for each concept, in groups by theme, with the shapes and colors of the page dots.
+- The step also draws the icons. When all concepts are ready or failed, the page shows this work.
 
 ## Consequences
 
