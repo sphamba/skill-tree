@@ -10,12 +10,16 @@ const ingestion = (changes: Partial<Ingestion> = {}): Ingestion => ({
   source_id: 1,
   step: "reading",
   error: null,
+  pages: 0,
+  pages_done: 0,
+  concepts: 0,
+  concepts_ready: 0,
+  concepts_failed: 0,
   ...changes
 });
 
 test.each([
-  [{}, "Reading the document"],
-  [{ pages: 0, pages_done: 0 }, "Preparing the document"],
+  [{}, "Preparing the document"],
   [{ pages: 24, pages_done: 8 }, "Reading page 9 of 24"],
   [{ pages: 24, pages_done: 24 }, "Completing the draft"],
   [{ error: "No answer." }, "Paused: No answer."],

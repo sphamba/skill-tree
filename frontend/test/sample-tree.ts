@@ -79,7 +79,10 @@ export function sampleTree(
       prerequisite_ids: [...prerequisites],
       exercises: from_sources ? 5 : 0,
       exercises_passed: completed ? 5 : ready && from_sources ? random(4) : 0,
-      completed
+      completed,
+      content_state: from_sources ? "ready" : "none",
+      lesson_pages: from_sources ? 5 : 0,
+      new_information: false
     });
   }
   return { themes, concepts };
