@@ -50,6 +50,23 @@ export function availableConcepts({ themes, concepts }: Tree): Concept[] {
     );
 }
 
+/** The status of each concept for the learner. */
+export function conceptStatuses(tree: Tree) {
+  const available = new Set(availableConcepts(tree).map(({ id }) => id));
+  return new Map(
+    tree.concepts.map(({ id, completed, from_sources }) => [
+      id,
+      completed
+        ? ("completed" as const)
+        : !from_sources
+          ? ("outside" as const)
+          : available.has(id)
+            ? ("available" as const)
+            : ("locked" as const)
+    ])
+  );
+}
+
 /** The concept to learn next, or undefined if the subject is complete or empty. */
 export const nextConcept = (tree: Tree): Concept | undefined =>
   availableConcepts(tree)[0];

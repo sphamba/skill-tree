@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 
 import {
   availableConcepts,
+  conceptStatuses,
   missingConcepts,
   nextConcept,
   subjectProgress,
@@ -60,6 +61,21 @@ test("the missing concepts are from the sources and not completed", () => {
     last
   );
   expect(missingConcepts(all, last).map(({ id }) => id)).toEqual([2, 4]);
+});
+
+test("each concept has a status", () => {
+  const all = tree(
+    concept(1, { completed: true }),
+    concept(2, { parent_ids: [1] }),
+    concept(3, { from_sources: false }),
+    concept(4, { parent_ids: [1, 3], prerequisite_ids: [2] })
+  );
+  expect([...conceptStatuses(all)]).toEqual([
+    [1, "completed"],
+    [2, "available"],
+    [3, "outside"],
+    [4, "locked"]
+  ]);
 });
 
 test("the next concept follows the order of the themes", () => {
