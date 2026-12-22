@@ -25,6 +25,7 @@ from api.models import (
     SourcePart,
     SourceReference,
     Subject,
+    SubjectSource,
     Theme,
 )
 from api.models.exercise import FixedExercise
@@ -382,6 +383,22 @@ async def test_condense_and_reject(model: FakeModel, ids: tuple[int, int]) -> No
         assert await count(session, Concept) == 0
         assert await count(session, SourcePart) == len(PAGES)
     assert await ingest(ids) != ingestion_id
+
+
+async def test_rejected_source_stays_only_with_an_approved_ingestion(
+    model: FakeModel, ids: tuple[int, int]
+) -> None:
+    async def reject() -> int:
+        ingestion_id = await ingest(ids)
+        async with new_session() as session:
+            await ingestion.reject(session, ingestion_id)
+            return await count(session, SubjectSource)
+
+    assert await reject() == 0
+    ingestion_id = await ingest(ids)
+    async with new_session() as session:
+        await ingestion.approve(session, ingestion_id)
+    assert await reject() == 1
 
 
 def all_pages(kind: str, prompt: str) -> dict[str, Any]:

@@ -8,7 +8,7 @@ from openai import BadRequestError, OpenAIError, UnprocessableEntityError
 from psycopg.errors import ForeignKeyViolation
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import defer
-from sqlmodel import col, func, select, update
+from sqlmodel import col, delete, func, select, update
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from api.config import ConfigurationError, get_settings
@@ -642,6 +642,18 @@ async def reject(session: AsyncSession, ingestion_id: int) -> Ingestion:
     await stop(ingestion_id)
     ingestion = await _lock(session, ingestion_id, *OPEN_STEPS)
     ingestion.step = IngestionStep.REJECTED
+    same_source = (
+        Ingestion.subject_id == ingestion.subject_id,
+        Ingestion.source_id == ingestion.source_id,
+        Ingestion.step != IngestionStep.REJECTED,
+    )
+    if not (await session.exec(select(Ingestion.id).where(*same_source))).first():
+        await session.exec(
+            delete(SubjectSource).where(
+                col(SubjectSource.subject_id) == ingestion.subject_id,
+                col(SubjectSource.source_id) == ingestion.source_id,
+            )
+        )
     await session.commit()
     return ingestion
 
