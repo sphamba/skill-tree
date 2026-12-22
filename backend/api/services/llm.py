@@ -2,18 +2,21 @@ import logging
 from collections.abc import Callable, Iterable
 from typing import Literal, cast
 
-from openai import omit
+from openai import RateLimitError, omit
 from openai.types.chat import ChatCompletionMessageParam
 from openai.types.chat.completion_create_params import ResponseFormat
 from openai.types.shared_params import ReasoningEffort
 from pydantic import BaseModel
 
 from api.config import get_settings
-from api.services.openai_client import openai_client
+from api.services.openai_client import MAX_RETRIES, openai_client
 
 logger = logging.getLogger(__name__)
 
 MAX_ATTEMPTS = 3
+# A busy service can refuse a call for minutes, while it does the calls of other users.
+# Each round has all the retries of the library, which is approximately 45 seconds.
+BUSY_ROUNDS = 15
 
 type Role = Literal["reader", "orchestrator", "writer", "recipe", "scorer"]
 
@@ -39,17 +42,28 @@ async def complete(
         api_key = api_key or settings.llm_api_key
     model = model or settings.require("llm_model")
     effort = effort or settings.llm_effort
+    # A learner waits for the scorer, so it must fail fast.
+    max_retries, rounds = (2, 1) if role == "scorer" else (MAX_RETRIES, BUSY_ROUNDS)
     text, finish_reason = "", None
-    async with openai_client(endpoint, api_key) as client:
-        # A stream sends data immediately. Without it, a gateway can stop a long call.
-        chunks = await client.chat.completions.create(
-            model=model,
-            messages=messages,
-            reasoning_effort=cast(ReasoningEffort, effort) if effort else omit,
-            response_format=response_format or omit,
-            stream=True,
-            stream_options={"include_usage": True},
-        )
+    async with openai_client(endpoint, api_key, max_retries) as client:
+        while True:
+            rounds -= 1
+            try:
+                # A stream sends data immediately. Without it, a gateway can stop a
+                # long call.
+                chunks = await client.chat.completions.create(
+                    model=model,
+                    messages=messages,
+                    reasoning_effort=cast(ReasoningEffort, effort) if effort else omit,
+                    response_format=response_format or omit,
+                    stream=True,
+                    stream_options={"include_usage": True},
+                )
+                break
+            except RateLimitError:
+                if not rounds:
+                    raise
+                logger.info("The LLM service is busy. The %s waits.", role)
         async for chunk in chunks:
             if usage := chunk.usage:
                 logger.info(

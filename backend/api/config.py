@@ -60,7 +60,7 @@ class Settings(BaseSettings):
     scorer_model: OptionalStr = None
     scorer_effort: OptionalStr = None
 
-    ingestion_parallel_calls: PositiveInt = 3
+    ingestion_parallel_calls: PositiveInt = 8
 
     embedding_endpoint: OptionalStr = None
     embedding_model: OptionalStr = None

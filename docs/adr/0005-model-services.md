@@ -22,7 +22,8 @@ The application must work with different model providers, hosted or local.
 - `LLM_API_KEY` is only for `LLM_ENDPOINT`. If a role has its own endpoint, the application sends only the key of the role.
 - The LLM service sends its answer as a stream. In a test with a hosted service, calls without a stream failed after 120 seconds with the status 504, and calls with a stream continued for more than 160 seconds.
 - Structured answers use the `json_schema` response format. The code also validates them, because not all servers enforce the schema.
-- The embedding service uses the `openai` library. It rejects vectors that do not have 4096 dimensions.
+- A call waits and tries again for approximately 45 seconds after a connection error, a timeout, or the status 5xx. After the status 429 (busy), it tries again for up to approximately 10 minutes. The scorer tries again only two times, because the learner waits.
+- The embedding service uses the `openai` library. The texts go in batches of 32, and some batches run at the same time. It rejects vectors that do not have 4096 dimensions.
 - The reranker service sends an HTTP request in the Cohere and Jina format, because the `openai` library has no rerank function.
 - All variables are optional. A call to a service without configuration raises an error.
 

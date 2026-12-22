@@ -5,10 +5,10 @@ from typing import Any, get_args
 
 import httpx2
 import pytest
-from openai import AsyncOpenAI
+from openai import AsyncOpenAI, RateLimitError
 
 from api.config import ConfigurationError
-from api.services import openai_client, reranker
+from api.services import llm, openai_client, reranker
 from api.services.embeddings import EMBEDDING_DIMENSIONS, embed
 from api.services.llm import InvalidAnswerError, Role, complete
 from api.services.reranker import rerank
@@ -208,6 +208,34 @@ async def test_rerank_raises_on_http_error(monkeypatch: pytest.MonkeyPatch) -> N
     mock_reranker(monkeypatch, httpx2.Response(500))
     with pytest.raises(httpx2.HTTPStatusError):
         await rerank("query", ["a"], top_n=1)
+
+
+@pytest.mark.parametrize(("role", "calls"), [("reader", 5), ("scorer", 3)])
+async def test_busy_llm_service(
+    monkeypatch: pytest.MonkeyPatch, role: llm.Role, calls: int
+) -> None:
+    monkeypatch.setenv("LLM_ENDPOINT", "http://llm.test/v1")
+    monkeypatch.setenv("LLM_MODEL", "test-model")
+    monkeypatch.setattr(llm, "MAX_RETRIES", 1)
+    requests: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        if len(requests) < 5:
+            return httpx2.Response(429, headers={"retry-after-ms": "1"})
+        return httpx2.Response(200, content=completion("Hello"))
+
+    http_client = httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
+    monkeypatch.setattr(
+        openai_client, "AsyncOpenAI", partial(AsyncOpenAI, http_client=http_client)
+    )
+    if role == "scorer":
+        with pytest.raises(RateLimitError):
+            await complete([{"role": "user", "content": "Hi"}], role=role)
+    else:
+        text = await complete([{"role": "user", "content": "Hi"}], role=role)
+        assert text == "Hello"
+    assert len(requests) == calls
 
 
 async def test_services_without_configuration() -> None:

@@ -1,8 +1,13 @@
 from openai import AsyncOpenAI
 from pydantic import SecretStr
 
+# The library waits longer before each new attempt, for example after status 429 or 503.
+MAX_RETRIES = 8
 
-def openai_client(endpoint: str, api_key: SecretStr | None) -> AsyncOpenAI:
+
+def openai_client(
+    endpoint: str, api_key: SecretStr | None, max_retries: int = MAX_RETRIES
+) -> AsyncOpenAI:
     # Without a key, the library reads OPENAI_API_KEY. Local servers ignore the value.
     key = api_key.get_secret_value() if api_key else "not-set"
-    return AsyncOpenAI(base_url=endpoint, api_key=key)
+    return AsyncOpenAI(base_url=endpoint, api_key=key, max_retries=max_retries)
