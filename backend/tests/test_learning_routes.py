@@ -431,6 +431,7 @@ async def test_multiple_choice_attempt(
         "score": score,
         "feedback": None,
         "solution": CHOICE.model_dump(mode="json"),
+        "references": [],
     }
     row = (await session.exec(select(Completion))).one()
     assert (row.score, row.confidence) == (score, 0.6)
@@ -451,6 +452,7 @@ async def test_text_attempt(
         "score": 0.5,
         "feedback": "Presque.",
         "solution": OPEN.model_dump(),
+        "references": [],
     }
     row = (await session.exec(select(Completion))).one()
     assert (row.score, row.confidence, row.answer) == (0.5, 1, Answer(text=text))
@@ -463,6 +465,36 @@ async def test_text_attempt(
         "reference_answer": OPEN.reference_answer,
         "learner_answer": text,
     }
+
+
+@pytest.mark.parametrize(
+    ("content", "data"),
+    [
+        (CHOICE, {"selected_choices": [0]}),
+        (OPEN, {"text": "2"}),
+        (OPEN, {"dont_know": True}),
+    ],
+)
+async def test_attempt_returns_references(
+    http: httpx2.AsyncClient,
+    session: AsyncSession,
+    concept: Concept,
+    page: Page,
+    model: FakeModel,
+    content: MultipleChoiceQuestion | OpenQuestion,
+    data: dict[str, Any],
+) -> None:
+    exercise_id = await add_exercise(session, concept, FixedExercise(question=content))
+    target = {"source_part_id": key(page.part), "start": 0, "length": 6}
+    for owner in ({"exercise_id": exercise_id}, {"concept_id": key(concept)}):
+        await save(session, SourceReference(**owner, **target))
+    concept_body = (await http.get(f"/concepts/{concept.id}")).json()
+    [listed] = (await http.get(f"/concepts/{concept.id}/exercises")).json()
+    assert "references" not in listed
+
+    response = await http.post(f"/exercises/{exercise_id}/attempts", json=data)
+    assert response.json()["references"] == concept_body["references"]
+    assert response.json()["references"][0]["boxes"] == [BOXES[0].model_dump()]
 
 
 async def test_dont_know_attempt(

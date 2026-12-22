@@ -360,6 +360,8 @@ export interface components {
             feedback: string | null;
             /** Solution */
             solution: components["schemas"]["MultipleChoiceQuestion"] | components["schemas"]["OpenQuestion"];
+            /** References */
+            references: components["schemas"]["Reference"][];
         };
         /** Body_condense_api_ingestions__ingestion_id__condense_post */
         Body_condense_api_ingestions__ingestion_id__condense_post: {

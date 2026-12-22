@@ -71,7 +71,7 @@ erDiagram
 | Text | From 0 to 1, with a short feedback in the language of the subject | LLM, with the reference answer |
 | "I don't know" | 0 | Backend |
 
-- The API returns an exercise without its solution. The response to an attempt contains the solution.
+- The API returns an exercise without its solution. The response to an attempt contains the solution and the references of the exercise, because the source passages can show the solution.
 - The LLM gets the text of the learner as data in a JSON object, and must not follow instructions in it.
 - No database transaction is open during the LLM call. If the call fails, the attempt is not saved.
 

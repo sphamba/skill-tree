@@ -10,6 +10,7 @@ from api.models.exercise import MultipleChoiceQuestion, Question, ScriptExercise
 from api.models.types import Fraction
 from api.services.completions import record_attempt, record_dont_know
 from api.services.llm import InvalidAnswerError
+from api.services.references import Reference, load_references
 from api.services.scoring import score_text
 
 router = APIRouter(prefix="/exercises", tags=["exercises"])
@@ -45,6 +46,8 @@ class AttemptResult(BaseModel):
     feedback: str | None
     """Only for a text."""
     solution: Question
+    references: list[Reference]
+    """The source passages of the exercise."""
 
 
 @router.post(
@@ -72,10 +75,15 @@ async def create_attempt(
     if row is None or isinstance(row[0].content, ScriptExercise):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Exercise not found")
     question, language = row[0].content.question, row[1].language
+    references = (await load_references(session, "exercise_id", [exercise_id])).get(
+        exercise_id, []
+    )
 
     if data.dont_know:
         await record_dont_know(session, exercise_id)
-        return AttemptResult(score=0, feedback=None, solution=question)
+        return AttemptResult(
+            score=0, feedback=None, solution=question, references=references
+        )
 
     if isinstance(question, MultipleChoiceQuestion):
         if data.selected_choices is None:
@@ -100,4 +108,6 @@ async def create_attempt(
     await record_attempt(
         session, exercise_id, score=score, confidence=data.confidence, answer=answer
     )
-    return AttemptResult(score=score, feedback=feedback, solution=question)
+    return AttemptResult(
+        score=score, feedback=feedback, solution=question, references=references
+    )

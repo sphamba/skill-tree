@@ -50,10 +50,10 @@ def passage_text(reference: SourceReference, part: SourcePart) -> str:
 
 async def load_references(
     session: AsyncSession,
-    owner: Literal["concept_id", "lesson_page_id"],
+    owner: Literal["concept_id", "lesson_page_id", "exercise_id"],
     ids: Collection[int],
 ) -> dict[int, list[Reference]]:
-    """Return the references of each concept or lesson page."""
+    """Return the references of each concept, lesson page or exercise."""
     owner_column = col(getattr(SourceReference, owner))
     passages = (
         await session.exec(
