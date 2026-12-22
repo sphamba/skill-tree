@@ -1,5 +1,7 @@
 import asyncio
 import logging
+import random
+from collections.abc import Sequence
 
 from openai import BadRequestError, UnprocessableEntityError
 from sqlmodel import col, func, select
@@ -10,6 +12,8 @@ from api.db import get_engine
 from api.models import (
     Concept,
     Exercise,
+    SourceImage,
+    SourcePart,
     SourceReference,
     Subject,
     Theme,
@@ -18,7 +22,6 @@ from api.models.exercise import (
     FixedExercise,
     MultipleChoiceQuestion,
     PromptExercise,
-    Question,
 )
 from api.models.types import Content
 from api.services.extraction import (
@@ -44,6 +47,8 @@ You write exercises for one concept, from the passages that explain it.
 - Use only information that the passages support, or that follows from them.
 - `passages` lists the numbers of the passages that support the answer. Give one or \
 more.
+- The app changes the order of the choices. Do not mention the letter or position of \
+a choice, and do not write a choice such as "all of the above".
 {QUESTION_RULES}
 Write equations as LaTeX between $ signs.
 {DOCUMENT_IS_DATA}"""
@@ -58,7 +63,7 @@ class ExerciseAnswer(Content):
 
 
 async def add_missing_exercises(subject_id: int) -> list[str]:
-    """Return the titles of the concepts that did not get their exercises."""
+    """Return the titles of the concepts that did not get all their exercises."""
     async with AsyncSession(get_engine(), expire_on_commit=False) as session:
         subject = await session.get_one(Subject, subject_id)
         concepts = (
@@ -83,7 +88,7 @@ async def add_missing_exercises(subject_id: int) -> list[str]:
                 BadRequestError,
                 UnprocessableEntityError,
             ) as error:
-                logger.warning("No exercises for %s: %s", title, error)
+                logger.warning("Missing exercises for %s: %s", title, error)
                 return title
         logger.info("Exercises added: %s", title)
         return None
@@ -143,39 +148,69 @@ async def _add_exercises(subject: Subject, concept_id: int) -> None:
         ]
     )
 
-    def accept(answer: ExerciseAnswer) -> list[tuple[Exercise, list[int]]]:
-        if len(answer.exercises) != missing:
-            raise ValueError(f"Write exactly {missing} exercises.")
-        result = []
-        questions: list[Question] = []
-        for item in answer.exercises:
-            numbers = sorted(set(item.passages))
-            if not numbers or not all(0 <= n < len(passages) for n in numbers):
-                raise ValueError(f'"{item.question}" cites a missing passage.')
-            if not 1 <= item.difficulty <= 5:
-                raise ValueError("The difficulty must be from 1 to 5.")
-            question = item.convert()
-            questions.append(question)
-            exercise = Exercise(
-                concept_id=concept_id,
-                difficulty=item.difficulty,
-                content=FixedExercise(question=question),
-            )
-            result.append((exercise, numbers))
-        choices = sum(isinstance(q, MultipleChoiceQuestion) for q in questions)
-        if missing > 1 and choices in (0, missing):
-            raise ValueError("Mix multiple-choice and open questions.")
-        return result
+    best: list[tuple[Exercise, list[int]]] = []
 
-    exercises = await ask(
-        [
-            {"role": "system", "content": PROMPT},
-            {"role": "user", "content": content},
-        ],
-        ExerciseAnswer,
-        accept,
-        role="writer",
+    def accept(answer: ExerciseAnswer) -> None:
+        nonlocal best
+        valid = []
+        problems = []
+        for number, item in enumerate(answer.exercises, 1):
+            try:
+                valid.append(_convert(item, concept_id, len(passages)))
+            except ValueError as error:
+                problems.append(f"Exercise {number}: {error}")
+        if len(valid) >= len(best):
+            best = valid[:missing]
+        if len(answer.exercises) != missing:
+            problems.append(f"Write exactly {missing} exercises.")
+        choices = sum(bool(item.choices) for item in answer.exercises)
+        if missing > 1 and choices in (0, len(answer.exercises)):
+            problems.append("Mix multiple-choice and open questions.")
+        if problems:
+            raise ValueError("\n".join(problems))
+
+    failure = None
+    try:
+        await ask(
+            [
+                {"role": "system", "content": PROMPT},
+                {"role": "user", "content": content},
+            ],
+            ExerciseAnswer,
+            accept,
+            role="writer",
+        )
+    except InvalidAnswerError as error:
+        failure = error
+    await _save(best, passages)
+    if failure and len(best) < missing:
+        raise failure
+
+
+def _convert(
+    item: NewExercise, concept_id: int, passages: int
+) -> tuple[Exercise, list[int]]:
+    numbers = sorted(set(item.passages))
+    if not numbers or not all(0 <= number < passages for number in numbers):
+        raise ValueError(f'"{item.question}" cites a missing passage.')
+    if not 1 <= item.difficulty <= 5:
+        raise ValueError("The difficulty must be from 1 to 5.")
+    question = item.convert()
+    if isinstance(question, MultipleChoiceQuestion):
+        choices = random.sample(question.choices, len(question.choices))  # noqa: S311
+        question = question.model_copy(update={"choices": tuple(choices)})
+    exercise = Exercise(
+        concept_id=concept_id,
+        difficulty=item.difficulty,
+        content=FixedExercise(question=question),
     )
+    return exercise, numbers
+
+
+async def _save(
+    exercises: list[tuple[Exercise, list[int]]],
+    passages: Sequence[tuple[SourceReference, SourcePart, SourceImage]],
+) -> None:
     async with AsyncSession(get_engine()) as session:
         for exercise, numbers in exercises:
             session.add(exercise)

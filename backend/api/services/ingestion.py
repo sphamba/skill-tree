@@ -203,7 +203,7 @@ async def _run_steps(ingestion_id: int) -> None:
             await _revise(ingestion, subject, ingestion.max_concepts)
         elif ingestion.step == IngestionStep.EXERCISES:
             failed = await add_missing_exercises(ingestion.subject_id)
-            error = f"No new exercises for: {', '.join(failed)}" if failed else None
+            error = f"Missing exercises for: {', '.join(failed)}" if failed else None
             await _change(
                 ingestion_id, ingestion.step, step=IngestionStep.DONE, error=error
             )

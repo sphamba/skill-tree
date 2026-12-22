@@ -30,12 +30,14 @@ A concept is one idea that a learner can study in 5 to 15 minutes. Its title is 
 and clear without the document. Its description has one or two sentences and says what \
 the idea is, not what the document does."""
 QUESTION_RULES = """\
-- A question must be clear without the document. Do not write "in the text", "the \
-author" or "the figure".
+- The learner sees only the exercise, and never sees the document, its passages or its \
+images. The question, choices, explanations and answer must be complete and clear \
+without them. State each fact directly. Never write "the passage", "the document", \
+"the text", "the author", "the figure" or "as described".
 - For a multiple-choice question, give 3 to 5 choices. One or more choices are \
 correct. Give each choice a short explanation, and set `answer` to an empty string.
 - For an open question, set `choices` to an empty list, and give the reference answer \
-in `answer`.
+in `answer`. It must not be empty.
 - The difficulty is from 1 (recall) to 5 (hard problem)."""
 
 PROMPT = f"""\
@@ -85,6 +87,12 @@ class AnswerQuestion(Content):
 
     def convert(self) -> MultipleChoiceQuestion | OpenQuestion:
         if not self.choices:
+            if not self.answer.strip():
+                raise ValueError(
+                    f'"{self.question}" has no choices and an empty `answer`. Give '
+                    "3 to 5 choices for a multiple-choice question, or the reference "
+                    "answer in `answer` for an open question."
+                )
             return OpenQuestion(text=self.question, reference_answer=self.answer)
         choices = tuple(
             Choice(

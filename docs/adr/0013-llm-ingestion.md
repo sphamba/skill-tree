@@ -61,6 +61,8 @@ flowchart LR
 
 - The draft contains only the exercises that are in the document.
 - After the approval, one LLM call for each concept adds exercises until the concept has five, with multiple-choice and open questions. The call gets the passages that the concept references.
+- If an answer stays invalid, its valid exercises are saved, and the ingestion reports the concept.
+- The code mixes the order of the choices, because the LLM frequently puts the correct choice first. Exercises from the document keep their order.
 
 ### Execution
 

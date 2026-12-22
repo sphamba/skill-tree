@@ -448,6 +448,48 @@ async def test_invalid_description_keeps_the_draft_text(
     assert descriptions == ["Final Set.", "About Map."]
 
 
+async def test_invalid_exercise_does_not_remove_the_others(
+    model: FakeModel, ids: tuple[int, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(exercises.random, "sample", lambda items, _: items[::-1])
+
+    def one_without_answer(kind: str, prompt: str) -> dict[str, Any]:
+        result = answer(kind, prompt)
+        if kind == "ExerciseAnswer":
+            result["exercises"][1]["answer"] = " "
+        return result
+
+    model.answer = one_without_answer
+    ingestion_id = await ingest(ids)
+    async with new_session() as session:
+        await ingestion.approve(session, ingestion_id)
+    await ingestion.run(ingestion_id)
+    row = await load(ingestion_id)
+    assert (row.step, row.error) == (
+        IngestionStep.DONE,
+        "Missing exercises for: Set, Map",
+    )
+    async with new_session() as session:
+        rows = (await session.exec(select(Exercise).order_by(col(Exercise.id)))).all()
+    assert len(rows) == 8
+    first_correct = [
+        item.content.question.choices[0].correct
+        for item in rows
+        if isinstance(item.content, FixedExercise)
+        and item.content.question.answer_type == "multiple_choice"
+    ]
+    # The exercise of the document keeps its order. The others are mixed.
+    assert first_correct == [True, *[False] * 5]
+
+
+def test_question_without_choices_and_answer() -> None:
+    item = extraction.AnswerQuestion(
+        question="Why?", choices=[], answer="", difficulty=1
+    )
+    with pytest.raises(ValueError, match='"Why\\?" has no choices and an empty'):
+        item.convert()
+
+
 async def test_ingestion_pauses_if_all_pages_fail(
     model: FakeModel, ids: tuple[int, int]
 ) -> None:
