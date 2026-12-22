@@ -123,6 +123,33 @@ test("the user starts to read a document", async ({ page }) => {
   await expect(page).toHaveURL("/subjects/1/ingestions/7");
 });
 
+test("the user changes the name of a document", async ({ page }) => {
+  const sources = [source(1, "Lecture notes", [1])];
+  await mockApi(page, {
+    ...answers,
+    "GET /api/sources": (route: Route) => route.fulfill({ json: sources }),
+    "PATCH /api/sources/1": (route: Route) => {
+      Object.assign(sources[0]!, route.request().postDataJSON());
+      return route.fulfill({ json: sources[0] });
+    }
+  });
+  await page.goto("/subjects/1/references");
+  await page
+    .getByRole("button", { name: "Change the name of Lecture notes" })
+    .click();
+  const dialog = page.getByRole("dialog");
+  const name = dialog.getByLabel("Name", { exact: true });
+  await expect(name).toHaveValue("Lecture notes");
+  await name.fill("  ");
+  await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+  await name.fill("Algebra notes");
+  await name.press("Enter");
+  await expect(
+    page.getByRole("listitem").filter({ hasText: "Algebra notes" })
+  ).toBeVisible();
+  await expect(page.getByText("Lecture notes")).toBeHidden();
+});
+
 test("an open draft blocks a new document and explains it", async ({
   page
 }) => {

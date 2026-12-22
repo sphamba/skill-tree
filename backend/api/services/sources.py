@@ -292,6 +292,15 @@ async def list_sources(session: AsyncSession) -> list[tuple[Source, int]]:
     return list(rows)
 
 
+async def rename_source(session: AsyncSession, source_id: int, title: str) -> Source:
+    source = await session.get(Source, source_id)
+    if source is None:
+        raise SourceNotFoundError(f"The source {source_id} does not exist.")
+    source.title = title
+    await session.commit()
+    return source
+
+
 async def find_file(stored_path: str) -> Path:
     """Return the full path of a file that is in the storage folder."""
 

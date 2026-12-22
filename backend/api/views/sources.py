@@ -1,7 +1,7 @@
 from collections import defaultdict
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException, UploadFile
+from fastapi import APIRouter, Body, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlmodel import col, func, select
@@ -9,7 +9,7 @@ from sqlmodel import col, func, select
 from api.db import SessionDep
 from api.models import Source, SourceImage, SourcePart, SubjectSource
 from api.models.source import SourceKind, TextBox
-from api.models.types import Box
+from api.models.types import Box, TrimmedText
 from api.services import sources
 
 router = APIRouter(prefix="/sources", tags=["sources"])
@@ -165,6 +165,20 @@ async def image_response(stored_path: str | None) -> FileResponse:
     except sources.SourceNotFoundError as error:
         raise HTTPException(404, str(error)) from error
     return FileResponse(path, headers={"X-Content-Type-Options": "nosniff"})
+
+
+@router.patch(
+    "/{source_id}",
+    response_model=SourceRead,
+    responses={404: {"description": "The source does not exist."}},
+)
+async def rename_source(
+    session: SessionDep, source_id: int, title: Annotated[TrimmedText, Body(embed=True)]
+) -> Source:
+    try:
+        return await sources.rename_source(session, source_id, title)
+    except sources.SourceNotFoundError as error:
+        raise HTTPException(404, str(error)) from error
 
 
 @router.delete(

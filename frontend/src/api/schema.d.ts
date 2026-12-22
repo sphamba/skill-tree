@@ -220,7 +220,8 @@ export interface paths {
         delete: operations["delete_source_api_sources__source_id__delete"];
         options?: never;
         head?: never;
-        patch?: never;
+        /** Rename Source */
+        patch: operations["rename_source_api_sources__source_id__patch"];
         trace?: never;
     };
     "/api/ingestions": {
@@ -404,6 +405,11 @@ export interface components {
         Body_condense_api_ingestions__ingestion_id__condense_post: {
             /** Max Concepts */
             max_concepts: number;
+        };
+        /** Body_rename_source_api_sources__source_id__patch */
+        Body_rename_source_api_sources__source_id__patch: {
+            /** Title */
+            title: string;
         };
         /** Body_upload_source_api_sources_post */
         Body_upload_source_api_sources_post: {
@@ -1544,6 +1550,48 @@ export interface operations {
             };
             /** @description References or an open ingestion use the source. */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rename_source_api_sources__source_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Body_rename_source_api_sources__source_id__patch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceRead"];
+                };
+            };
+            /** @description The source does not exist. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

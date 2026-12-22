@@ -58,6 +58,14 @@
               flat
               round
               color="secondary"
+              :icon="symRoundedEdit"
+              :aria-label="`Change the name of ${source.title}`"
+              @click="rename(source)"
+            />
+            <q-btn
+              flat
+              round
+              color="secondary"
               :icon="symRoundedDelete"
               :aria-label="`Delete ${source.title}`"
               @click="confirmDelete(source)"
@@ -115,6 +123,7 @@ import {
   symRoundedClose,
   symRoundedDelete,
   symRoundedDescription,
+  symRoundedEdit,
   symRoundedLock,
   symRoundedPlayArrow
 } from "@quasar/extras/material-symbols-rounded";
@@ -196,6 +205,32 @@ async function start() {
   } finally {
     starting.value = false;
   }
+}
+
+function rename({ id, title }: Source) {
+  $q.dialog({
+    title: "Change the name of the document",
+    color: "primary",
+    prompt: {
+      model: title,
+      outlined: true,
+      label: "Name",
+      maxlength: 200,
+      isValid: value => !!value.trim()
+    },
+    ok: { label: "Save", color: "primary" },
+    cancel: { label: "Cancel", outline: true, color: "primary" }
+  }).onOk(async (value: string) => {
+    try {
+      await api("patch", "/api/sources/{source_id}", {
+        path: { source_id: id },
+        body: { title: value }
+      });
+    } catch (error) {
+      notifyError(error);
+    }
+    void library.load();
+  });
 }
 
 function explain(title: string, message: string) {

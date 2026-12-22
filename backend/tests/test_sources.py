@@ -145,6 +145,18 @@ async def test_upload_and_list(
     assert listed == {**body, "pages": 0, "subject_ids": []}
 
 
+async def test_new_title_stays_after_the_same_upload(http: httpx2.AsyncClient) -> None:
+    upload = {"file": ("book.pdf", PDF, "application/pdf")}
+    source = (await http.post("/sources", files=upload)).json()
+    path = f"/sources/{source['id']}"
+    renamed = await http.patch(path, json={"title": "  Algebra notes "})
+    assert renamed.json() == {**source, "title": "Algebra notes"}
+    assert (await http.post("/sources", files=upload)).json() == renamed.json()
+    for title in ("", "  ", "x" * 201):
+        assert (await http.patch(path, json={"title": title})).status_code == 422
+    assert (await http.patch("/sources/0", json={"title": "A"})).status_code == 404
+
+
 @pytest.mark.parametrize("content", [b"", b"# Text", b"RIFF\x04\x00\x00\x00WAVE"])
 async def test_unsupported_file_is_refused(
     http: httpx2.AsyncClient, storage: Path, content: bytes

@@ -17,6 +17,7 @@ The app generates custom lessons and exercises from the documents of the user, f
 - [x] Install docling
 - [x] Ingest documents with docling: page image, text, text boxes, embedding
 - [x] Extract diagrams, images and equations from the documents
+- [x] Change the name of a document
 - [ ] Find sources on the web, or generate content with an LLM
 - [ ] Video and audio sources, with extraction of videos for lessons
 
