@@ -1,15 +1,214 @@
 <template>
-  <q-page class="q-pa-lg text-center">
+  <q-page
+    class="row no-wrap"
+    tabindex="-1"
+    @keydown.esc="concept && wide && close()"
+  >
     <app-header
-      title="Skill tree"
+      :title="subject?.title ?? 'Skill tree'"
+      :subtitle="
+        progress?.concepts
+          ? `${progress.completed} of ${progress.concepts} concepts completed`
+          : ''
+      "
       :back="{ name: 'study', params: { subjectId } }"
-    />
-    <p>This page is not available yet.</p>
+      back-label="Back to the subjects"
+    >
+      <template v-if="wide">
+        <q-btn
+          v-if="next"
+          color="primary"
+          class="q-mr-sm"
+          :icon="symRoundedMyLocation"
+          :label="`Next: ${next.title}`"
+          @click="skillTree?.goTo(next.id)"
+        />
+      </template>
+    </app-header>
+
+    <div class="col" style="min-width: 0">
+      <load-state :ready="!!data" :error @retry="load">
+        <div v-if="!data?.tree.concepts.length" class="q-pa-xl text-center">
+          <h2 class="text-h5 q-mb-md">This subject has no concepts yet</h2>
+          <p>
+            Select a document. The app reads it and proposes the themes and
+            concepts of the subject.
+          </p>
+          <q-btn
+            color="primary"
+            :icon="symRoundedDescription"
+            label="Open the references"
+            :to="{ name: 'references', params: { subjectId } }"
+          />
+        </div>
+        <skill-tree
+          v-else
+          ref="skillTree"
+          v-model:theme="theme"
+          v-bind="data.view"
+          :selected="concept?.id"
+          :next="next?.id"
+          @select="open"
+        />
+      </load-state>
+    </div>
+
+    <aside
+      v-if="wide && panel && concept"
+      ref="aside"
+      class="side-panel concept-panel"
+      tabindex="-1"
+    >
+      <concept-panel v-bind="panel" :key="panel.concept.id" @close="close" />
+    </aside>
+
+    <template v-if="!wide">
+      <q-footer v-if="next" class="q-pa-sm">
+        <q-btn
+          color="primary"
+          no-wrap
+          class="full-width"
+          :icon="symRoundedMyLocation"
+          @click="skillTree?.goTo(next.id)"
+        >
+          <span class="ellipsis q-ml-sm">Next: {{ next.title }}</span>
+        </q-btn>
+      </q-footer>
+      <q-dialog
+        :model-value="!!concept"
+        position="bottom"
+        no-route-dismiss
+        :aria-label="panel?.concept.title"
+        @update:model-value="close"
+      >
+        <q-card v-if="panel" class="full-width">
+          <concept-panel
+            v-bind="panel"
+            :key="panel.concept.id"
+            @close="close"
+          />
+        </q-card>
+      </q-dialog>
+    </template>
   </q-page>
 </template>
 
 <script setup lang="ts">
-import AppHeader from "@/components/AppHeader.vue";
+import {
+  symRoundedDescription,
+  symRoundedMyLocation
+} from "@quasar/extras/material-symbols-rounded";
+import { useQuasar } from "quasar";
+import { computed, nextTick, shallowRef, useTemplateRef, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 
-defineProps<{ subjectId: number; conceptId?: number | undefined }>();
+import { api } from "@/api/client";
+import AppHeader from "@/components/AppHeader.vue";
+import ConceptPanel from "@/components/ConceptPanel.vue";
+import LoadState from "@/components/LoadState.vue";
+import SkillTree from "@/components/SkillTree.vue";
+import { useLoad } from "@/composables/load";
+import {
+  conceptStatuses,
+  missingConcepts,
+  nextConcept,
+  subjectProgress,
+  themeClass
+} from "@/learning";
+import { useLibraryStore } from "@/stores/library";
+import { progressTree, type Key } from "@/tree";
+
+const { subjectId, conceptId = undefined } = defineProps<{
+  subjectId: number;
+  conceptId?: number | undefined;
+}>();
+
+const $q = useQuasar();
+const wide = computed(() => $q.screen.gt.sm);
+const route = useRoute();
+const router = useRouter();
+
+const library = useLibraryStore();
+void library.load();
+const subject = computed(() =>
+  library.subjects.find(({ id }) => id === subjectId)
+);
+const progress = computed(
+  () => subject.value && subjectProgress(subject.value)
+);
+
+const { data, error, load } = useLoad(async () => {
+  const tree = await api("get", "/api/subjects/{subject_id}/tree", {
+    path: { subject_id: subjectId }
+  });
+  return { tree, view: progressTree(tree), statuses: conceptStatuses(tree) };
+});
+void load();
+
+const next = computed(() => data.value && nextConcept(data.value.tree));
+const concept = computed(() =>
+  data.value?.tree.concepts.find(({ id }) => id === conceptId)
+);
+
+/** The content of the panel. It stays while the drawer closes. */
+const panel = shallowRef<InstanceType<typeof ConceptPanel>["$props"]>();
+watch(concept, value => {
+  if (!value || !data.value) return;
+  const { tree, statuses } = data.value;
+  panel.value = {
+    subjectId,
+    concept: value,
+    status: statuses.get(value.id)!,
+    color: themeClass(tree.themes.findIndex(({ id }) => id === value.theme_id)),
+    missing: missingConcepts(tree, value)
+  };
+});
+
+const place = (id: number | undefined, themeId: Key | undefined) => ({
+  name: "tree",
+  params: { subjectId, conceptId: id ?? null },
+  query: themeId === undefined ? {} : { theme: themeId }
+});
+
+const theme = computed<Key | undefined>({
+  get: () => Number(route.query.theme) || undefined,
+  set: id => {
+    if (id !== theme.value) void router.push(place(undefined, id));
+  }
+});
+
+const open = (id: Key) => router.push(place(Number(id), theme.value));
+
+/** Goes back if the tree without the panel is the page before this one. */
+function close() {
+  if (!concept.value) return;
+  const target = place(
+    undefined,
+    wide.value ? undefined : concept.value.theme_id
+  );
+  const [before] = String(router.options.history.state.back).split("?");
+  if (before === router.resolve(target).path) router.back();
+  else void router.push(target);
+}
+
+const skillTree = useTemplateRef("skillTree");
+const aside = useTemplateRef("aside");
+watch(concept, async (value, old) => {
+  if (!wide.value) return;
+  await nextTick();
+  if (value) aside.value?.focus({ preventScroll: true });
+  else if (old) {
+    document
+      .querySelector<HTMLElement>(`[data-concept="${old.id}"]`)
+      ?.focus({ preventScroll: true });
+  }
+});
 </script>
+
+<style scoped lang="scss">
+.concept-panel {
+  flex: none;
+  border-right: 0;
+  border-left: 1px solid var(--line);
+}
+</style>

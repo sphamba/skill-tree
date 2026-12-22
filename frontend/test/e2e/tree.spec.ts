@@ -1,0 +1,238 @@
+import { expect, test, type Page } from "@playwright/test";
+
+import { mockApi } from "./mock-api";
+
+const concept = (
+  id: number,
+  theme_id: number,
+  title: string,
+  changes: object = {}
+) => ({
+  id,
+  theme_id,
+  title,
+  description: `The description of ${title}.`,
+  from_sources: true,
+  parent_ids: [],
+  prerequisite_ids: [],
+  exercises: 5,
+  exercises_passed: 0,
+  completed: false,
+  ...changes
+});
+
+const tree = {
+  themes: [
+    { id: 1, title: "Vectors" },
+    { id: 2, title: "Matrices" }
+  ],
+  concepts: [
+    concept(1, 1, "Vector", { completed: true, exercises_passed: 5 }),
+    concept(2, 1, "Dot product", { parent_ids: [1], exercises_passed: 2 }),
+    concept(3, 1, "Cross product", {
+      parent_ids: [2],
+      from_sources: false,
+      exercises: 0
+    }),
+    concept(4, 2, "Matrix", { prerequisite_ids: [2] }),
+    concept(5, 2, "Determinant", { parent_ids: [4] })
+  ]
+};
+
+const exercise = (id: number, last_score: number | null) => ({
+  id,
+  difficulty: id,
+  answer_type: "open",
+  text: "Question",
+  choices: [],
+  last_score
+});
+
+const answers = {
+  "GET /api/subjects": [
+    {
+      id: 1,
+      title: "Linear algebra",
+      description: "",
+      language: "English",
+      icon_path: null,
+      source_ids: [],
+      themes: [
+        { id: 1, title: "Vectors", concepts: 2, concepts_completed: 1 },
+        { id: 2, title: "Matrices", concepts: 2, concepts_completed: 0 }
+      ]
+    }
+  ],
+  "GET /api/sources": [],
+  "GET /api/ingestions": [],
+  "GET /api/subjects/1/tree": tree,
+  ...Object.fromEntries(
+    tree.concepts.flatMap(({ id }) => [
+      [`GET /api/concepts/${id}`, { ...tree.concepts[id - 1], references: [] }],
+      [
+        `GET /api/concepts/${id}/exercises`,
+        id === 3 ? [] : [exercise(1, 1), exercise(2, 0.4), exercise(3, null)]
+      ]
+    ])
+  )
+};
+
+const node = (page: Page, name: string) =>
+  page.getByRole("button", { name: new RegExp(`^${name}\\. (?!Opens|Pre)`) });
+
+test("the learner opens a concept and closes it with the keyboard", async ({
+  page
+}) => {
+  await mockApi(page, answers);
+  await page.goto("/subjects/1/tree");
+  await expect(page.getByText("1 of 4 concepts completed")).toBeVisible();
+  const next = node(page, "Dot product");
+  await expect(next).toHaveAccessibleName(
+    "Dot product. Next concept. Available. 2 of 5 exercises passed. Needs Vector"
+  );
+  await expect(next).toBeInViewport();
+
+  await node(page, "Vector").focus();
+  await page.keyboard.press("Tab");
+  await expect(next).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL("/subjects/1/tree/2");
+  const panel = page.getByRole("region", { name: "Dot product" });
+  await expect(panel.getByText("The description of")).toBeVisible();
+  await expect(panel.getByText("This concept has no lesson yet")).toBeVisible();
+  await expect(panel.getByText("Not passed")).toBeVisible();
+  await expect(
+    panel.getByRole("link", { name: "Do the exercises" })
+  ).toHaveAttribute("href", "/subjects/1/concepts/2/exercises");
+
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+  await expect(page).toHaveURL("/subjects/1/tree");
+  await expect(next).toBeFocused();
+});
+
+test("each status has its own buttons", async ({ page }) => {
+  await mockApi(page, answers);
+  await page.goto("/subjects/1/tree/1");
+  await expect(
+    page.getByRole("link", { name: "Practice again" })
+  ).toBeVisible();
+
+  await node(page, "Cross product").click();
+  await expect(page.getByText("but do not explain it")).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Open the lesson" })
+  ).toBeHidden();
+  await expect(
+    page.getByRole("link", { name: "Read one more document" })
+  ).toHaveAttribute("href", "/subjects/1/references");
+
+  await node(page, "Determinant").click();
+  await expect(
+    page.getByRole("link", { name: "Open the lesson" })
+  ).toBeVisible();
+  await page
+    .getByText("Learn this first")
+    .getByRole("link", { name: "Matrix" })
+    .click();
+  await expect(page).toHaveURL("/subjects/1/tree/4");
+  await page.goBack();
+  await expect(page).toHaveURL("/subjects/1/tree/5");
+  await expect(page.getByRole("region", { name: "Determinant" })).toBeVisible();
+});
+
+test("the mouse moves the tree and does not open a concept", async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 1100, height: 400 });
+  await mockApi(page, answers);
+  await page.goto("/subjects/1/tree");
+  const next = node(page, "Dot product");
+  await expect(next).toBeInViewport();
+  const before = await page.evaluate(() => window.scrollY);
+  await next.hover();
+  await page.mouse.down();
+  await page.mouse.move(500, 120, { steps: 4 });
+  await page.mouse.up();
+  await expect(page).toHaveURL("/subjects/1/tree");
+  expect(await page.evaluate(() => window.scrollY)).not.toBe(before);
+  await next.click();
+  await expect(page).toHaveURL("/subjects/1/tree/2");
+});
+
+test("a subject without concepts leads to the references", async ({ page }) => {
+  await mockApi(page, {
+    ...answers,
+    "GET /api/subjects/1/tree": { themes: [], concepts: [] }
+  });
+  await page.goto("/subjects/1/tree");
+  await expect(
+    page.getByRole("link", { name: "Open the references" })
+  ).toBeVisible();
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 360, height: 740 }, hasTouch: true });
+
+  test("one theme is on the screen, and small circles go to other themes", async ({
+    page
+  }) => {
+    await mockApi(page, answers);
+    await page.goto("/subjects/1/tree");
+    const vectors = page.getByRole("tab", { name: "Vectors. 1 of 2" });
+    const matrices = page.getByRole("tab", { name: "Matrices. 0 of 2" });
+    await expect(vectors).toHaveAttribute("aria-selected", "true");
+    await expect(node(page, "Determinant")).toBeHidden();
+
+    await page.getByRole("button", { name: "Matrix. Opens" }).tap();
+    await expect(matrices).toHaveAttribute("aria-selected", "true");
+    await expect(node(page, "Matrix")).toBeFocused();
+    await expect(node(page, "Matrix")).toBeInViewport();
+    await expect(
+      page.getByRole("button", { name: "Dot product. Prerequisite" })
+    ).toBeVisible();
+
+    await page.goBack();
+    await expect(vectors).toHaveAttribute("aria-selected", "true");
+  });
+
+  test("the drawer closes with the Back button and keeps the theme", async ({
+    page
+  }) => {
+    await mockApi(page, answers);
+    await page.goto("/subjects/1/tree");
+    await page.getByRole("tab", { name: /Matrices/ }).tap();
+    await node(page, "Determinant").tap();
+    const drawer = page.getByRole("dialog", { name: "Determinant" });
+    await expect(drawer).toBeVisible();
+    await page.goBack();
+    await expect(drawer).toBeHidden();
+    await expect(node(page, "Determinant")).toBeVisible();
+
+    await node(page, "Determinant").tap();
+    await drawer.getByRole("button", { name: "Close" }).tap();
+    await expect(drawer).toBeHidden();
+    await expect(page).toHaveURL("/subjects/1/tree?theme=2");
+    await page.goBack();
+    await expect(page).toHaveURL("/subjects/1/tree");
+  });
+
+  test("a swipe shows the next theme", async ({ page }) => {
+    await mockApi(page, answers);
+    await page.goto("/subjects/1/tree");
+    await expect(node(page, "Dot product")).toBeVisible();
+    const client = await page.context().newCDPSession(page);
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", x?: number) =>
+      client.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: x === undefined ? [] : [{ x, y: 300 }]
+      });
+    await touch("touchStart", 300);
+    for (const x of [270, 220, 160, 100]) await touch("touchMove", x);
+    await touch("touchEnd");
+    await expect(page.getByRole("tab", { name: /Matrices/ })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+  });
+});
