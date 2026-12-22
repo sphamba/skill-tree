@@ -111,6 +111,8 @@ defineSlots<{
   menu?: () => unknown;
 }>();
 
+const APP = "Skill tree";
+
 const {
   title,
   subtitle = "",
@@ -155,6 +157,6 @@ const links = computed(() => {
 const isCurrent = (to: { name: string }) => route.name === to.name;
 
 watchEffect(() => {
-  document.title = `${title} - Skill tree`;
+  document.title = title === APP ? APP : `${title} - ${APP}`;
 });
 </script>

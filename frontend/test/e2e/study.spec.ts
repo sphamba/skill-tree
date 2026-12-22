@@ -71,6 +71,10 @@ test("the learner finds a subject and continues with the next concept", async ({
 }) => {
   await mockApi(page, answers);
   await page.goto("/");
+  await expect(page).toHaveTitle("Skill tree");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Skill tree" })
+  ).toBeVisible();
   const rows = page.getByRole("region", { name: "Subjects" }).getByRole("link");
   await expect(rows).toHaveText([/Linear algebra/, /Mechanics/, /Statistics/]);
 

@@ -1,6 +1,6 @@
 <template>
   <q-page :class="{ row: wide }">
-    <app-header title="Subjects">
+    <app-header title="Skill tree">
       <q-btn
         color="primary"
         :icon="symRoundedAdd"
