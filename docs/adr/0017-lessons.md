@@ -59,6 +59,8 @@ flowchart LR
   | 107 concepts are ready | 31 minutes |
   | All icons are ready | 32 minutes |
 
+- With the default of 5 parallel calls, the lessons and exercises of 6 concepts needed 341 seconds, and 289 seconds with 8. From these values, the 107 concepts need approximately 35 to 50 minutes with 5 calls. This time is calculated, not measured.
+
 - Each concept needed approximately 16,000 output tokens: 59 % for the text of the lesson, 19 % for the exercises, and 22 % for the drawings. The writer had the effort `low`, and the drawer had `none`. Without reasoning, the writer made errors in examples and in the correct choices of exercises.
 
 ### Reports of errors

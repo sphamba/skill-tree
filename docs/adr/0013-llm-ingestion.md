@@ -100,7 +100,7 @@ flowchart LR
 ## Consequences
 
 - A change that does not change a number, for example in the last revision, shows only at the next step.
-- With a hosted service, a document of 981 pages needs approximately 20 minutes from the upload to the review: 9 minutes for the conversion, 7 for the page calls and the orchestrator, 2 for the revision and the themes, and 1 for the descriptions. This was approximately 160 page and orchestrator calls. The largest input was approximately 8,000 tokens.
+- With a hosted service and 8 parallel calls, a document of 981 pages needs approximately 20 minutes from the upload to the review: 9 minutes for the conversion, 7 for the page calls and the orchestrator, 2 for the revision and the themes, and 1 for the descriptions. This was approximately 160 page and orchestrator calls. The largest input was approximately 8,000 tokens. With the default of 5 calls, this is approximately 20 to 25 minutes, calculated from a document of 36 pages: from the converted pages to the review, it needed 194 and 234 seconds with 8 calls, and 211 and 256 seconds with 5. A short document uses only 1.5 calls at the same time on average.
 - The first concepts are in the draft approximately one minute after the conversion. Before that, the user sees no concepts.
 - The size of an orchestrator call depends on the number of concepts in the subject, not on the length of the document.
 - A concept that continues on the next page is found two times. The orchestrator must combine the results.
