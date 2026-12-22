@@ -25,6 +25,9 @@ class IngestionStep(StrEnum):
     REJECTED = "rejected"
 
 
+OPEN_STEPS = (IngestionStep.READING, IngestionStep.REVIEW, IngestionStep.CONDENSING)
+
+
 class DraftReference(Content):
     """A text range of a source part, or a source image."""
 

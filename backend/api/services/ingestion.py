@@ -5,6 +5,7 @@ from itertools import batched, groupby
 from math import ceil, sqrt, sumprod
 
 from openai import BadRequestError, OpenAIError, UnprocessableEntityError
+from psycopg.errors import ForeignKeyViolation
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import defer
 from sqlmodel import col, func, select, update
@@ -29,6 +30,7 @@ from api.models import (
 )
 from api.models.exercise import FixedExercise
 from api.models.ingestion import (
+    OPEN_STEPS,
     Draft,
     DraftConcept,
     DraftReference,
@@ -71,7 +73,6 @@ MIN_SECTION_GROUPS = 10
 # After this number of failures without a result, the cause is not the pages.
 MAX_FAILURES = 10
 LOCK_CLASS = 1
-OPEN_STEPS = (IngestionStep.READING, IngestionStep.REVIEW, IngestionStep.CONDENSING)
 WORK_STEPS = (IngestionStep.READING, IngestionStep.CONDENSING, IngestionStep.EXERCISES)
 PAGE_ERRORS = (InvalidAnswerError, BadRequestError, UnprocessableEntityError)
 PAUSE_ERRORS = (
@@ -142,8 +143,10 @@ async def create_ingestion(
         await session.commit()
     except IntegrityError as error:
         await session.rollback()
-        if "uq_ingestion_one_open_per_subject" not in str(error.orig):
-            raise
+        if isinstance(error.orig, ForeignKeyViolation):
+            raise IngestionStateError(
+                "The subject or the source was deleted."
+            ) from error
         raise IngestionStateError(
             "The subject has an open ingestion. Approve or reject it first."
         ) from error

@@ -9,6 +9,7 @@ The app needs the text, pictures and equations of each page, and their positions
 - docling reads the documents. The app accepts PDF, PNG, JPEG and WebP files, because docling gives no pages for Markdown and HTML files. The first bytes of the file select the type.
 - docling runs in separate processes. Thus, the API does not load PyTorch, the memory is free after the conversion, and the conversion can be stopped. Only one conversion runs at a time.
 - Each process converts runs of 10 pages, and writes their images before the next run. There is a maximum of one process for each 4 logical processors, and for each 4 GB of memory. On a computer with 8 cores, more processes or threads were not faster.
+- A complete conversion stays in the folder of the source until its pages are in the database. If the formula calls or the embeddings fail, the next run uses it. The file `converted.json` marks it, so a conversion that stopped is not used.
 - A paragraph that continues on a page of a different run becomes two blocks. The text of each page does not change.
 - The layout model uses ONNX Runtime. In parallel processes, it was approximately 1.4 times faster than with PyTorch.
 - Each page becomes one source part, with an image, a text, text boxes and an embedding.

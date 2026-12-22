@@ -22,7 +22,7 @@ from openai import AsyncOpenAI
 from sqlmodel import col, delete, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from api.config import get_settings
+from api.config import ConfigurationError, get_settings
 from api.db import get_engine, get_session
 from api.models import (
     Concept,
@@ -295,6 +295,75 @@ async def test_ensure_parts(
 
     with pytest.raises(SourceNotFoundError):
         await ensure_parts(0)
+
+
+async def test_failed_embedding_keeps_the_conversion(
+    saved_source: int, storage: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folders = []
+
+    async def fake_convert(source: Path, output: Path) -> list[ConvertedPage]:
+        folders.append(output.name)
+        for name in ("1.jpg", "1-1.jpg", "2.jpg"):
+            (output / name).write_bytes(b"image")
+        return PAGES
+
+    async def fake_embed(texts: list[str]) -> list[list[float]]:
+        if not failed:
+            failed.append(True)
+            raise ConfigurationError("EMBEDDING_ENDPOINT is not set.")
+        return [[0.5] * EMBEDDING_DIMENSIONS for _ in texts]
+
+    failed: list[bool] = []
+    monkeypatch.setattr(sources, "convert", fake_convert)
+    monkeypatch.setattr(sources, "embed", fake_embed)
+    # The process stopped during this conversion.
+    [original] = files(storage)
+    stopped = (storage / original).parent / "pages-0"
+    stopped.mkdir()
+    (stopped / "converted.tmp").write_bytes(b"[")
+    with pytest.raises(ConfigurationError):
+        await ensure_parts(saved_source)
+    await ensure_parts(saved_source)
+    assert len(folders) == 1
+    async with AsyncSession(get_engine()) as session:
+        paths = await session.exec(
+            select(SourcePart.image_path)
+            .where(SourcePart.source_id == saved_source)
+            .order_by(col(SourcePart.page_number))
+        )
+        first, second = paths
+    assert Path(first).parent.name == folders[0]
+    assert (storage / first).exists() and (storage / second).exists()
+
+
+async def test_upload_during_deletion_keeps_the_file(
+    saved_source: int, storage: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    uploads: list[asyncio.Task[Source]] = []
+
+    async def upload() -> Source:
+        async with AsyncSession(get_engine(), expire_on_commit=False) as session:
+            return await store_upload(session, "b.pdf", UploadFile(BytesIO(PDF)))
+
+    async with AsyncSession(get_engine(), expire_on_commit=False) as session:
+        commit = session.commit
+
+        async def commit_during_upload() -> None:
+            if not uploads:
+                uploads.append(asyncio.create_task(upload()))
+                await asyncio.sleep(0.1)
+            await commit()
+
+        monkeypatch.setattr(session, "commit", commit_during_upload)
+        await delete_source(session, saved_source)
+    source = await uploads[0]
+    assert source.id != saved_source
+    assert (storage / source.file_path).read_bytes() == PDF
+    async with AsyncSession(get_engine()) as session:
+        assert source.id
+        await delete_source(session, source.id)
+    assert files(storage) == []
 
 
 @pytest.fixture

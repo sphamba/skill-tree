@@ -172,7 +172,7 @@ async def image_response(stored_path: str | None) -> FileResponse:
     status_code=204,
     responses={
         404: {"description": "The source does not exist."},
-        409: {"description": "References use the source."},
+        409: {"description": "References or an open ingestion use the source."},
     },
 )
 async def delete_source(session: SessionDep, source_id: int) -> None:

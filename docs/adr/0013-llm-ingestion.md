@@ -61,6 +61,7 @@ flowchart LR
 - A draft can add concepts, and can add to or edit approved concepts. It cannot move, merge or remove approved concepts, so that the progress of the learner stays valid.
 - The user approves or rejects the full draft, or condenses it to a maximum number of new concepts. The orchestrator then merges related concepts, and the references and links move to the merged concept.
 - The approval writes all tables in one transaction.
+- The source of an open ingestion cannot be deleted.
 - A subject has a maximum of one open ingestion, so that two drafts cannot propose the same concepts.
 
 ### Outside concepts

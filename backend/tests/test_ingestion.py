@@ -39,9 +39,11 @@ from api.services import (
     ingestion,
     lessons,
     llm,
+    sources,
     writer,
 )
 from api.services.ingestion import IngestionStateError, new_session
+from api.services.sources import SourceInUseError
 
 pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("database")]
 
@@ -796,6 +798,40 @@ async def test_start_continues_interrupted_ingestion(
     assert (await load(row.id)).step == IngestionStep.REVIEW
 
 
+async def test_source_of_an_open_ingestion_stays(ids: tuple[int, int]) -> None:
+    async def create() -> int:
+        async with new_session() as session:
+            return (await ingestion.create_ingestion(session, *ids)).id or 0
+
+    async def delete() -> None:
+        async with new_session() as session:
+            await sources.delete_source(session, ids[1])
+
+    ingestion_id = await create()
+    with pytest.raises(SourceInUseError, match="open ingestion"):
+        await delete()
+    async with new_session() as session:
+        await ingestion.reject(session, ingestion_id)
+
+    # Only one of two parallel requests can succeed.
+    results = await asyncio.gather(create(), delete(), return_exceptions=True)
+    errors = [item for item in results if isinstance(item, Exception)]
+    assert len(errors) == 1
+    assert isinstance(errors[0], IngestionStateError | SourceInUseError)
+
+
+async def test_creation_waits_for_the_deletion_of_the_source(
+    ids: tuple[int, int],
+) -> None:
+    async with new_session() as deletion, new_session() as creation:
+        await deletion.exec(delete(Source).where(col(Source.id) == ids[1]))
+        task = asyncio.create_task(ingestion.create_ingestion(creation, *ids))
+        await asyncio.sleep(0.1)
+        await deletion.commit()
+        with pytest.raises(IngestionStateError, match="was deleted"):
+            await task
+
+
 def test_prompts_have_no_unfilled_fields() -> None:
     for prompt in (
         extraction.PROMPT,
@@ -824,6 +860,7 @@ def test_routes(
     assert created.status_code == 201
     path = f"/api/ingestions/{created.json()['id']}"
     assert client.post("/api/ingestions", json=data).status_code == 409
+    assert client.delete(f"/api/sources/{source['id']}").status_code == 409
     missing = client.post("/api/ingestions", json={**data, "source_id": 0})
     assert missing.status_code == 404
     details = client.get(path).json()
