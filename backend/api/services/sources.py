@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from fastapi import UploadFile
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import col, select
+from sqlmodel import col, func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from api.config import get_settings
@@ -211,8 +211,28 @@ async def _save_parts(
     return True
 
 
-async def list_sources(session: AsyncSession) -> list[Source]:
-    return list(await session.exec(select(Source).order_by(col(Source.id))))
+async def list_sources(session: AsyncSession) -> list[tuple[Source, int]]:
+    """Return each source with its number of pages. It is 0 before the conversion."""
+    rows = await session.exec(
+        select(Source, func.count(col(SourcePart.id)))
+        .outerjoin(SourcePart)
+        .group_by(col(Source.id))
+        .order_by(col(Source.id))
+    )
+    return list(rows)
+
+
+async def find_file(stored_path: str) -> Path:
+    """Return the full path of a file that is in the storage folder."""
+
+    def find() -> Path:
+        storage = get_settings().storage_dir.resolve()
+        path = (storage / stored_path).resolve()
+        if not path.is_relative_to(storage) or not path.is_file():
+            raise SourceNotFoundError("The file does not exist.")
+        return path
+
+    return await asyncio.to_thread(find)
 
 
 async def delete_source(session: AsyncSession, source_id: int) -> None:

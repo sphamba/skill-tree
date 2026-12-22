@@ -28,10 +28,12 @@ async def complete(
 ) -> str:
     settings = get_settings()
     endpoint = settings.require("llm_endpoint")
-    if orchestrator and settings.orchestrator_model:
-        model, effort = settings.orchestrator_model, settings.orchestrator_effort
-    else:
-        model, effort = settings.require("llm_model"), settings.llm_effort
+    model, effort = settings.llm_model, settings.llm_effort
+    if orchestrator:
+        model = settings.orchestrator_model or model
+        effort = settings.orchestrator_effort or effort
+    if not model:
+        model = settings.require("llm_model")
     async with openai_client(endpoint, settings.llm_api_key) as client:
         completion = await client.chat.completions.create(
             model=model,

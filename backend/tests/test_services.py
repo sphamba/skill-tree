@@ -61,6 +61,35 @@ async def test_complete(
     assert body.get("reasoning_effort", "") == effort
 
 
+@pytest.mark.parametrize(
+    ("model", "effort", "expected"),
+    [
+        ("", "", ("page-model", "none")),
+        ("", "low", ("page-model", "low")),
+        ("tree-model", "", ("tree-model", "none")),
+        ("tree-model", "low", ("tree-model", "low")),
+    ],
+)
+async def test_orchestrator_settings(
+    monkeypatch: pytest.MonkeyPatch,
+    mock_openai: MockOpenAI,
+    model: str,
+    effort: str,
+    expected: tuple[str, str],
+) -> None:
+    monkeypatch.setenv("LLM_ENDPOINT", "http://llm.test/v1")
+    monkeypatch.setenv("LLM_MODEL", "page-model")
+    monkeypatch.setenv("LLM_EFFORT", "none")
+    monkeypatch.setenv("ORCHESTRATOR_MODEL", model)
+    monkeypatch.setenv("ORCHESTRATOR_EFFORT", effort)
+    requests = mock_openai(completion("Hello"))
+
+    await complete([{"role": "user", "content": "Hi"}], orchestrator=True)
+
+    body = json.loads(requests[0].content)
+    assert (body["model"], body["reasoning_effort"]) == expected
+
+
 def set_embedding_variables(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("EMBEDDING_ENDPOINT", "http://embedding.test/v1")
     monkeypatch.setenv("EMBEDDING_MODEL", "test-model")

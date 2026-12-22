@@ -2,7 +2,6 @@ import asyncio
 import logging
 
 from openai import BadRequestError, UnprocessableEntityError
-from sqlalchemy.orm import defer
 from sqlmodel import col, func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -11,8 +10,6 @@ from api.db import get_engine
 from api.models import (
     Concept,
     Exercise,
-    SourceImage,
-    SourcePart,
     SourceReference,
     Subject,
     Theme,
@@ -30,6 +27,7 @@ from api.services.extraction import (
     AnswerQuestion,
 )
 from api.services.llm import InvalidAnswerError, ask
+from api.services.references import passage_text, select_passages
 
 logger = logging.getLogger(__name__)
 
@@ -112,19 +110,7 @@ async def _add_exercises(subject: Subject, concept_id: int) -> None:
         ).all()
         passages = (
             await session.exec(
-                select(SourceReference, SourcePart, SourceImage)
-                .outerjoin(
-                    SourceImage,
-                    col(SourceReference.source_image_id) == col(SourceImage.id),
-                )
-                .join(
-                    SourcePart,
-                    col(SourcePart.id)
-                    == func.coalesce(
-                        SourceReference.source_part_id, SourceImage.source_part_id
-                    ),
-                )
-                .options(defer(SourcePart.embedding))  # ty: ignore[invalid-argument-type]
+                select_passages()
                 .where(SourceReference.concept_id == concept_id)
                 .order_by(col(SourceReference.id))
             )
@@ -132,14 +118,6 @@ async def _add_exercises(subject: Subject, concept_id: int) -> None:
     if not passages:
         raise InvalidAnswerError("The concept has no references.")
     missing = EXERCISES_PER_CONCEPT - len(existing)
-
-    def passage_text(
-        reference: SourceReference, part: SourcePart, image: SourceImage | None
-    ) -> str:
-        if image:
-            return f"Image: {image.caption or 'no caption'}"
-        start = reference.start or 0
-        return part.text[start : start + (reference.length or 0)]
 
     pages = {part.id: part.text for _, part, _ in passages}
     questions = [
@@ -154,7 +132,12 @@ async def _add_exercises(subject: Subject, concept_id: int) -> None:
             f"Number of exercises: {missing}",
             "Existing questions:\n" + ("\n".join(questions) or "(none)"),
             "Passages:",
-            *(f"[{i}] {passage_text(*passage)}" for i, passage in enumerate(passages)),
+            *(
+                f"[{i}] Image: {image.caption or 'no caption'}"
+                if image
+                else f"[{i}] {passage_text(reference, part)}"
+                for i, (reference, part, image) in enumerate(passages)
+            ),
             "Full pages, for context:",
             *list(pages.values())[:MAX_PAGES],
         ]

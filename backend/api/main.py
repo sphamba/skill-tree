@@ -10,7 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from api.config import ConfigurationError
 from api.db import get_engine
 from api.services import ingestion
-from api.views import health, ingestions, sources, subjects
+from api.views import concepts, exercises, health, ingestions, sources, subjects
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +37,7 @@ app = FastAPI(
 )
 
 api_router = APIRouter(prefix="/api")
-for view in (health, subjects, sources, ingestions):
+for view in (health, subjects, concepts, exercises, sources, ingestions):
     api_router.include_router(view.router)
 app.include_router(api_router)
 

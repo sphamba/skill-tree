@@ -8,7 +8,7 @@ The application must work with different model providers, hosted or local.
 
 - Each of the three services has its own endpoint, model and API key variables. The LLM also has an effort variable.
 - The LLM service uses the Chat Completions API through the `openai` library, because most compatible servers support this API. It sends `reasoning_effort` only when `LLM_EFFORT` has a value.
-- The orchestrator of the ingestion can use a different model and effort at the same endpoint. Without them, it uses the LLM values.
+- The orchestrator of the ingestion can use a different model and effort at the same endpoint. A variable without a value uses the LLM value.
 - Structured answers use the `json_schema` response format. The code also validates them, because not all servers enforce the schema.
 - The embedding service uses the `openai` library. It rejects vectors that do not have 4096 dimensions.
 - The reranker service sends an HTTP request in the Cohere and Jina format, because the `openai` library has no rerank function.

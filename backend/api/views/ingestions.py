@@ -8,7 +8,6 @@ from api.db import SessionDep
 from api.models import Ingestion, IngestionPage, Source, SourcePart, Subject
 from api.models.ingestion import Draft, DraftConcept, IngestionStep
 from api.services import ingestion as service
-from api.services.orchestrator import load_tree
 
 router = APIRouter(prefix="/ingestions", tags=["ingestions"])
 
@@ -79,7 +78,7 @@ async def read_ingestion(session: SessionDep, ingestion_id: int) -> IngestionDet
             .order_by(col(SourcePart.page_number))
         )
     ).all()
-    tree = await load_tree(session, ingestion.subject_id, ingestion.draft)
+    tree = await service.load_tree(session, ingestion.subject_id, ingestion.draft)
     return IngestionDetails(
         **summary(ingestion).model_dump(),
         pages=len(pages),

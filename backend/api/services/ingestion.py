@@ -12,6 +12,8 @@ from api.config import ConfigurationError, get_settings
 from api.db import get_engine
 from api.models import (
     Concept,
+    ConceptParent,
+    ConceptPrerequisite,
     Exercise,
     Ingestion,
     IngestionPage,
@@ -24,14 +26,20 @@ from api.models import (
     Theme,
 )
 from api.models.exercise import FixedExercise
-from api.models.ingestion import DraftReference, IngestionStep, PageResult
+from api.models.ingestion import (
+    Draft,
+    DraftConcept,
+    DraftReference,
+    IngestionStep,
+    PageResult,
+)
 from api.services.concepts import add_requirement
 from api.services.conversion import ConversionError
 from api.services.embeddings import embed
 from api.services.exercises import add_missing_exercises
 from api.services.extraction import Page, extract, make_pages
 from api.services.llm import InvalidAnswerError
-from api.services.orchestrator import Tree, add_page, load_tree, revise
+from api.services.orchestrator import Tree, add_page, revise
 from api.services.sources import ensure_parts
 
 logger = logging.getLogger(__name__)
@@ -58,6 +66,46 @@ class IngestionStateError(ValueError):
 
 def new_session() -> AsyncSession:
     return AsyncSession(get_engine(), expire_on_commit=False)
+
+
+async def load_tree(session: AsyncSession, subject_id: int, draft: Draft) -> Tree:
+    themes = await session.exec(
+        select(Theme)
+        .where(Theme.subject_id == subject_id)
+        .order_by(col(Theme.position), col(Theme.id))
+    )
+    approved_themes = {f"t{theme.id}": theme.title for theme in themes}
+    in_subject = (
+        select(Concept.id).join(Theme).where(Theme.subject_id == subject_id).subquery()
+    )
+    requires: dict[int, list[str]] = {}
+    for query in (
+        select(ConceptParent.concept_id, ConceptParent.parent_id).join(
+            in_subject, col(ConceptParent.concept_id) == in_subject.c.id
+        ),
+        select(
+            ConceptPrerequisite.concept_id, ConceptPrerequisite.prerequisite_id
+        ).where(ConceptPrerequisite.subject_id == subject_id),
+    ):
+        for concept_id, required_id in await session.exec(query):
+            requires.setdefault(concept_id, []).append(f"c{required_id}")
+    concepts = await session.exec(
+        select(Concept)
+        .join(in_subject, col(Concept.id) == in_subject.c.id)
+        .options(defer(Concept.embedding))  # ty: ignore[invalid-argument-type]
+        .order_by(col(Concept.id))
+    )
+    approved = {
+        f"c{concept.id}": DraftConcept(
+            title=concept.title,
+            description=concept.description,
+            theme=f"t{concept.theme_id}",
+            from_sources=concept.from_sources,
+            requires=tuple(requires.get(concept.id or 0, ())),
+        )
+        for concept in concepts
+    }
+    return Tree(approved_themes, approved, draft)
 
 
 async def create_ingestion(

@@ -11,7 +11,6 @@ from api.db import get_engine
 from api.models import Ingestion, IngestionPage, SourcePart, Subject
 from api.models.ingestion import IngestionStep
 from api.services import ingestion as service
-from api.services.orchestrator import load_tree
 from api.services.sources import store_file
 
 QUESTION = "a: approve, r: reject, a number: condense, f: retry pages, q: quit > "
@@ -47,7 +46,7 @@ async def show(ingestion_id: int) -> IngestionStep:
     async with service.new_session() as session:
         ingestion = await session.get_one(Ingestion, ingestion_id)
         draft = ingestion.draft
-        tree = await load_tree(session, ingestion.subject_id, draft)
+        tree = await service.load_tree(session, ingestion.subject_id, draft)
         failed = await session.exec(
             select(SourcePart.page_number, IngestionPage.error)
             .join(IngestionPage)

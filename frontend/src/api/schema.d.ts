@@ -39,6 +39,97 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/subjects/{subject_id}/tree": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Tree */
+        get: operations["read_tree_api_subjects__subject_id__tree_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/concepts/{concept_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Concept */
+        get: operations["read_concept_api_concepts__concept_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/concepts/{concept_id}/lesson": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Lesson */
+        get: operations["read_lesson_api_concepts__concept_id__lesson_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/concepts/{concept_id}/exercises": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Exercises
+         * @description Return the exercises that the app can run, without their solutions.
+         */
+        get: operations["list_exercises_api_concepts__concept_id__exercises_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/exercises/{exercise_id}/attempts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Attempt
+         * @description Score an answer and save it. If the scoring fails, nothing is saved.
+         */
+        post: operations["create_attempt_api_exercises__exercise_id__attempts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/sources": {
         parameters: {
             query?: never;
@@ -51,6 +142,57 @@ export interface paths {
         put?: never;
         /** Upload Source */
         post: operations["upload_source_api_sources_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sources/{source_id}/pages/{page_number}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Page */
+        get: operations["read_page_api_sources__source_id__pages__page_number__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sources/{source_id}/pages/{page_number}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Page Image */
+        get: operations["read_page_image_api_sources__source_id__pages__page_number__image_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sources/{source_id}/images/{image_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Picture */
+        get: operations["read_picture_api_sources__source_id__images__image_id__get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -190,6 +332,35 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AttemptInput
+         * @description Selected choices, a text, or "I don't know".
+         */
+        AttemptInput: {
+            /** Selected Choices */
+            selected_choices?: number[] | null;
+            /** Text */
+            text?: string | null;
+            /**
+             * Dont Know
+             * @default false
+             */
+            dont_know: boolean;
+            /**
+             * Confidence
+             * @default 1
+             */
+            confidence: number;
+        };
+        /** AttemptResult */
+        AttemptResult: {
+            /** Score */
+            score: number;
+            /** Feedback */
+            feedback: string | null;
+            /** Solution */
+            solution: components["schemas"]["MultipleChoiceQuestion"] | components["schemas"]["OpenQuestion"];
+        };
         /** Body_condense_api_ingestions__ingestion_id__condense_post */
         Body_condense_api_ingestions__ingestion_id__condense_post: {
             /** Max Concepts */
@@ -203,6 +374,20 @@ export interface components {
              */
             file: string;
         };
+        /**
+         * Box
+         * @description A rectangle on a page. The origin is top left, and the page size is 1 by 1.
+         */
+        Box: {
+            /** Left */
+            left: number;
+            /** Top */
+            top: number;
+            /** Right */
+            right: number;
+            /** Bottom */
+            bottom: number;
+        };
         /** Choice */
         Choice: {
             /** Text */
@@ -211,6 +396,21 @@ export interface components {
             correct: boolean;
             /** Explanation */
             explanation?: string | null;
+        };
+        /** ConceptDetails */
+        ConceptDetails: {
+            /** Id */
+            id: number;
+            /** Theme Id */
+            theme_id: number;
+            /** Title */
+            title: string;
+            /** Description */
+            description: string;
+            /** From Sources */
+            from_sources: boolean;
+            /** References */
+            references: components["schemas"]["Reference"][];
         };
         /**
          * ConceptEdit
@@ -236,6 +436,41 @@ export interface components {
              * @default []
              */
             references: components["schemas"]["DraftReference"][];
+        };
+        /** ConceptNode */
+        ConceptNode: {
+            /** Id */
+            id: number;
+            /** Theme Id */
+            theme_id: number;
+            /** Title */
+            title: string;
+            /** Description */
+            description: string;
+            /** From Sources */
+            from_sources: boolean;
+            /** Parent Ids */
+            parent_ids: number[];
+            /** Prerequisite Ids */
+            prerequisite_ids: number[];
+            /** Exercises */
+            exercises: number;
+            /** Exercises Passed */
+            exercises_passed: number;
+            /** Completed */
+            completed: boolean;
+        };
+        /** DiagramIllustration */
+        DiagramIllustration: {
+            /** Alt */
+            alt: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "diagram";
+            /** Source */
+            source: string;
         };
         /**
          * Draft
@@ -325,6 +560,39 @@ export interface components {
             /** Source Image Id */
             source_image_id?: number | null;
         };
+        /** EquationIllustration */
+        EquationIllustration: {
+            /** Alt */
+            alt: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "equation";
+            /** Latex */
+            latex: string;
+        };
+        /**
+         * ExerciseRead
+         * @description An exercise without its solution.
+         */
+        ExerciseRead: {
+            /** Id */
+            id: number;
+            /** Difficulty */
+            difficulty: number;
+            /**
+             * Answer Type
+             * @enum {string}
+             */
+            answer_type: "multiple_choice" | "open";
+            /** Text */
+            text: string;
+            /** Choices */
+            choices: string[];
+            /** Last Score */
+            last_score: number | null;
+        };
         /** FailedPage */
         FailedPage: {
             /** Page Number */
@@ -349,6 +617,18 @@ export interface components {
              * @enum {string}
              */
             database: "ok" | "unavailable";
+        };
+        /** ImageIllustration */
+        ImageIllustration: {
+            /** Alt */
+            alt: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "image";
+            /** Path */
+            path: string;
         };
         /** IngestionDetails */
         IngestionDetails: {
@@ -397,6 +677,24 @@ export interface components {
             /** Error */
             error: string | null;
         };
+        /** LessonPageRead */
+        LessonPageRead: {
+            /** Id */
+            id: number;
+            /** Text */
+            text: string;
+            /** Illustration */
+            illustration: components["schemas"]["ImageIllustration"] | components["schemas"]["DiagramIllustration"] | components["schemas"]["EquationIllustration"] | components["schemas"]["VideoIllustration"];
+            /** References */
+            references: components["schemas"]["Reference"][];
+        };
+        /** LessonRead */
+        LessonRead: {
+            /** Id */
+            id: number;
+            /** Pages */
+            pages: components["schemas"]["LessonPageRead"][];
+        };
         /** MultipleChoiceQuestion */
         MultipleChoiceQuestion: {
             /**
@@ -421,11 +719,54 @@ export interface components {
             /** Reference Answer */
             reference_answer: string;
         };
+        /** Picture */
+        Picture: {
+            /** Id */
+            id: number;
+            box: components["schemas"]["Box"];
+            /** Caption */
+            caption: string | null;
+        };
+        /**
+         * Reference
+         * @description A passage or an image of a source page, with the boxes to highlight.
+         */
+        Reference: {
+            /** Source Id */
+            source_id: number;
+            /** Source Title */
+            source_title: string;
+            /** Source Part Id */
+            source_part_id: number;
+            /** Page Number */
+            page_number: number;
+            /** Source Image Id */
+            source_image_id: number | null;
+            /** Text */
+            text: string | null;
+            /** Boxes */
+            boxes: components["schemas"]["Box"][];
+        };
         /**
          * SourceKind
          * @enum {string}
          */
         SourceKind: "document" | "image";
+        /** SourcePage */
+        SourcePage: {
+            /** Source Part Id */
+            source_part_id: number;
+            /** Page Number */
+            page_number: number;
+            /** Pages */
+            pages: number;
+            /** Text */
+            text: string;
+            /** Text Boxes */
+            text_boxes: components["schemas"]["TextBox"][];
+            /** Pictures */
+            pictures: components["schemas"]["Picture"][];
+        };
         /** SourceRead */
         SourceRead: {
             /** Id */
@@ -435,6 +776,20 @@ export interface components {
             kind: components["schemas"]["SourceKind"];
             /** Media Type */
             media_type: string;
+        };
+        /** SourceSummary */
+        SourceSummary: {
+            /** Id */
+            id: number;
+            /** Title */
+            title: string;
+            kind: components["schemas"]["SourceKind"];
+            /** Media Type */
+            media_type: string;
+            /** Pages */
+            pages: number;
+            /** Subject Ids */
+            subject_ids: number[];
         };
         /** Subject */
         Subject: {
@@ -470,6 +825,59 @@ export interface components {
              */
             language: string;
         };
+        /** SubjectProgress */
+        SubjectProgress: {
+            /** Id */
+            id: number;
+            /** Title */
+            title: string;
+            /** Description */
+            description: string;
+            /** Language */
+            language: string;
+            /** Icon Path */
+            icon_path: string | null;
+            /** Source Ids */
+            source_ids: number[];
+            /** Themes */
+            themes: components["schemas"]["ThemeProgress"][];
+        };
+        /** SubjectTree */
+        SubjectTree: {
+            /** Themes */
+            themes: components["schemas"]["ThemeRead"][];
+            /** Concepts */
+            concepts: components["schemas"]["ConceptNode"][];
+        };
+        /**
+         * TextBox
+         * @description The position on the page of the characters from start to end (not included).
+         */
+        TextBox: {
+            /** Start */
+            start: number;
+            /** End */
+            end: number;
+            box: components["schemas"]["Box"];
+        };
+        /** ThemeProgress */
+        ThemeProgress: {
+            /** Id */
+            id: number;
+            /** Title */
+            title: string;
+            /** Concepts */
+            concepts: number;
+            /** Concepts Completed */
+            concepts_completed: number;
+        };
+        /** ThemeRead */
+        ThemeRead: {
+            /** Id */
+            id: number;
+            /** Title */
+            title: string;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -482,6 +890,18 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** VideoIllustration */
+        VideoIllustration: {
+            /** Alt */
+            alt: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "video";
+            /** Url */
+            url: string;
         };
     };
     responses: never;
@@ -536,7 +956,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Subject"][];
+                    "application/json": components["schemas"]["SubjectProgress"][];
                 };
             };
         };
@@ -574,6 +994,186 @@ export interface operations {
             };
         };
     };
+    read_tree_api_subjects__subject_id__tree_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                subject_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubjectTree"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_concept_api_concepts__concept_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                concept_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConceptDetails"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_lesson_api_concepts__concept_id__lesson_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                concept_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LessonRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_exercises_api_concepts__concept_id__exercises_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                concept_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExerciseRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_attempt_api_exercises__exercise_id__attempts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                exercise_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AttemptInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttemptResult"];
+                };
+            };
+            /** @description The exercise does not exist, or it cannot run. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The LLM gave no valid score. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The LLM is not available. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     list_sources_api_sources_get: {
         parameters: {
             query?: never;
@@ -589,7 +1189,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SourceRead"][];
+                    "application/json": components["schemas"]["SourceSummary"][];
                 };
             };
         };
@@ -625,6 +1225,116 @@ export interface operations {
             };
             /** @description The file type is not supported. */
             415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_page_api_sources__source_id__pages__page_number__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: number;
+                page_number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourcePage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_page_image_api_sources__source_id__pages__page_number__image_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: number;
+                page_number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The image. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                };
+            };
+            /** @description The image does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_picture_api_sources__source_id__images__image_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: number;
+                image_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The image. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                };
+            };
+            /** @description The image does not exist. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

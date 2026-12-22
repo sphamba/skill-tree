@@ -29,10 +29,11 @@ flowchart LR
 
 - The orchestrator processes the page results in page order. It gets an outline of the tree (keys, titles and links), the full text of the most similar concepts, and the results of one page. It never gets the page text.
 - Embeddings of "title: description" find the similar concepts.
+- The orchestrator has no access to the database. It gets text, and returns JSON.
 - The orchestrator returns only changes: new concepts, updates, merges, and the use of each page result. The code applies them to a copy of the draft. It checks the keys, cycles, titles, and that no page result is forgotten.
 - A call gets a list of the problems in its answer, and can correct it two times.
 - After the last page, one more call improves the full structure.
-- `ORCHESTRATOR_MODEL` can select a stronger model than the one of the page calls.
+- `ORCHESTRATOR_MODEL` and `ORCHESTRATOR_EFFORT` can select a stronger model or more reasoning than for the page calls. In a test, reasoning in a page call gave the same main concepts and was six times slower. An orchestrator without reasoning kept 71 concepts from 36 pages, with many duplicates.
 
 ### Draft
 

@@ -10,6 +10,7 @@ The app stores uploaded documents, page images, extracted pictures, icons and dr
 - The database stores paths relative to this folder. The JSON validation refuses paths that leave the folder.
 - A source has the folder `sources/<sha256>/` with the original file and the page images. The deletion of a source deletes this folder.
 - A file is deleted after the commit, so that a rollback cannot lose a file.
+- The API finds an image from the ids in the request and the path in the database. It returns only files that are in the storage folder.
 - The hash of a source is unique, so that the same document is stored only once.
 
 ## Consequences

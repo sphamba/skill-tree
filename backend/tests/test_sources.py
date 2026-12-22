@@ -140,7 +140,8 @@ async def test_upload_and_list(
     upload = {"file": ("Copy.pdf", content, "application/pdf")}
     assert (await http.post("/sources", files=upload)).json() == body
     assert files(storage) == [path]
-    assert (await http.get("/sources")).json() == [body]
+    [listed] = (await http.get("/sources")).json()
+    assert listed == {**body, "pages": 0, "subject_ids": []}
 
 
 @pytest.mark.parametrize("content", [b"", b"# Text", b"RIFF\x04\x00\x00\x00WAVE"])

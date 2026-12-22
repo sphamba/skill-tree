@@ -60,11 +60,28 @@ erDiagram
 - Each completion of a concept, lesson or exercise is one row with a date. The count and the last date come from these rows.
 - An exercise attempt stores the score, the confidence and the "I don't know" marker separately.
 - Only the latest attempt of an exercise keeps the answer. `api/services/completions.py` records an attempt, clears the older answers, and deletes their drawings.
+- An exercise is passed if its latest attempt has a score of 0.8 or more.
+- A concept is completed if it has one or more exercises and all are passed. Script exercises do not count, because the app cannot run them yet. `api/services/completions.py` contains these rules, and the API returns the result.
+
+### Scoring
+
+| Answer | Score | Scored by |
+| --- | --- | --- |
+| Multiple choice | 1 if the selection is exactly the set of correct choices, or else 0 | Backend |
+| Text | From 0 to 1, with a short feedback in the language of the subject | LLM, with the reference answer |
+| "I don't know" | 0 | Backend |
+
+- The API returns an exercise without its solution. The response to an attempt contains the solution.
+- The LLM gets the text of the learner as data in a JSON object, and must not follow instructions in it.
+- No database transaction is open during the LLM call. If the call fails, the attempt is not saved.
 
 ## Consequences
 
 - A new exercise or illustration type needs no new table. Direct SQL writes bypass the JSON validation.
 - The review formula can change, and it applies to past attempts.
+- A concept without exercises is never completed. The progress of a theme does not count the concepts that the sources do not explain.
+- A new exercise makes a completed concept incomplete until the learner passes it.
+- The feedback of the LLM is not stored.
 - The same concept in two subjects has two rows, with separate lessons and progress.
 - Two transactions that change the graph of the same subject run one after the other, because the trigger locks the subject.
 - The database cannot find concepts without references.
