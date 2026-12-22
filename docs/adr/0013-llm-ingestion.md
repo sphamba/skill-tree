@@ -8,11 +8,13 @@ The app builds the skill tree from documents. A document can be longer than the 
 
 ```mermaid
 flowchart LR
-    source[Source parts] --> read["Page calls (parallel)"]
-    read --> orchestrator["Orchestrator (page by page)"]
+    source[Source parts] --> read["Calls for groups of pages (parallel)"]
+    read --> results[(Page results)]
+    results --> orchestrator["Orchestrator (sections in parallel)"]
     orchestrator <--> draft[(Draft)]
     draft --> revision[Last revision]
-    revision --> writer["Concept descriptions (parallel)"]
+    revision --> themes[Themes]
+    themes --> writer["Concept descriptions (parallel)"]
     writer --> review{Review}
     review -- condense --> revision
     review -- approve --> tables[(Subject tables)]
@@ -23,18 +25,26 @@ flowchart LR
 
 ### Page calls
 
-- Each page has its own LLM call with a fresh context: the numbered text blocks, the page image, the titles of the previous sections, and the adjacent text of the neighbor pages.
-- The answer lists concepts and exercises. Each one cites the numbers of its text blocks or images. The code refuses a missing number, and converts the numbers to references.
-- `INGESTION_PARALLEL_CALLS` limits the number of calls at the same time.
+- One LLM call reads a group of consecutive pages with a fresh context: the numbered text blocks, the titles of the previous sections, and the adjacent text of the neighbor pages.
+- A group has a maximum of 16,000 characters. A page image counts as 3,000 characters, because it uses approximately the same number of tokens. Thus, a group has 2 to 4 dense pages or approximately 10 pages of an e-book, and the input of a call stays below approximately 7,000 tokens. A page that is longer than the limit has its own call.
+- The call contains the page image only if the text is possibly not sufficient: the page has pictures, display formulas, tables, unknown characters, or little text. An empty page needs no call.
+- The answer lists a maximum of three main ideas, and the exercises. Each one cites the numbers of its text blocks or images. The numbers continue through the group. The code refuses a missing number, and converts the numbers to references with the page and the position.
+- The code saves one result for each page. A concept is in the result of the first page that it cites.
+- `INGESTION_PARALLEL_CALLS` limits the number of page calls at the same time. In a test with a hosted service, 12 calls gave 2.6 times more output than 3 calls, and 24 calls gave errors with the status 429. The default is 8, because the orchestrator adds a maximum of 4 calls.
 
 ### Orchestrator
 
-- The orchestrator processes the page results in page order. It gets an outline of the tree (keys, titles and links), the full text of the most similar concepts, and the results of one page. It never gets the page text.
+- The orchestrator processes the page results of a section in page order. One call gets the results of consecutive pages with a maximum of 24 concepts and exercises together, an outline of the tree (keys, titles and links), and the full text of a maximum of 30 similar concepts. It never gets the page text.
+- A long document has a maximum of four sections with the same number of page groups. A section has 10 or more groups, so a short document has only one. The sections go into the same draft at the same time. The calls of one section run one after the other, because adjacent pages have related concepts. When adjacent pages went into the draft at the same time, the tree of a long document contained some concepts and themes two times.
+- The code applies each answer to the present draft, which can be newer than the outline in the call. If two calls add a concept with the same title, the code makes one concept with the references of both.
+- The orchestrator gets the best number of new concepts for its pages: one for 8,000 characters, and 20 or more for the full document. This is a text of 5 to 15 minutes for each concept. Without this number, a long document gave twice as many concepts.
 - Embeddings of "title: description" find the similar concepts.
 - The orchestrator has no access to the database. It gets text, and returns JSON.
 - The orchestrator returns only changes: new concepts, updates, merges, and the use of each page result. The code applies them to a copy of the draft. It checks the keys, cycles, titles, and that no page result is forgotten.
 - A call gets a list of the problems in its answer, and can correct it two times.
-- After the last page, one more call improves the full structure.
+- After the last page, one more call improves the full structure. It also merges small concepts if the draft has many more than the best number.
+- Then a short call makes the final themes. It gets only the titles, and returns each theme with the keys of its concepts. The code checks that each new concept has one theme, that approved concepts do not move, and that a new theme has four or more concepts (not for a document with eight or fewer new concepts). Without this step, the sections of a long document gave several small themes about the same topic. If the answer stays invalid, the draft keeps its themes.
+- The code removes the marks of the outline, such as "[nc1]", from the titles of an answer.
 - The orchestrator is a separate [LLM role](0005-model-services.md), so that it can use a stronger model or more reasoning than the page calls. In a test, reasoning in a page call gave the same main concepts and was six times slower. An orchestrator without reasoning kept 71 concepts from 36 pages, with many duplicates.
 
 ### Concept descriptions
@@ -47,7 +57,7 @@ flowchart LR
 
 ### Draft
 
-- The draft is JSON in the `ingestion` table, and is saved after each page. The subject does not change before the approval.
+- The draft is JSON in the `ingestion` table, and is saved after each call of the orchestrator. The subject does not change before the approval.
 - A draft can add concepts, and can add to or edit approved concepts. It cannot move, merge or remove approved concepts, so that the progress of the learner stays valid.
 - The user approves or rejects the full draft, or condenses it to a maximum number of new concepts. The orchestrator then merges related concepts, and the references and links move to the merged concept.
 - The approval writes all tables in one transaction.
@@ -70,7 +80,8 @@ flowchart LR
 
 - The list of the ingestions contains the number of pages and concepts that are ready. Thus, the frontend can show the progress without the draft.
 - An ingestion is a task in the backend process. It continues after a restart, because each page result is in the database. A PostgreSQL advisory lock prevents two runs of the same ingestion.
-- A page with an answer that stays invalid is skipped and reported. The user can read it again.
+- If the answer for a group of pages or a batch of results stays invalid, the code divides it into two halves and tries again. A single page with an invalid answer is skipped and reported. The user can read it again.
+- After 10 failed pages without a result, the ingestion pauses, because the cause is probably the configuration.
 - If a model service is not available, the ingestion pauses with an error until the user resumes it.
 
 ### Page in the app
@@ -83,6 +94,8 @@ flowchart LR
 ## Consequences
 
 - A change that does not change a number, for example in the last revision, shows only at the next step.
+- With a hosted service, a document of 981 pages needs approximately 20 minutes from the upload to the review: 9 minutes for the conversion, 7 for the page calls and the orchestrator, 2 for the revision and the themes, and 1 for the descriptions. This was approximately 160 page and orchestrator calls. The largest input was approximately 8,000 tokens.
+- The first concepts are in the draft approximately one minute after the conversion. Before that, the user sees no concepts.
 - The size of an orchestrator call depends on the number of concepts in the subject, not on the length of the document.
 - A concept that continues on the next page is found two times. The orchestrator must combine the results.
 - The last revision and the condensation send all concepts of the subject in one call.
