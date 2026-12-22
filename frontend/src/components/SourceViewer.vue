@@ -28,29 +28,33 @@
 
       <div class="col scroll source-viewer__pages q-pa-md">
         <load-state :ready="!!details" :error @retry="load">
-          <div class="relative-position">
-            <img
-              v-if="!error"
-              :key="`page ${page}`"
-              :src="`/api/sources/${reference.source_id}/pages/${page}/image`"
-              :alt="`Page ${page} of ${reference.source_title}`"
-              class="block full-width"
-              @load="showBoxes('auto')"
-              @error="error = 'The image of the page is not available.'"
-            />
-            <div
-              v-for="(box, index) in boxes"
-              :key="index"
-              ref="boxElements"
-              class="absolute source-viewer__box"
-              :style="{
-                left: `${box.left * 100}%`,
-                top: `${box.top * 100}%`,
-                width: `${(box.right - box.left) * 100}%`,
-                height: `${(box.bottom - box.top) * 100}%`
-              }"
-            />
-          </div>
+          <zoom-view
+            v-if="!error"
+            :label="`Page ${page} of ${reference.source_title}`"
+          >
+            <div class="relative-position">
+              <img
+                :key="`page ${page}`"
+                :src="`/api/sources/${reference.source_id}/pages/${page}/image`"
+                :alt="`Page ${page} of ${reference.source_title}`"
+                class="block full-width"
+                @load="showBoxes('auto')"
+                @error="error = 'The image of the page is not available.'"
+              />
+              <div
+                v-for="(box, index) in boxes"
+                :key="index"
+                ref="boxElements"
+                class="absolute source-viewer__box"
+                :style="{
+                  left: `${box.left * 100}%`,
+                  top: `${box.top * 100}%`,
+                  width: `${(box.right - box.left) * 100}%`,
+                  height: `${(box.bottom - box.top) * 100}%`
+                }"
+              />
+            </div>
+          </zoom-view>
         </load-state>
       </div>
 
@@ -95,6 +99,7 @@ import { useLoad } from "@/composables/load";
 import { passageBoxes, type PageReference } from "@/references";
 
 import LoadState from "./LoadState.vue";
+import ZoomView from "./ZoomView.vue";
 
 /** Shows the page image of a source with the highlighted text of a reference. */
 const { reference } = defineProps<{ reference: PageReference }>();

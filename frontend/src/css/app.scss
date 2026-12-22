@@ -30,6 +30,10 @@
 }
 
 :root {
+  /* Touches scroll the page, but do not zoom it. The zoom of a desktop browser works. */
+  touch-action: pan-x pan-y;
+
+  /* Colors that change with the mode */
   --on-primary: #e8ecef;
   --page: #e8ecef;
   --surface: #fff;
@@ -110,6 +114,21 @@ h3,
 
 .q-toolbar__title {
   line-height: 1.35;
+}
+
+/* The text of the interface. Content, for example lessons and answers, can be selected. */
+.q-header,
+.q-btn,
+.q-tab,
+.q-menu,
+.q-chip,
+.q-stepper__header,
+.q-expansion-item__container > .q-item,
+.q-slider,
+.zoom-view > button,
+.legend,
+nav {
+  user-select: none;
 }
 
 p:last-child {

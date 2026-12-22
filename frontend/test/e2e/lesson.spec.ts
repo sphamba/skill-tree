@@ -160,6 +160,97 @@ test("the learner reads the pages with the buttons, the dots and the keyboard", 
   );
 });
 
+test("a picture opens in a layer with zoom, and the focus comes back", async ({
+  page
+}) => {
+  await openLesson(page);
+  const open = page.getByRole("button", { name: /^Open larger: A square/ });
+  await open.press("Enter");
+  const layer = page.getByRole("dialog", { name: "A square" });
+  const picture = layer.getByRole("img", { name: "A square" });
+  await expect(button(page, "Close")).toBeFocused();
+  const width = async () => Math.round((await picture.boundingBox())!.width);
+  const full = await width();
+  await button(page, "Zoom in").click();
+  await expect.poll(width).toBe(Math.round(full * 1.5));
+  await page.keyboard.press("-");
+  await page.keyboard.press("-");
+  await expect.poll(width).toBe(full);
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Escape");
+  await expect(layer).toBeHidden();
+  await expect(open).toBeFocused();
+  await expect(page).toHaveURL("/subjects/2/concepts/5/lesson");
+
+  await open.click();
+  await page.mouse.move(640, 300);
+  await page.mouse.wheel(0, -400);
+  await expect.poll(width).toBeGreaterThan(full * 2);
+  const { x } = (await picture.boundingBox())!;
+  await page.mouse.down();
+  await page.mouse.move(700, 300, { steps: 3 });
+  await page.mouse.up();
+  await expect
+    .poll(async () => Math.round((await picture.boundingBox())!.x))
+    .toBe(Math.round(x + 60));
+  await page.mouse.dblclick(640, 300);
+  await expect.poll(width).toBe(full);
+  await page.mouse.click(10, 300);
+  await expect(layer).toBeHidden();
+});
+
+test("the page of a source opens in a layer above its dialog", async ({
+  page
+}) => {
+  await openLesson(page);
+  await page.route("**/pages/3/image", route =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800"/>'
+    })
+  );
+  await page.getByText("Lecture notes").click();
+  const open = page.getByRole("button", { name: "Open larger: Page 3 of" });
+  await open.click();
+  const layer = page.getByRole("dialog", { name: "Page 3 of Lecture notes" });
+  await expect(layer).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(layer).toBeHidden();
+  await expect(open).toBeFocused();
+  await expect(page.getByText("Page 3 of 9")).toBeVisible();
+});
+
+test("the content can be selected, and the interface cannot", async ({
+  page
+}) => {
+  await openLesson(page);
+  await expect(page.getByText("It moves each")).toHaveCSS(
+    "user-select",
+    "auto"
+  );
+  for (const name of ["Next page", "Rewrite lesson"]) {
+    await expect(button(page, name)).toHaveCSS("user-select", "none");
+  }
+  await expect(page.locator(".q-header")).toHaveCSS("user-select", "none");
+});
+
+test("the fonts come from the app", async ({ page }) => {
+  const origins = new Set<string>();
+  page.on("request", request => origins.add(new URL(request.url()).origin));
+  await openLesson(page);
+  await expect(heading(page, "A linear map")).toBeVisible();
+  const loaded = await page.evaluate(async () => {
+    const fonts = await document.fonts.ready;
+    return [...fonts]
+      .filter(({ status }) => status === "loaded")
+      .map(({ family }) => family.replaceAll('"', ""));
+  });
+  expect(loaded).toEqual(
+    expect.arrayContaining(["TeX Gyre Adventor", "Noto Sans"])
+  );
+  expect([...origins]).toEqual([new URL(page.url()).origin]);
+});
+
 test("a link shows the concept, and asks before it leaves the lesson", async ({
   page
 }) => {
@@ -346,6 +437,43 @@ test.describe("on a phone", () => {
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth)
     ).toBe(360);
+  });
+
+  test("two fingers zoom a picture, but not the page", async ({ page }) => {
+    await openLesson(page);
+    await expect(heading(page, "A linear map")).toBeVisible();
+    const client = await page.context().newCDPSession(page);
+    const pinch = async (y: number) => {
+      const touch = (type: "touchStart" | "touchMove" | "touchEnd", gap = 0) =>
+        client.send("Input.dispatchTouchEvent", {
+          type,
+          touchPoints: gap
+            ? [
+                { x: 180 - gap, y, id: 1 },
+                { x: 180 + gap, y, id: 2 }
+              ]
+            : []
+        });
+      await touch("touchStart", 30);
+      for (const gap of [40, 60, 90]) await touch("touchMove", gap);
+      await touch("touchEnd");
+    };
+    const pageScale = () => page.evaluate(() => window.visualViewport!.scale);
+    await pinch(500);
+    await pinch(200);
+    expect(await pageScale()).toBe(1);
+
+    await page.getByRole("button", { name: /^Open larger/ }).tap();
+    const picture = page.getByRole("dialog").getByRole("img");
+    await expect(picture).toBeVisible();
+    const before = (await picture.boundingBox())!.width;
+    await pinch(330);
+    await expect
+      .poll(async () => (await picture.boundingBox())!.width / before)
+      .toBeCloseTo(3, 1);
+    expect(await pageScale()).toBe(1);
+    await button(page, "Close").tap();
+    await expect(page.getByRole("dialog")).toBeHidden();
   });
 
   test("a concept opens in a drawer", async ({ page }) => {

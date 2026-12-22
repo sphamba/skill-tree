@@ -514,15 +514,16 @@ article {
   }
 
   figure {
+    --figure-height: calc(100dvh - var(--header-height) - 63px);
     position: sticky;
     top: var(--header-height);
-    height: calc(100dvh - var(--header-height) - 63px);
+    height: var(--figure-height);
     padding: 32px;
   }
 
   .illustration {
     max-width: 760px;
-    max-height: 100%;
+    max-height: calc(var(--figure-height) - 64px);
   }
 
   article {

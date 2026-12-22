@@ -143,7 +143,7 @@
         </div>
         <div v-if="!result" class="relative-position">
           <div :class="{ invisible: reading }">
-            <div class="row justify-between text-subtitle1">
+            <div class="row justify-between text-subtitle1 non-selectable">
               <span>How sure are you?</span>
               <span aria-hidden="true">{{ answer.confidence }}%</span>
             </div>

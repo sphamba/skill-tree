@@ -1,5 +1,5 @@
 <template>
-  <ol class="row no-wrap q-pa-none q-ma-none">
+  <ol class="row no-wrap non-selectable q-pa-none q-ma-none">
     <li
       v-for="(state, index) in states"
       :key="index"

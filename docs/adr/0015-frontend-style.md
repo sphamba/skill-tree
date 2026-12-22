@@ -18,6 +18,9 @@ All pages need the same look, in light and dark mode, on phones and desktops. Qu
 - On a phone, the page becomes smaller when the keyboard opens (`interactive-widget=resizes-content`), so that a footer stays above it. Safari does not have this function, and `useKeyboardHeight()` gives the height of the keyboard.
 - The icons are SVG paths from `@quasar/extras` (Material Symbols Rounded). The build contains only the imported icons.
 - The app contains its fonts: TeX Gyre Adventor for headings and Noto Sans for text, as WOFF2 files with Latin and Greek letters. The app makes no request to a font service. `src/css/fonts/` contains their sources and licenses.
+- Two fingers or a double tap do not zoom the page on a touch screen, because they easily change the page by accident (`touch-action: pan-x pan-y`). The zoom of the browser menu and Ctrl with the mouse wheel stay available.
+- `ZoomView.vue` opens a picture, a diagram, an equation or a source page in a layer with its own zoom. The layer is a native modal `<dialog>`, which keeps the focus and closes with Escape.
+- The text of buttons, menus, headers and the tree cannot be selected, so that a long touch does not select it. Lessons, questions, answers, sources and error messages can be selected.
 
 ## Consequences
 
