@@ -1,0 +1,175 @@
+<template>
+  <div class="column gap-lg">
+    <header v-if="$q.screen.gt.sm" class="row no-wrap items-center">
+      <app-icon :item="subject" :class="subjectClass(subject)" size="64px" />
+      <div class="col q-ml-md">
+        <h2 class="text-h4 break-word">{{ subject.title }}</h2>
+        <div class="break-word">{{ subject.description }}</div>
+      </div>
+    </header>
+    <div v-else-if="subject.description" class="break-word">
+      {{ subject.description }}
+    </div>
+
+    <div v-if="progress.concepts || ingestion" class="row gap-md">
+      <q-btn
+        v-if="next"
+        color="primary"
+        :icon="symRoundedPlayArrow"
+        :label="`Continue: ${next.title}`"
+        :to="{
+          name: 'lesson',
+          params: { subjectId: subject.id, conceptId: next.id }
+        }"
+      />
+      <q-btn
+        v-if="progress.concepts"
+        outline
+        :icon="symRoundedAccountTree"
+        label="Skill tree"
+        :to="{ name: 'tree', params: { subjectId: subject.id } }"
+      />
+      <q-btn
+        outline
+        :icon="symRoundedLibraryBooks"
+        label="References"
+        :to="references"
+      />
+      <ingestion-status
+        v-if="ingestion"
+        :key="ingestion.id"
+        :ingestion
+        :class="{ 'order-first': !progress.concepts }"
+      />
+    </div>
+
+    <template v-if="progress.concepts">
+      <div v-if="error" class="text-negative" role="alert">
+        {{ error }}
+        <q-btn flat label="Try again" @click="load" />
+      </div>
+      <div
+        v-if="progress.completed === progress.concepts"
+        class="text-positive text-weight-medium"
+      >
+        <q-icon :name="symRoundedCheck" size="sm" />
+        You completed all concepts of this subject.
+      </div>
+
+      <section>
+        <h3 class="text-h6 q-mb-sm">
+          Themes: {{ progress.completed }} of {{ progress.concepts }} concepts
+          completed
+        </h3>
+        <ul class="q-pa-none q-ma-none">
+          <li
+            v-for="(theme, position) in subject.themes"
+            :key="theme.id"
+            class="row no-wrap items-center q-py-sm"
+            :class="themeClass(position)"
+          >
+            <span class="col-4 text-theme text-weight-medium break-word">
+              {{ theme.title }}
+            </span>
+            <q-linear-progress
+              class="col q-mx-md"
+              :value="
+                theme.concepts ? theme.concepts_completed / theme.concepts : 0
+              "
+              :aria-label="theme.title"
+            />
+            <span class="text-body2">
+              {{ theme.concepts_completed }} of {{ theme.concepts }}
+            </span>
+          </li>
+        </ul>
+      </section>
+    </template>
+
+    <section v-else>
+      <h3 class="text-h6 q-mb-sm">This subject has no concepts yet</h3>
+      <p v-if="ingestion">
+        The app finds the concepts in your document and makes a draft. Approve
+        the draft, then you can start to learn.
+      </p>
+      <template v-else>
+        <p>
+          Select a document. The app reads it and proposes the themes and
+          concepts of the subject.
+        </p>
+        <q-btn
+          color="primary"
+          :icon="symRoundedDescription"
+          label="Select a document"
+          :to="references"
+        />
+      </template>
+    </section>
+
+    <section v-if="documents.length">
+      <h3 class="text-h6 q-mb-sm">Documents</h3>
+      <ul class="q-pa-none q-ma-none row gap-md">
+        <li
+          v-for="source in documents"
+          :key="source.id"
+          class="row no-wrap items-center"
+        >
+          <q-icon :name="symRoundedDescription" size="xs" class="q-mr-sm" />
+          <span class="col break-word">{{ source.title }}</span>
+        </li>
+      </ul>
+    </section>
+  </div>
+</template>
+
+<script setup lang="ts">
+import {
+  symRoundedAccountTree,
+  symRoundedCheck,
+  symRoundedDescription,
+  symRoundedLibraryBooks,
+  symRoundedPlayArrow
+} from "@quasar/extras/material-symbols-rounded";
+import { computed, onMounted } from "vue";
+
+import { api, type Schemas } from "@/api/client";
+import { useLoad } from "@/composables/load";
+import { currentIngestion } from "@/ingestion";
+import {
+  nextConcept,
+  subjectClass,
+  subjectProgress,
+  themeClass
+} from "@/learning";
+import { useLibraryStore } from "@/stores/library";
+
+import AppIcon from "./AppIcon.vue";
+import IngestionStatus from "./IngestionStatus.vue";
+
+const { subject } = defineProps<{ subject: Schemas["SubjectProgress"] }>();
+
+const library = useLibraryStore();
+const progress = computed(() => subjectProgress(subject));
+const ingestion = computed(() =>
+  currentIngestion(library.ingestions, subject.id)
+);
+const documents = computed(() =>
+  library.sources.filter(({ id }) => subject.source_ids.includes(id))
+);
+const references = computed(() => ({
+  name: "references",
+  params: { subjectId: subject.id }
+}));
+
+const {
+  data: tree,
+  error,
+  load
+} = useLoad(() =>
+  api("get", "/api/subjects/{subject_id}/tree", {
+    path: { subject_id: subject.id }
+  })
+);
+const next = computed(() => tree.value && nextConcept(tree.value));
+onMounted(load);
+</script>

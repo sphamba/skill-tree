@@ -1,0 +1,199 @@
+import { expect, test, type Page, type Route } from "@playwright/test";
+
+import { mockApi } from "./mock-api";
+
+const source = (id: number, title: string, subject_ids: number[] = []) => ({
+  id,
+  title,
+  kind: "document",
+  media_type: "application/pdf",
+  pages: 12,
+  subject_ids
+});
+
+const subjects = [
+  {
+    id: 1,
+    title: "Linear algebra",
+    description: "",
+    language: "English",
+    icon_path: null,
+    source_ids: [1],
+    themes: []
+  }
+];
+
+const pdf = (name: string) => ({
+  name,
+  mimeType: "application/pdf",
+  buffer: Buffer.from(name)
+});
+
+const answers = {
+  "GET /api/subjects": subjects,
+  "GET /api/sources": [
+    source(1, "Lecture notes", [1]),
+    source(2, "Problem set")
+  ],
+  "GET /api/ingestions": []
+};
+
+const upload = (page: Page, ...files: ReturnType<typeof pdf>[]) =>
+  page.locator("input[type=file]").setInputFiles(files);
+
+test("the uploads show each result, and the user can cancel one", async ({
+  page
+}) => {
+  await mockApi(page, {
+    ...answers,
+    "POST /api/sources": (route: Route) => {
+      const body = route.request().postData() ?? "";
+      if (body.includes("copy.pdf")) {
+        return route.fulfill({ status: 201, json: source(1, "Lecture notes") });
+      }
+      if (body.includes("new.pdf")) {
+        return route.fulfill({ status: 201, json: source(3, "New notes") });
+      }
+      return undefined;
+    }
+  });
+  await page.goto("/subjects/1/references");
+  await upload(
+    page,
+    pdf("new.pdf"),
+    pdf("copy.pdf"),
+    pdf("slow.pdf"),
+    pdf("summary.docx")
+  );
+
+  await expect(page.getByRole("radio", { name: "New notes" })).toBeVisible();
+  await expect(
+    page.getByText("already has this document: “Lecture notes”")
+  ).toBeVisible();
+  await expect(page.getByText("not a PDF, PNG, JPEG or WebP")).toBeVisible();
+  const cancel = page.getByRole("button", {
+    name: "Cancel the upload of slow.pdf"
+  });
+  await cancel.click();
+  await expect(cancel).toBeHidden();
+});
+
+test("a dropped file goes to the library", async ({ page }) => {
+  await mockApi(page, {
+    ...answers,
+    "POST /api/sources": source(3, "Dropped notes")
+  });
+  await page.goto("/subjects/1/references");
+  const dataTransfer = await page.evaluateHandle(() => {
+    const data = new DataTransfer();
+    data.items.add(new File(["x"], "notes.pdf", { type: "application/pdf" }));
+    return data;
+  });
+  await page
+    .getByText("Drop documents here")
+    .dispatchEvent("dragenter", { dataTransfer });
+  await page
+    .getByText("Drop documents here")
+    .dispatchEvent("dragover", { dataTransfer });
+  await page
+    .locator(".q-uploader__dnd")
+    .dispatchEvent("drop", { dataTransfer });
+  await expect(
+    page.getByRole("radio", { name: "Dropped notes" })
+  ).toBeChecked();
+});
+
+test("the user starts to read a document", async ({ page }) => {
+  await mockApi(page, {
+    ...answers,
+    "POST /api/ingestions": (route: Route) => {
+      expect(route.request().postDataJSON()).toEqual({
+        subject_id: 1,
+        source_id: 2
+      });
+      return route.fulfill({ status: 201, json: { id: 7 } });
+    }
+  });
+  await page.goto("/subjects/1/references");
+  const read = page.getByRole("button", { name: "Read this document" });
+  await expect(read).toBeDisabled();
+  await page.getByRole("searchbox").fill("problem");
+  await page.getByRole("radio", { name: "Problem set" }).click();
+  await read.click();
+  await expect(page).toHaveURL("/subjects/1/ingestions/7");
+});
+
+test("an open draft blocks a new document and explains it", async ({
+  page
+}) => {
+  await mockApi(page, {
+    ...answers,
+    "GET /api/ingestions": [
+      { id: 4, subject_id: 1, source_id: 1, step: "review", error: null }
+    ]
+  });
+  await page.goto("/subjects/1/references");
+  await expect(page.getByText("This subject has an open draft")).toBeVisible();
+  await expect(page.getByRole("radio")).toHaveCount(0);
+  await page.getByRole("button", { name: "Delete Lecture notes" }).click();
+  await expect(page.getByRole("dialog")).toContainText(
+    "Approve or reject the draft first."
+  );
+  await page.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("link", { name: "Open the ingestion" }).click();
+  await expect(page).toHaveURL("/subjects/1/ingestions/4");
+});
+
+test("a document in use stays, and the user sees the reason", async ({
+  page
+}) => {
+  await mockApi(page, {
+    ...answers,
+    "DELETE /api/sources/1": (route: Route) =>
+      route.fulfill({ status: 409, json: { detail: "The source is in use" } })
+  });
+  await page.goto("/subjects/1/references");
+  const button = page.getByRole("button", { name: "Delete Lecture notes" });
+  await button.press("Enter");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(button).toBeFocused();
+  await button.click();
+  await page.getByRole("button", { name: "Delete the document" }).click();
+  await expect(page.getByText("You cannot delete this document")).toBeVisible();
+});
+
+test("the user creates a subject in 3 steps", async ({ page }) => {
+  await mockApi(page, {
+    ...answers,
+    "POST /api/subjects": { id: 1 },
+    "POST /api/ingestions": { id: 7 }
+  });
+  await page.goto("/subjects/new");
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByText("Write a name.")).toBeVisible();
+  await page.getByLabel("Name").fill("Linear algebra");
+  await page.getByRole("button", { name: "Next" }).click();
+  await page.getByRole("radio", { name: "Problem set" }).click();
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(page.getByLabel("Name")).toHaveValue("Linear algebra");
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByRole("radio", { name: "Problem set" })).toBeChecked();
+  await page.getByRole("button", { name: "Next" }).click();
+  await page.getByRole("button", { name: "Start to read" }).click();
+  await expect(page).toHaveURL("/subjects/1/ingestions/7");
+});
+
+test("a subject does not need a document", async ({ page }) => {
+  await mockApi(page, {
+    ...answers,
+    "POST /api/subjects": { id: 1 }
+  });
+  await page.goto("/subjects/new");
+  await page.getByLabel("Name").fill("Linear algebra");
+  await page.getByRole("button", { name: "Next" }).click();
+  await page.getByRole("button", { name: "Create without a document" }).click();
+  await expect(page).toHaveURL("/subjects/1");
+  await expect(
+    page.getByText("This subject has no concepts yet")
+  ).toBeVisible();
+});
