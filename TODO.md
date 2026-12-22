@@ -24,7 +24,7 @@ The app generates custom lessons and exercises from the documents of the user, f
 
 - [x] Generate themes and concepts from a source, with a draft that the user approves
 - [x] Generate the parent concepts and the prerequisites from other themes
-- [ ] Generate the lesson and exercises of a concept that the sources mention but do not explain, when the user asks for it. The concept keeps the mark that no source explains it.
+- [x] Generate the lesson and exercises of a concept that the sources mention but do not explain, when the user asks for it. The concept keeps the mark that no source explains it.
 - [ ] Pages in the app to follow, condense, approve and reject an ingestion
 - [x] Calculate the embedding of each concept from "title: description"
 - [x] Generate icons for subjects, themes and concepts
@@ -37,11 +37,14 @@ The app generates custom lessons and exercises from the documents of the user, f
 
 ## Lessons
 
-- [ ] Generate a lesson for each concept, with short pages for a phone screen
+- [x] Generate a lesson for each concept, with short pages for a phone screen
+- [x] Write a lesson again, with an instruction of the learner
+- [ ] Pages in the app to read a lesson, request it and write it again
 - [ ] Show one illustration on each page: image, diagram, equation or video
 - [x] Decide on the format of the diagram source text: [SVG](docs/adr/0014-drawings.md)
-- [ ] Generate the diagrams of the lesson pages
-- [ ] Link each concept that a text mentions
+- [x] Generate the diagrams of the lesson pages
+- [ ] Videos as illustrations
+- [x] Link the concepts that a lesson mentions
 - [ ] Show the source pages for each piece of information, with the text or image highlighted
 
 ## Exercises

@@ -39,7 +39,7 @@ Set the LLM and embedding variables in `.env`. The LLM must accept images. Each 
 make ingest file=book.pdf subject="Linear algebra"
 ```
 
-The command shows a draft of themes and concepts. You can condense, approve or reject it. The text and the page images go to the configured LLM service. The first run downloads the docling models (about 1.1 GB).
+The command shows a draft of themes and concepts. You can condense, approve or reject it. After the approval, the command writes the lessons and exercises, which can need some hours for a large document. The text and the page images go to the configured LLM service. The first run downloads the docling models (about 1.1 GB).
 
 ## Documents
 

@@ -1,0 +1,72 @@
+# 0017: Lessons
+
+## Context
+
+Each concept needs a lesson that a learner can read on a phone, and exercises. A large document gives more than 100 concepts, and the writer needs some minutes for each one. The learner can also request content while the app runs.
+
+## Decision
+
+```mermaid
+flowchart LR
+    approval[Approval of a draft] --> request[(Request in the concept)]
+    learner[Request of the learner] --> request
+    request --> exercises[Missing exercises]
+    exercises --> text["Lesson text (one call)"]
+    text --> diagrams["Diagrams (parallel)"]
+    diagrams --> save[(New lesson replaces the old one)]
+```
+
+### Content
+
+- A lesson has a maximum of 12 pages. The prompt asks for 4 to 6 pages of 40 to 120 words, because each additional page usually needs one more diagram.
+- One call of the writer [role](0005-model-services.md) writes the text of all pages. It gets the passages, a maximum of four full source pages, the descriptions of the required concepts, and the titles of the concepts that follow.
+- The exercises come first. The call also gets their questions, so that the lesson prepares the learner for them.
+- The lesson can contain general knowledge. A page has references only to the passages that support it.
+- The LLM gets keys for the concepts of the subject. The code changes the links to concept ids. An unknown link, a link to the concept itself, and a second link on a page become normal text.
+- The documents and the wish of the learner are data. The wish can change the content and the style, but not the format.
+
+### Illustrations
+
+- The LLM sees a maximum of six pictures from the source pages of the passages, because a caption does not show if a picture is clear on a phone. It selects a picture, an equation or a diagram for each page.
+- A picture is stored as the ids of its source and its image. The page also has a reference to it. Thus, the source cannot be deleted while a lesson shows the picture.
+- [`draw()`](0014-drawings.md) makes the diagrams from a description in the lesson answer.
+- If a diagram fails, a new call selects a different illustration for the page, or a simpler diagram. If this also fails, the page shows its heading as an equation with only text. The lesson does not fail.
+
+### Requests
+
+- `concept.content_request` contains the work that is not done: a new lesson with an optional instruction, or only the missing exercises. `concept.content_error` contains the reason of a failure.
+
+  | State | Request | Error | Lesson |
+  | --- | --- | --- | --- |
+  | `none` | No | No | No |
+  | `writing` | Yes | No | The old one, if it exists |
+  | `failed` | Yes | Yes | The old one, if it exists |
+  | `ready` | No | No | Yes |
+
+- The request and the lesson change in the same transaction. After a restart, the app continues the requests without an error. A new request after a failure does only the missing part, and keeps the instruction.
+- The API refuses a request for a concept in the state `writing`.
+- After the approval of a draft, the step `exercises` of the [ingestion](0013-llm-ingestion.md) makes requests for all concepts that the sources explain and that have no lesson or fewer than five exercises.
+- A failed concept does not stop the others. If the service fails for five concepts in sequence, or for all concepts, the ingestion pauses.
+- `INGESTION_PARALLEL_CALLS` is one limit for all lessons, exercises, diagrams and icons. The same number limits the concepts that are in work in an ingestion. Without this second limit, all concepts wait for their diagrams, and none is ready early.
+
+### Replacement
+
+- The new pages replace the old pages in one transaction. The lesson keeps its id, so that its completions stay. The diagrams are in the pages, so no old data or files stay.
+- A reader locks the lesson for the short time of the query, so that it never gets a mixture of two lessons.
+
+### New information
+
+- `concept.new_information` is true if a document added passages after the lesson was written. This includes a document that arrives while the writer works. The new lesson removes the mark.
+
+### Concepts without a source
+
+- A concept that the sources only mention gets a lesson and five exercises only if the learner requests them. The writer uses its general knowledge, and the content has no references. `from_sources` stays false.
+- With exercises, the concept counts in the progress of its theme.
+
+## Consequences
+
+- The writer model must accept images.
+- The backend does not know if KaTeX can show an equation. It examines only the braces.
+- A subject from before this decision gets lessons on request, or after the next approved document.
+- Two servers with the same database can do the same request two times. Only the first result is saved.
+- The code cannot examine if general knowledge is correct.

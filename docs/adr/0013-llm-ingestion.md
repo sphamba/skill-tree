@@ -17,8 +17,8 @@ flowchart LR
     review -- condense --> revision
     review -- approve --> tables[(Subject tables)]
     review -- reject --> rejected[Rejected]
-    tables --> exercises[Missing exercises]
-    exercises --> icons[Missing icons]
+    tables --> content[Missing lessons and exercises]
+    content --> icons[Missing icons]
 ```
 
 ### Page calls
@@ -55,19 +55,20 @@ flowchart LR
 
 ### Outside concepts
 
-- A document can mention a concept that it does not explain. This concept has `from_sources = false`, and a reference to the passage. It gets no exercises.
+- A document can mention a concept that it does not explain. This concept has `from_sources = false`, and a reference to the passage. It gets a [lesson and exercises](0017-lessons.md) only if the learner requests them.
 - It becomes a normal concept when a later document explains it.
 
 ### Exercises
 
 - The draft contains only the exercises that are in the document.
-- After the approval, one LLM call for each concept adds exercises until the concept has five, with multiple-choice and open questions. The call gets the passages that the concept references.
+- After the approval, one LLM call for each concept adds exercises until the concept has five, with multiple-choice and open questions. The call gets the passages that the concept references. Then the writer writes the missing [lesson](0017-lessons.md).
 - If an answer stays invalid, its valid exercises are saved, and the ingestion reports the concept.
-- The missing [icons](0014-drawings.md) follow the exercises. An icon that fails does not change the result of the ingestion.
+- The missing [icons](0014-drawings.md) follow the lessons. An icon that fails does not change the result of the ingestion.
 - The code mixes the order of the choices, because the LLM frequently puts the correct choice first. Exercises from the document keep their order.
 
 ### Execution
 
+- The list of the ingestions contains the number of pages and concepts that are ready. Thus, the frontend can show the progress without the draft.
 - An ingestion is a task in the backend process. It continues after a restart, because each page result is in the database. A PostgreSQL advisory lock prevents two runs of the same ingestion.
 - A page with an answer that stays invalid is skipped and reported. The user can read it again.
 - If a model service is not available, the ingestion pauses with an error until the user resumes it.
