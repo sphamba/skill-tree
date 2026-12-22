@@ -89,6 +89,11 @@ class FakeModel:
         self.gate = asyncio.Event()
         self.gate.set()
 
+    async def wait_for_calls(self, count: int) -> None:
+        async with asyncio.timeout(10):
+            while self.active != count:  # noqa: ASYNC110
+                await asyncio.sleep(0.01)
+
     async def complete(
         self,
         messages: Iterable[ChatCompletionMessageParam],
@@ -525,7 +530,7 @@ async def test_new_document_marks_the_lesson(
     async with new_session() as session:
         await content.request_lesson(session, data.outside, "")
     task = content.start(data.outside)
-    await asyncio.sleep(0.1)
+    await model.wait_for_calls(1)
     await approve()
     model.gate.set()
     assert await task is None
@@ -539,7 +544,7 @@ async def test_restart_continues_the_work(model: FakeModel, data: Data) -> None:
     async with new_session() as session:
         await content.request_lesson(session, data.concept, "")
     content.start(data.concept)
-    await asyncio.sleep(0.05)
+    await model.wait_for_calls(1)
     await content.stop()
     row = await load(data.concept)
     assert row.content_request and row.content_error is None
@@ -767,7 +772,7 @@ async def test_failed_ingestion_keeps_a_running_request(
     path = f"/concepts/{data.outside}/lesson"
     assert (await http.post(path, json={"instruction": "First"})).status_code == 202
     running = content._tasks[data.outside]
-    await asyncio.sleep(0.05)
+    await model.wait_for_calls(1)
 
     async def fail(concept_id: int) -> Exception | None:
         return SERVICE_ERROR
@@ -902,7 +907,7 @@ async def test_report_replaces_one_exercise(
     # The new try keeps the report, and it continues after a restart.
     model.gate.clear()
     assert (await http.post(path, json={})).status_code == 202
-    await asyncio.sleep(0.05)
+    await model.wait_for_calls(1)
     await content.stop()
     model.gate.set()
     model.answers["ExerciseCorrection"] = {
@@ -963,8 +968,7 @@ async def test_deletion_of_a_subject_stops_its_work(
     assert (await http.post(path, json={})).status_code == 202
     path = f"/exercises/{exercise.id}/report"
     assert (await http.post(path, json={})).status_code == 202
-    await asyncio.sleep(0.1)
-    assert model.active == 3
+    await model.wait_for_calls(3)
 
     try:
         path = f"/subjects/{data.subject}"
@@ -1004,7 +1008,7 @@ async def test_work_of_a_different_process_ends_after_the_deletion(
         asyncio.create_task(ingestion.run(ingestion_id)),
         content.start_correction(exercise.id or 0),
     ]
-    await asyncio.sleep(0.1)
+    await model.wait_for_calls(3)
     async with new_session() as session:
         await session.exec(delete(Subject).where(col(Subject.id) == data.subject))
         await session.commit()
