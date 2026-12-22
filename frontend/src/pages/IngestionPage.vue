@@ -278,43 +278,45 @@ const loadTree = () =>
 const path = { ingestion_id: ingestionId };
 
 /** The draft is large, so it loads only if the short data changed. Null: not found. */
-const { data, error, load } = useLoad(async (): Promise<State | null> => {
-  const ingestion = (await api("get", "/api/ingestions")).find(
-    ({ id, subject_id }) => id === ingestionId && subject_id === subjectId
-  );
-  if (!ingestion) return null;
-  const old: State | null | undefined = data.value;
-  if (
-    old &&
-    (Object.keys(ingestion) as (keyof typeof ingestion)[]).every(
-      name => ingestion[name] === old.ingestion[name]
-    )
-  ) {
-    return old;
+const { data, error, load, refresh } = useLoad(
+  async (): Promise<State | null> => {
+    const ingestion = (await api("get", "/api/ingestions")).find(
+      ({ id, subject_id }) => id === ingestionId && subject_id === subjectId
+    );
+    if (!ingestion) return null;
+    const old: State | null | undefined = data.value;
+    if (
+      old &&
+      (Object.keys(ingestion) as (keyof typeof ingestion)[]).every(
+        name => ingestion[name] === old.ingestion[name]
+      )
+    ) {
+      return old;
+    }
+    if (isOpen(ingestion)) {
+      const [details, tree] = await Promise.all([
+        api("get", "/api/ingestions/{ingestion_id}", { path }),
+        old?.draft?.tree ?? loadTree()
+      ]);
+      return {
+        ingestion: details,
+        draft: { tree, details, view: draftTree(tree, details) },
+        failedConcepts: []
+      };
+    }
+    const failedConcepts =
+      ingestion.step !== "rejected" && ingestion.concepts_failed
+        ? (await loadTree()).concepts.filter(
+            ({ content_state, from_sources }) =>
+              content_state === "failed" && from_sources
+          )
+        : [];
+    return { ingestion, failedConcepts };
   }
-  if (isOpen(ingestion)) {
-    const [details, tree] = await Promise.all([
-      api("get", "/api/ingestions/{ingestion_id}", { path }),
-      old?.draft?.tree ?? loadTree()
-    ]);
-    return {
-      ingestion: details,
-      draft: { tree, details, view: draftTree(tree, details) },
-      failedConcepts: []
-    };
-  }
-  const failedConcepts =
-    ingestion.step !== "rejected" && ingestion.concepts_failed
-      ? (await loadTree()).concepts.filter(
-          ({ content_state, from_sources }) =>
-            content_state === "failed" && from_sources
-        )
-      : [];
-  return { ingestion, failedConcepts };
-});
+);
 const state = computed(() => data.value ?? undefined);
 usePolling(
-  load,
+  refresh,
   () =>
     data.value === undefined ||
     (!!state.value && isWorking(state.value.ingestion))

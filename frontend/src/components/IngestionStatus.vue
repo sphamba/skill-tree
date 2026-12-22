@@ -45,11 +45,11 @@ import { useLibraryStore } from "@/stores/library";
 const { ingestion } = defineProps<{ ingestion: Schemas["IngestionSummary"] }>();
 
 const library = useLibraryStore();
-const { data, load } = useLoad(() => api("get", "/api/ingestions"));
+const { data, refresh } = useLoad(() => api("get", "/api/ingestions"));
 const current = computed(
   () => data.value?.find(({ id }) => id === ingestion.id) ?? ingestion
 );
-usePolling(load, () => isWorking(current.value));
+usePolling(refresh, () => isWorking(current.value));
 watch(
   () => current.value.step,
   step => {

@@ -256,7 +256,7 @@ const {
 const $q = useQuasar();
 const router = useRouter();
 
-const { data, error, load } = useLoad(async () => {
+const { data, error, load, refresh } = useLoad(async () => {
   const [tree, lesson] = await Promise.all([
     api("get", "/api/subjects/{subject_id}/tree", {
       path: { subject_id: subjectId }
@@ -280,7 +280,7 @@ watch(
 );
 
 const lesson = computed(() => data.value?.lesson);
-usePolling(load, () => lesson.value?.state === "writing");
+usePolling(refresh, () => lesson.value?.state === "writing");
 
 const themeOf = ({ theme_id }: Schemas["ConceptNode"]) =>
   data.value!.tree.themes.findIndex(({ id }) => id === theme_id);

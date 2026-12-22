@@ -140,14 +140,14 @@ void library.load();
 const subject = computed(() =>
   library.subjects.find(({ id }) => id === subjectId)
 );
-const { data, error, load } = useLoad(async () => {
+const { data, error, load, refresh } = useLoad(async () => {
   const tree = await api("get", "/api/subjects/{subject_id}/tree", {
     path: { subject_id: subjectId }
   });
   return { tree, view: progressTree(tree), statuses: conceptStatuses(tree) };
 });
 void load();
-usePolling(load, () =>
+usePolling(refresh, () =>
   Boolean(
     data.value?.tree.concepts.some(
       ({ content_state }) => content_state === "writing"
