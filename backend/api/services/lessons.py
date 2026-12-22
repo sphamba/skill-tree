@@ -32,7 +32,7 @@ from api.models.lesson import (
 from api.models.types import Content
 from api.services.drawings import draw
 from api.services.extraction import DOCUMENT_IS_DATA, image_url
-from api.services.llm import InvalidAnswerError, ask
+from api.services.llm import InvalidAnswerError, Latex, ask
 from api.services.references import copy_reference
 from api.services.writer import ConceptContext, call_limit, load_context
 
@@ -148,7 +148,7 @@ OTHER_LINK = re.compile(r"\]\((?:https?:|www\.|mailto:)|\]\(concept:(?!\d+\))")
 class NewIllustration(Content):
     kind: Literal["picture", "equation", "diagram"]
     picture: int | None
-    equation: str | None
+    equation: Latex | None
     diagram: str | None
     alt: str
 
@@ -306,8 +306,6 @@ def _convert_text(text: str, concept_ids: Collection[int | None]) -> str:
         raise ValueError("The text is empty.")
     if (words := len(text.split())) > MAX_WORDS:
         raise ValueError(f"The text has {words} words. The maximum is 120.")
-    if re.search(r"[\b\f\t\r]", text):
-        raise ValueError("In JSON, write each backslash of LaTeX two times.")
     if OTHER_LINK.search(text):
         raise ValueError("Write links only as [words](concept:key).")
     return text
@@ -348,8 +346,6 @@ def _convert_illustration(
         braces = re.sub(r"\\.", "", latex)
         if not latex or braces.count("{") != braces.count("}") or "$" in braces:
             raise ValueError("`equation` must be one LaTeX equation without $ signs.")
-        if re.search(r"[\b\f\t\r]", latex):
-            raise ValueError("In JSON, write each backslash of LaTeX two times.")
         return EquationIllustration(latex=latex, alt=alt)
     if not (item.diagram or "").strip():
         raise ValueError("`diagram` is empty.")

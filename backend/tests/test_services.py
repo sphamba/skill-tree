@@ -1,11 +1,12 @@
 import json
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from functools import partial
 from typing import Any, get_args
 
 import httpx2
 import pytest
-from openai import AsyncOpenAI, RateLimitError
+from openai import APIConnectionError, AsyncOpenAI, RateLimitError
+from pydantic import BaseModel
 
 from api.config import ConfigurationError
 from api.services import llm, openai_client, reranker
@@ -236,6 +237,90 @@ async def test_busy_llm_service(
         text = await complete([{"role": "user", "content": "Hi"}], role=role)
         assert text == "Hello"
     assert len(requests) == calls
+
+
+class CutStream(httpx2.AsyncByteStream):
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        yield completion("Hel").partition(b"\n\n")[0] + b"\n\n"
+        raise httpx2.ReadError("The connection stopped.")
+
+
+@pytest.mark.parametrize("cut", [CutStream(), b"data: {oops\n\n", b"data: 1\n\n"])
+@pytest.mark.parametrize(
+    ("role", "failures", "calls"),
+    [("reader", 2, 3), ("reader", 3, 3), ("scorer", 1, 1)],
+)
+async def test_stream_that_stops(
+    monkeypatch: pytest.MonkeyPatch,
+    role: llm.Role,
+    cut: bytes | CutStream,
+    failures: int,
+    calls: int,
+) -> None:
+    monkeypatch.setenv("LLM_ENDPOINT", "http://llm.test/v1")
+    monkeypatch.setenv("LLM_MODEL", "test-model")
+    requests: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        if len(requests) > failures:
+            return httpx2.Response(200, content=completion("Hello"))
+        if isinstance(cut, bytes):
+            return httpx2.Response(200, content=cut)
+        return httpx2.Response(200, stream=cut)
+
+    http_client = httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
+    monkeypatch.setattr(
+        openai_client, "AsyncOpenAI", partial(AsyncOpenAI, http_client=http_client)
+    )
+    messages: list[Any] = [{"role": "user", "content": "Hi"}]
+    if failures < calls:
+        assert await complete(messages, role=role) == "Hello"
+    else:
+        error = InvalidAnswerError if isinstance(cut, bytes) else APIConnectionError
+        with pytest.raises(error):
+            await complete(messages, role=role)
+    assert len(requests) == calls
+
+
+class TextAnswer(BaseModel):
+    texts: list[str]
+
+
+@pytest.mark.parametrize(
+    ("text", "valid"),
+    [
+        ("First.\n\nnu and\ne.g. this\r\n- item $x$ and $\\nu$", True),
+        ("It costs $5.\n\nIt has\ne and $x$", True),
+        ("It costs $5 now.\ne.g. $6", True),
+        ("$$\n\\begin{aligned}\na &= 1 \\\\\nu &= 2\n\\end{aligned}\n$$", True),
+        ("$$\ne = mc^2\n$$", True),
+        ("$\frac{1}{2}$", False),
+        ("$\theta$", False),
+        ("$\beta$", False),
+        ("$\rho$", False),
+        ("$\nabla f$", False),
+        ("$a \neq b$", False),
+        ("$a \ne b$", False),
+        ("$$\nabla f = 0\n$$", False),
+        ("a\0b", False),
+    ],
+)
+async def test_damaged_latex_is_corrected(
+    monkeypatch: pytest.MonkeyPatch, text: str, valid: bool
+) -> None:
+    answers = [json.dumps({"texts": ["", item]}) for item in (text, "Corrected")]
+    prompts = []
+
+    async def fake(messages: list[Any], **_: object) -> str:
+        prompts.append(str(messages[-1:]))
+        return answers.pop(0)
+
+    monkeypatch.setattr(llm, "complete", fake)
+    result = await llm.ask([], TextAnswer, lambda answer: answer.texts, role="writer")
+    assert result == ["", text if valid else "Corrected"]
+    if not valid:
+        assert "write each backslash of LaTeX two times" in prompts[1]
 
 
 async def test_services_without_configuration() -> None:

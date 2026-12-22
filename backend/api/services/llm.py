@@ -1,12 +1,14 @@
+import json
 import logging
-from collections.abc import Callable, Iterable
-from typing import Literal, cast
+import re
+from collections.abc import AsyncIterable, Callable, Iterable, Iterator
+from typing import Annotated, Literal, cast
 
-from openai import RateLimitError, omit
-from openai.types.chat import ChatCompletionMessageParam
+from openai import APIError, RateLimitError, omit
+from openai.types.chat import ChatCompletionChunk, ChatCompletionMessageParam
 from openai.types.chat.completion_create_params import ResponseFormat
 from openai.types.shared_params import ReasoningEffort
-from pydantic import BaseModel
+from pydantic import AfterValidator, BaseModel
 
 from api.config import get_settings
 from api.services.openai_client import MAX_RETRIES, openai_client
@@ -17,6 +19,8 @@ MAX_ATTEMPTS = 3
 # A busy service can refuse a call for minutes, while it does the calls of other users.
 # Each round has all the retries of the library, which is approximately 45 seconds.
 BUSY_ROUNDS = 15
+# The library does not repeat a call that stops after the start of its stream.
+STREAM_ATTEMPTS = 3
 
 type Role = Literal["reader", "orchestrator", "writer", "recipe", "scorer"]
 
@@ -43,11 +47,11 @@ async def complete(
     model = model or settings.require("llm_model")
     effort = effort or settings.llm_effort
     # A learner waits for the scorer, so it must fail fast.
-    max_retries, rounds = (2, 1) if role == "scorer" else (MAX_RETRIES, BUSY_ROUNDS)
-    text, finish_reason = "", None
+    max_retries, rounds, streams = (
+        (2, 1, 1) if role == "scorer" else (MAX_RETRIES, BUSY_ROUNDS, STREAM_ATTEMPTS)
+    )
     async with openai_client(endpoint, api_key, max_retries) as client:
         while True:
-            rounds -= 1
             try:
                 # A stream sends data immediately. Without it, a gateway can stop a
                 # long call.
@@ -59,28 +63,102 @@ async def complete(
                     stream=True,
                     stream_options={"include_usage": True},
                 )
-                break
             except RateLimitError:
+                rounds -= 1
                 if not rounds:
                     raise
                 logger.info("The LLM service is busy. The %s waits.", role)
+                continue
+            try:
+                text, finish_reason = await _read(chunks, f"{model} ({role})")
+                break
+            except (APIError, InvalidAnswerError) as error:
+                streams -= 1
+                if not streams:
+                    raise
+                logger.info("The stream for the %s stopped: %s", role, error)
+    if finish_reason == "length":
+        raise InvalidAnswerError("The answer of the LLM is too long.")
+    if not text:
+        raise InvalidAnswerError("The LLM returned no text.")
+    return text
+
+
+async def _read(
+    chunks: AsyncIterable[ChatCompletionChunk], name: str
+) -> tuple[str, str]:
+    """Return the text and the finish reason of a stream."""
+    text, finish_reason = "", None
+    try:
         async for chunk in chunks:
             if usage := chunk.usage:
                 logger.info(
-                    "%s (%s): %d input and %d output tokens",
-                    model,
-                    role,
+                    "%s: %d input and %d output tokens",
+                    name,
                     usage.prompt_tokens,
                     usage.completion_tokens,
                 )
             for choice in chunk.choices:
                 text += choice.delta.content or ""
                 finish_reason = choice.finish_reason or finish_reason
-    if finish_reason == "length":
-        raise InvalidAnswerError("The answer of the LLM is too long.")
-    if not text or finish_reason is None:
-        raise InvalidAnswerError("The LLM returned no text, or only a part of it.")
-    return text
+    except (ValueError, TypeError, AttributeError) as error:
+        # The library does not validate the events.
+        raise InvalidAnswerError("The LLM service sent an invalid event.") from error
+    if finish_reason is None:
+        raise InvalidAnswerError("The LLM returned only a part of its answer.")
+    return text, finish_reason
+
+
+# A single backslash before b, f, n, r or t in JSON makes one of these characters.
+CONTROL_CHARACTER = re.compile(r"[\x00-\x09\x0b\x0c\x0e-\x1f]|\r(?!\n)")
+FORMULA = re.compile(r"(?<!\\)(\$\$?)(.+?)(?<!\\)\1(?!\d)", re.DOTALL)
+# The names of the LaTeX commands that start with n, without this letter
+BROKEN_COMMAND = re.compile(
+    r"\n(?:abla|atural|cong|earrow|eg|eq|exists|geq|geqslant|gtr|[Ll]eftarrow"
+    r"|[Ll]eftrightarrow|leq|leqslant|less|mid|olimits|onumber|ot|otin|parallel|prec"
+    r"|preceq|[Rr]ightarrow|sim|subseteq|succ|succeq|supseteq|warrow)(?![A-Za-z])"
+)
+# \ne, \ni and \nu look like a new line with a variable.
+BROKEN_SHORT_COMMAND = re.compile(r"\n[eiu](?![A-Za-z])")
+BACKSLASH_PROBLEM = "In JSON, write each backslash of LaTeX two times."
+
+
+def check_formula(latex: str) -> str:
+    has_lines = r"\begin{" in latex or latex[:1] == latex[-1:] == "\n"
+    if BROKEN_COMMAND.search(latex) or (
+        not has_lines and BROKEN_SHORT_COMMAND.search(latex)
+    ):
+        raise ValueError(
+            f"The formula {latex!r} has a line break in a command. {BACKSLASH_PROBLEM}"
+        )
+    return latex
+
+
+Latex = Annotated[str, AfterValidator(check_formula)]
+"""A formula without $ signs in an LLM answer."""
+
+
+def _texts(value: object) -> Iterator[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict | list):
+        for item in value.values() if isinstance(value, dict) else value:
+            yield from _texts(item)
+
+
+def check_texts(answer: object) -> None:
+    """Refuse JSON texts with control characters, which are usually damaged LaTeX."""
+    for text in _texts(answer):
+        if match := CONTROL_CHARACTER.search(text):
+            part = text[max(0, match.start() - 10) : match.end() + 10]
+            raise ValueError(
+                f"The text {part!r} has a control character. {BACKSLASH_PROBLEM} "
+                "Do not use tabs."
+            )
+        for sign, formula in FORMULA.findall(text):
+            # An amount of money in one paragraph can look like the start of a formula.
+            if sign == "$$" or "\n\n" not in formula:
+                check_formula(formula)
 
 
 async def ask[T: BaseModel, R](
@@ -109,7 +187,9 @@ async def ask[T: BaseModel, R](
     for _ in range(MAX_ATTEMPTS):
         text = await complete(conversation, role=role, response_format=response_format)
         try:
-            return accept(answer_type.model_validate_json(text))
+            answer = answer_type.model_validate_json(text)
+            check_texts(json.loads(text))
+            return accept(answer)
         except ValueError as error:
             problem = str(error)
         logger.info("The LLM must correct its answer: %s", problem)

@@ -9,7 +9,7 @@ from api.models.source import TextBox
 from api.models.types import Content
 from api.services.conversion import ConvertedPage
 from api.services.extraction import DOCUMENT_IS_DATA, image_url
-from api.services.llm import InvalidAnswerError, ask
+from api.services.llm import InvalidAnswerError, Latex, ask
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +30,7 @@ Return each key one time.
 
 class Formula(Content):
     key: str
-    latex: str
+    latex: Latex
 
 
 class FormulaAnswer(Content):

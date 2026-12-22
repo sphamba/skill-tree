@@ -66,7 +66,7 @@ async def test_latex_replaces_only_the_formulas(
     assert not answers
 
 
-@pytest.mark.parametrize("latex", ["", "$x$", "x^{2", r"\begin{cases} 1"])
+@pytest.mark.parametrize("latex", ["", "$x$", "x^{2", r"\begin{cases} 1", "\nu"])
 async def test_invalid_latex_keeps_the_raw_text(
     answers: list[dict[str, str]], tmp_path: Path, latex: str
 ) -> None:

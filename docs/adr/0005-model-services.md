@@ -23,6 +23,8 @@ The application must work with different model providers, hosted or local.
 - The LLM service sends its answer as a stream. In a test with a hosted service, calls without a stream failed after 120 seconds with the status 504, and calls with a stream continued for more than 160 seconds.
 - Structured answers use the `json_schema` response format. The code also validates them, because not all servers enforce the schema.
 - A call waits and tries again for approximately 45 seconds after a connection error, a timeout, or the status 5xx. After the status 429 (busy), it tries again for up to approximately 10 minutes. The scorer tries again only two times, because the learner waits.
+- If a stream stops before its end or has an invalid event, the application makes the full call again, for a maximum of three calls. The scorer does not do this.
+- `ask()` refuses control characters and tabs in the texts of an answer, and line breaks in the name of a LaTeX command. They show that the LLM wrote a backslash of LaTeX only one time in JSON, for example `\frac` as a form feed and `rac`. PostgreSQL also refuses U+0000. The LLM gets the problem and corrects its answer.
 - The embedding service uses the `openai` library. The texts go in batches of 32, and some batches run at the same time. It rejects vectors that do not have 4096 dimensions.
 - The reranker service sends an HTTP request in the Cohere and Jina format, because the `openai` library has no rerank function.
 - All variables are optional. A call to a service without configuration raises an error.
@@ -31,6 +33,7 @@ The application must work with different model providers, hosted or local.
 
 - Contributors can start the application without a model provider.
 - The LLM server must support streams.
+- At the start of a line in a block equation, the code cannot see the difference between a damaged `\nu`, `\ne` or `\ni` and a variable. It accepts the text.
 - The embedding model must return 4096 dimensions. A different size needs a code change and a migration.
 - The reader, the writer and the scorer need an LLM that accepts images.
 - If `LLM_EFFORT` has a value, a role cannot omit the effort. It can only use a different value.
