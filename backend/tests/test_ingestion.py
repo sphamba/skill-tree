@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 from collections.abc import AsyncIterator, Callable, Iterable
 from pathlib import Path
 from typing import Any
@@ -99,7 +100,6 @@ EMPTY_CHANGES: dict[str, Any] = {
     "ignored": [],
 }
 EMPTY_REVISION: dict[str, Any] = {
-    "themes": [],
     "updates": [],
     "merges": [],
     "removed": [],
@@ -109,7 +109,7 @@ EMPTY_REVISION: dict[str, Any] = {
 def answer(kind: str, prompt: str) -> dict[str, Any]:
     """A small model: page 1 has the concept Set, pages 3 and 4 have Map."""
     if kind == "PageAnswer":
-        title = "Set" if "blocks of page 1:" in prompt else "Map"
+        title = "Set" if "Page 1, text blocks:" in prompt else "Map"
         exercise = {**question(1), "concept": title, "blocks": [0], "images": []}
         del exercise["passages"]
         return {
@@ -138,6 +138,9 @@ def answer(kind: str, prompt: str) -> dict[str, Any]:
         if "maximum of 1" in prompt:
             return EMPTY_REVISION | {"merges": [{"into": "nc3", "merged": ["nc1"]}]}
         return EMPTY_REVISION
+    if kind == "Themes":
+        keys = re.findall(r"\[(nc\d+)\]", prompt)
+        return {"themes": [{"title": "Basics", "concepts": keys}]}
     if kind == "ExerciseAnswer":
         count = int(prompt.partition("Number of exercises: ")[2][0])
         return {"exercises": [question(number) for number in range(1, count + 1)]}
@@ -163,6 +166,7 @@ ROLES = {
     "PageAnswer": "reader",
     "PageChanges": "orchestrator",
     "Revision": "orchestrator",
+    "Themes": "orchestrator",
     "ConceptDescription": "writer",
     "ExerciseAnswer": "writer",
     "LessonAnswer": "writer",
@@ -205,6 +209,9 @@ def model(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> FakeModel:
     (tmp_path / "page.png").write_bytes(b"image")
     monkeypatch.setattr(llm, "complete", fake.complete)
     monkeypatch.setattr(ingestion, "embed", embed)
+    # One page in each call
+    monkeypatch.setattr(extraction, "GROUP_CHARACTERS", 1)
+    monkeypatch.setattr(ingestion, "BATCH_ITEMS", 1)
     return fake
 
 
@@ -363,7 +370,7 @@ async def test_condense_and_reject(model: FakeModel, ids: tuple[int, int]) -> No
     await ingestion.run(ingestion_id)
     row = await load(ingestion_id)
     assert row.step == IngestionStep.REVIEW
-    assert model.calls == ["Revision", "ConceptDescription"]
+    assert model.calls == ["Revision", "Themes", "ConceptDescription"]
     assert list(row.draft.concepts) == ["nc3"]
     assert [item.concept for item in row.draft.exercises] == ["nc3"]
 
@@ -374,12 +381,186 @@ async def test_condense_and_reject(model: FakeModel, ids: tuple[int, int]) -> No
     assert await ingest(ids) != ingestion_id
 
 
+def all_pages(kind: str, prompt: str) -> dict[str, Any]:
+    """The answers for groups: each page with text explains the concept of its name."""
+    names = {1: "Set", 3: "Map", 4: "Rule"}
+    if kind == "PageAnswer":
+        found = [name for page, name in names.items() if f"Page {page}, text" in prompt]
+        concepts = [page_concept(name, blocks=[i]) for i, name in enumerate(found)]
+        return {"concepts": concepts, "exercises": []}
+    if kind == "PageChanges":
+        found = [name for name in names.values() if f"] {name}: About" in prompt]
+        found = [name for name in found if f"] {name}\\n" not in prompt]
+        new = [
+            {**new_concept(f"x{i}", name), "page_concepts": [f"p{i}"]}
+            for i, name in enumerate(found, 1)
+        ]
+        return EMPTY_CHANGES | {"new_concepts": new}
+    return answer(kind, prompt)
+
+
+@pytest.fixture
+def groups(monkeypatch: pytest.MonkeyPatch, model: FakeModel) -> FakeModel:
+    """A model that reads all pages in one call."""
+    monkeypatch.setattr(extraction, "GROUP_CHARACTERS", 100_000)
+    monkeypatch.setattr(ingestion, "BATCH_ITEMS", 100)
+    model.answer = all_pages
+    return model
+
+
+async def find_references(row: Ingestion) -> list[tuple[str, int, str]]:
+    """Return the title, the page and the text of each reference."""
+    async with new_session() as session:
+        return [
+            (
+                concept.title,
+                reference.page_number,
+                (await session.get_one(SourcePart, reference.source_part_id)).text[
+                    reference.start or 0 :
+                ][: reference.length],
+            )
+            for concept in row.draft.concepts.values()
+            for reference in concept.references
+        ]
+
+
+EXACT_REFERENCES = [("Set", 1, PAGES[0]), ("Map", 3, PAGES[2]), ("Rule", 4, PAGES[3])]
+
+
+async def test_group_of_pages_keeps_exact_references(
+    groups: FakeModel, ids: tuple[int, int]
+) -> None:
+    ingestion_id = await ingest(ids)
+    row = await load(ingestion_id)
+    assert row.step == IngestionStep.REVIEW
+    assert groups.calls[:2] == ["PageAnswer", "PageChanges"]
+    assert groups.calls.count("PageAnswer") == 1
+    assert await find_references(row) == EXACT_REFERENCES
+    async with new_session() as session:
+        pages = await session.exec(
+            select(IngestionPage).order_by(col(IngestionPage.source_part_id))
+        )
+        results = [page.result for page in pages]
+    assert [len(result.concepts) for result in results if result] == [1, 0, 1, 1]
+
+
+async def test_blocks_of_two_pages_make_two_references(
+    groups: FakeModel, ids: tuple[int, int]
+) -> None:
+    def cite_all(kind: str, prompt: str) -> dict[str, Any]:
+        if kind == "PageAnswer":
+            return {"concepts": [page_concept("Set", blocks=[0, 1])], "exercises": []}
+        return all_pages(kind, prompt)
+
+    groups.answer = cite_all
+    row = await load(await ingest(ids))
+    expected = [("Set", 1, PAGES[0]), ("Set", 3, PAGES[2])]
+    assert await find_references(row) == expected
+
+
+async def test_failed_group_is_split(groups: FakeModel, ids: tuple[int, int]) -> None:
+    def cite_missing_block(kind: str, prompt: str) -> dict[str, Any]:
+        result = all_pages(kind, prompt)
+        if kind == "PageAnswer" and "Page 4, text blocks:" in prompt:
+            result["concepts"][-1]["blocks"] = [9]
+        return result
+
+    groups.answer = cite_missing_block
+    row = await load(await ingest(ids))
+    assert row.step == IngestionStep.REVIEW
+    assert await find_references(row) == EXACT_REFERENCES[:2]
+    async with new_session() as session:
+        failed = await session.exec(
+            select(SourcePart.page_number)
+            .join(IngestionPage)
+            .where(col(IngestionPage.error).is_not(None))
+        )
+        assert failed.all() == [4]
+
+
+async def test_failed_batch_of_results_is_split(
+    groups: FakeModel, ids: tuple[int, int]
+) -> None:
+    def forget(kind: str, prompt: str) -> dict[str, Any]:
+        if kind == "PageChanges" and "[p2]" in prompt:
+            return EMPTY_CHANGES
+        return all_pages(kind, prompt)
+
+    groups.answer = forget
+    row = await load(await ingest(ids))
+    assert (row.step, row.error) == (IngestionStep.REVIEW, None)
+    assert await find_references(row) == EXACT_REFERENCES
+    # Three results, then page 1, then pages 3 and 4, then each of them
+    assert groups.calls.count("PageChanges") == 2 * llm.MAX_ATTEMPTS + 3
+
+
+async def test_resume_uses_the_saved_results_of_a_group(
+    groups: FakeModel, ids: tuple[int, int]
+) -> None:
+    def fail_to_add(kind: str, prompt: str) -> dict[str, Any]:
+        if kind == "PageChanges":
+            raise APIConnectionError(request=httpx2.Request("POST", "http://llm.test"))
+        return all_pages(kind, prompt)
+
+    groups.answer = fail_to_add
+    ingestion_id = await ingest(ids)
+    row = await load(ingestion_id)
+    assert (row.step, row.draft.concepts) == (IngestionStep.READING, {})
+
+    groups.answer = all_pages
+    groups.calls.clear()
+    async with new_session() as session:
+        await ingestion.resume(session, ingestion_id)
+    await ingestion.run(ingestion_id)
+    assert groups.calls == [
+        "PageChanges",
+        "Revision",
+        "Themes",
+        *["ConceptDescription"] * 3,
+    ]
+    assert await find_references(await load(ingestion_id)) == EXACT_REFERENCES
+
+
+async def test_parallel_sections_make_one_concept_for_one_title(
+    model: FakeModel, ids: tuple[int, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ingestion, "MIN_SECTION_GROUPS", 1)
+
+    def same_title(kind: str, prompt: str) -> dict[str, Any]:
+        if kind == "PageAnswer":
+            return {"concepts": [page_concept("Set")], "exercises": []}
+        if kind == "PageChanges":
+            return EMPTY_CHANGES | {"new_concepts": [new_concept("x1", "Set")]}
+        return answer(kind, prompt)
+
+    model.answer = same_title
+    ingestion_id = await ingest(ids)
+    row = await load(ingestion_id)
+    assert (row.step, row.error) == (IngestionStep.REVIEW, None)
+    references = await find_references(row)
+    assert sorted(references) == [("Set", n, PAGES[n - 1]) for n in (1, 3, 4)]
+    async with new_session() as session:
+        assert all((await session.exec(select(IngestionPage.in_draft))).all())
+
+
+async def test_many_failures_stop_the_reading(
+    model: FakeModel, ids: tuple[int, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("INGESTION_PARALLEL_CALLS", "1")
+    get_settings.cache_clear()
+    monkeypatch.setattr(ingestion, "MAX_FAILURES", 1)
+    model.answer = lambda kind, prompt: {}
+    row = await load(await ingest(ids))
+    assert (row.step, bool(row.error)) == (IngestionStep.READING, True)
+    assert model.calls.count("PageAnswer") < 3 * llm.MAX_ATTEMPTS
+
+
 async def test_failed_page_can_be_read_again(
     model: FakeModel, ids: tuple[int, int]
 ) -> None:
     def cite_missing_block(kind: str, prompt: str) -> dict[str, Any]:
         result = answer(kind, prompt)
-        if kind == "PageAnswer" and "blocks of page 4:" in prompt:
+        if kind == "PageAnswer" and "Page 4, text blocks:" in prompt:
             result["concepts"][0]["blocks"] = [9]
         return result
 
@@ -401,6 +582,7 @@ async def test_failed_page_can_be_read_again(
         "PageAnswer",
         "PageChanges",
         "Revision",
+        "Themes",
         "ConceptDescription",
     ]
     row = await load(ingestion_id)
@@ -428,7 +610,12 @@ async def test_service_error_pauses_and_keeps_the_work(
     async with new_session() as session:
         await ingestion.resume(session, ingestion_id)
     await ingestion.run(ingestion_id)
-    assert model.calls == ["PageChanges", "Revision", *["ConceptDescription"] * 2]
+    assert model.calls == [
+        "PageChanges",
+        "Revision",
+        "Themes",
+        *["ConceptDescription"] * 2,
+    ]
     assert (await load(ingestion_id)).step == IngestionStep.REVIEW
 
 

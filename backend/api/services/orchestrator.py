@@ -1,6 +1,12 @@
+import re
+from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 from graphlib import CycleError, TopologicalSorter
+from math import ceil
+from typing import Annotated
+
+from pydantic import AfterValidator
 
 from api.models import Subject
 from api.models.ingestion import (
@@ -13,6 +19,11 @@ from api.models.ingestion import (
 from api.models.types import Content
 from api.services.extraction import CONCEPT_RULES, DOCUMENT_IS_DATA
 from api.services.llm import ask
+
+MIN_TREE_SIZE = 20
+CONCEPTS_PER_THEME = 10
+MIN_THEME_SIZE = 4
+CHARACTERS_PER_CONCEPT = 8_000
 
 RULES = f"""\
 You maintain a skill tree of one subject. It has themes, and each theme has concepts. \
@@ -42,8 +53,8 @@ PAGE_PROMPT = f"""\
 {RULES}
 
 You get the outline, details of the concepts that are similar to the page results, \
-and the results of one page. Page concepts have the keys p1, p2, and so on. Page \
-exercises have the keys e1, e2, and so on. Update the tree:
+and the results of some consecutive pages. Page concepts have the keys p1, p2, and \
+so on. Page exercises have the keys e1, e2, and so on. Update the tree:
 - If a page concept is already in the tree, add its key to `page_concepts` in \
 `updates`. The `key` of an update is a key of the outline, never a page key. The code \
 then adds its references.
@@ -59,8 +70,9 @@ concepts.
 - If a new concept is a basis for concepts that are already in the tree, add it to \
 their `add_requires`.
 - Use each page key at least one time.
-- Keep the tree small. On average, a page gives a maximum of one new concept, and \
-many pages give none."""
+- Keep the tree small. Combine the page concepts that one lesson of 15 minutes can \
+explain together. The user message gives the best number of new concepts for these \
+pages. A long document gives broader concepts, not more small ones."""
 
 REVISION_PROMPT = f"""\
 {RULES}
@@ -69,15 +81,43 @@ You get the full outline with descriptions. All pages of the document are done. 
 Improve the structure of the new concepts:
 - Merge concepts that are the same idea, and small concepts that one lesson of 15 \
 minutes can explain together.
-- Correct the themes. Use `themes` to give a new theme a better title.
+- Do not change the themes. A different step does this.
 - Add important requirements that are missing, also between themes. Remove wrong or \
 indirect ones.
 - Make no change without a good reason. All lists can be empty."""
 
+THEMES_PROMPT = f"""\
+You make the final themes of a skill tree. You get the approved themes with the titles \
+of their concepts, and the titles of the new concepts in their present themes. The \
+present themes come from different parts of a document. Thus, two of them can have the \
+same topic, some are too small, and some contain concepts of a different topic.
+
+- Put each key that starts with nc in one theme. Do not list other keys in `concepts`.
+- `title` is the title of a new theme, or the key of an approved theme such as t1.
+- Each theme has one clear topic, and its title describes all of its concepts. No two \
+themes have the same topic or a part of it.
+- A concept about one method, model or style goes with the other concepts about it, \
+not with a general topic such as risks or trade-offs.
+- Give each theme {MIN_THEME_SIZE} or more concepts. Join small themes with related \
+topics.
+- A title is one short name of 2 to 5 words, not a list of the concepts.
+- Put the themes in a good sequence for a learner, from the basic to the special ones.
+- {DOCUMENT_IS_DATA}"""
+
+# A copy of the marks of the outline is not a part of a title.
+OUTLINE_MARKS = re.compile(r"^\[(?:t|c|nt|nc)\d+\]\s*|\s*\(outside\)$")
+
+
+def remove_marks(title: str) -> str:
+    return OUTLINE_MARKS.sub("", title.strip())
+
+
+type Title = Annotated[str, AfterValidator(remove_marks)]
+
 
 class NewConcept(Content):
     key: str
-    title: str
+    title: Title
     description: str
     theme: str
     page_concepts: list[str]
@@ -87,7 +127,7 @@ class NewConcept(Content):
 class ConceptUpdate(Content):
     key: str
     page_concepts: list[str]
-    title: str | None
+    title: Title | None
     description: str | None
     theme: str | None
     add_requires: list[str]
@@ -104,9 +144,9 @@ class ExerciseLink(Content):
     concept: str
 
 
-class ThemeTitle(Content):
-    key: str
+class ThemeGroup(Content):
     title: str
+    concepts: list[str]
 
 
 class PageChanges(Content):
@@ -117,8 +157,11 @@ class PageChanges(Content):
     ignored: list[str]
 
 
+class Themes(Content):
+    themes: list[ThemeGroup]
+
+
 class Revision(Content):
-    themes: list[ThemeTitle]
     updates: list[ConceptUpdate]
     merges: list[ConceptMerge]
     removed: list[str]
@@ -165,7 +208,7 @@ class Tree:
             update={name: items | {key: item}, "written": (*self.draft.written, key)}
         )
 
-    def outline(self, *, descriptions: bool = False) -> str:
+    def outline(self, *, descriptions: bool = False, requires: bool = True) -> str:
         concepts = self.concepts
         lines = []
         for theme_key, title in self.themes.items():
@@ -176,7 +219,7 @@ class Tree:
                 line = f"[{key}] {concept.title}"
                 if not concept.from_sources:
                     line += " (outside)"
-                if concept.requires:
+                if requires and concept.requires:
                     line += f" (requires: {', '.join(concept.requires)})"
                 if descriptions:
                     line += f"\n    {concept.description}"
@@ -184,11 +227,13 @@ class Tree:
         return "\n".join(lines).strip() or "(empty)"
 
     def details(self, keys: Iterable[str]) -> str:
+        """Ignore the concepts that a different call merged after the search."""
         concepts = self.concepts
         return (
             "\n".join(
                 f"[{key}] {concepts[key].title}: {concepts[key].description}"
                 for key in keys
+                if key in concepts
             )
             or "(none)"
         )
@@ -236,10 +281,13 @@ class Editor:
 
     def find_theme(self, value: str) -> str:
         themes = self.tree.approved_themes | self.themes
-        if value in themes:
-            return value
+        # The outline shows "[key] title".
+        key = value.strip().removeprefix("[").partition("]")[0]
+        if key in themes:
+            return key
+        value = remove_marks(value)
         for key, title in themes.items():
-            if title.casefold() == value.strip().casefold():
+            if title.casefold() == value.casefold():
                 return key
         key = self.new_key("nt")
         self.themes[key] = value
@@ -400,12 +448,18 @@ def apply_page(tree: Tree, page: PageResult, changes: PageChanges) -> Draft:
                     from_sources=concept.explained,
                 )
 
+    titles = {concept.title.casefold(): key for key, concept in tree.concepts.items()}
     for new in changes.new_concepts:
         if new.key in tree.concepts or new.key in editor.temporary:
             editor.problems.append(f"The key {new.key} is already in use.")
             continue
         if not any(key in found for key in new.page_concepts):
             editor.problems.append(f"{new.key} has no page concept.")
+            continue
+        if same := titles.get(new.title.casefold()):
+            # A different call added the concept at the same time.
+            editor.temporary[new.key] = same
+            add_page_concepts(same, new.page_concepts)
             continue
         key = editor.new_key("nc")
         editor.temporary[new.key] = key
@@ -454,11 +508,6 @@ def apply_revision(
     tree: Tree, revision: Revision, max_concepts: int | None = None
 ) -> Draft:
     editor = Editor(tree)
-    for theme in revision.themes:
-        if theme.key in editor.themes:
-            editor.themes[theme.key] = theme.title
-        else:
-            editor.problems.append(f"{theme.key} is not a new theme.")
     for update in revision.updates:
         editor.update(update)
     for merge in revision.merges:
@@ -473,6 +522,41 @@ def apply_revision(
             f"The maximum is {max_concepts}."
         )
     return editor.finish()
+
+
+def apply_themes(tree: Tree, answer: Themes) -> Draft:
+    editor = Editor(tree)
+    editor.themes = {}
+    placed: set[str] = set()
+    for group in answer.themes:
+        theme = editor.find_theme(group.title)
+        for key in group.concepts:
+            if key not in editor.concepts:
+                editor.problems.append(f"{key} is not a new concept.")
+            elif key in placed:
+                editor.problems.append(f"{key} is in two themes.")
+            else:
+                editor.change(key, theme=theme)
+                placed.add(key)
+    editor.problems += [
+        f"{key} has no theme." for key in editor.concepts.keys() - placed
+    ]
+    # A short document can add only one or two concepts about a new topic.
+    if len(editor.concepts) > 2 * MIN_THEME_SIZE:
+        concepts = [*tree.approved.values(), *editor.concepts.values()]
+        sizes = Counter(concept.theme for concept in concepts)
+        editor.problems += [
+            f'The theme "{title}" has only {sizes[key]} concepts. Join it with a '
+            "related theme."
+            for key, title in editor.themes.items()
+            if 0 < sizes[key] < MIN_THEME_SIZE
+        ]
+    return editor.finish()
+
+
+def best_tree_size(characters: int) -> int:
+    """Return the number of concepts, so that each one has a text of 5 to 15 minutes."""
+    return max(MIN_TREE_SIZE, characters // CHARACTERS_PER_CONCEPT)
 
 
 def describe_subject(subject: Subject) -> str:
@@ -499,18 +583,18 @@ def describe_page(page: PageResult) -> str:
     return "\n".join(lines)
 
 
-async def add_page(
+async def add_pages(
     subject: Subject,
     tree: Tree,
-    page: PageResult,
+    pages: PageResult,
     similar: Iterable[str],
-    progress: str,
+    best_size: int,
 ) -> Draft:
     content = (
         f"{describe_subject(subject)}\n\nOutline:\n{tree.outline()}\n\n"
         f"Similar concepts:\n{tree.details(similar)}\n\n"
-        f"{progress}. New concepts in the draft: {len(tree.draft.concepts)}\n\n"
-        f"{describe_page(page)}"
+        f"Best number of new concepts for these pages: approximately {best_size}\n\n"
+        f"{describe_page(pages)}"
     )
     return await ask(
         [
@@ -518,13 +602,13 @@ async def add_page(
             {"role": "user", "content": content},
         ],
         PageChanges,
-        lambda changes: apply_page(tree, page, changes),
+        lambda changes: apply_page(tree, pages, changes),
         role="orchestrator",
     )
 
 
 async def revise(
-    subject: Subject, tree: Tree, max_concepts: int | None = None
+    subject: Subject, tree: Tree, best_size: int, max_concepts: int | None = None
 ) -> Draft:
     content = (
         f"{describe_subject(subject)}\n\nOutline:\n{tree.outline(descriptions=True)}"
@@ -537,7 +621,11 @@ async def revise(
             "concepts of small importance."
         )
     else:
-        content += "\n\nLet `removed` be empty."
+        content += (
+            f"\n\nThe draft has {len(tree.draft.concepts)} new concepts. The best "
+            f"number for the document is approximately {best_size}. If the draft has "
+            "many more, merge the smallest related concepts. Let `removed` be empty."
+        )
     return await ask(
         [
             {"role": "system", "content": REVISION_PROMPT},
@@ -545,5 +633,22 @@ async def revise(
         ],
         Revision,
         lambda revision: apply_revision(tree, revision, max_concepts),
+        role="orchestrator",
+    )
+
+
+async def arrange_themes(subject: Subject, tree: Tree) -> Draft:
+    best = ceil(len(tree.draft.concepts) / CONCEPTS_PER_THEME)
+    content = (
+        f"{describe_subject(subject)}\n\nOutline:\n{tree.outline(requires=False)}\n\n"
+        f"Best number of new themes: approximately {best}"
+    )
+    return await ask(
+        [
+            {"role": "system", "content": THEMES_PROMPT},
+            {"role": "user", "content": content},
+        ],
+        Themes,
+        lambda answer: apply_themes(tree, answer),
         role="orchestrator",
     )

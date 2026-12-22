@@ -16,10 +16,13 @@ from api.services.orchestrator import (
     NewConcept,
     PageChanges,
     Revision,
-    ThemeTitle,
+    ThemeGroup,
+    Themes,
     Tree,
     apply_page,
     apply_revision,
+    apply_themes,
+    best_tree_size,
 )
 
 
@@ -91,7 +94,7 @@ def page_changes(**values: object) -> PageChanges:
 
 
 def revision(**values: object) -> Revision:
-    empty = Revision(themes=[], updates=[], merges=[], removed=[])
+    empty = Revision(updates=[], merges=[], removed=[])
     return empty.model_copy(update=values)
 
 
@@ -228,18 +231,60 @@ def test_merge_moves_everything() -> None:
     draft = apply_revision(
         tree,
         revision(
-            themes=[ThemeTitle(key="nt1", title="Renamed")],
             merges=[ConceptMerge(into="nc1", merged=["nc2"])],
         ),
         max_concepts=2,
     )
-    assert draft.themes == {"nt1": "Renamed"}
     assert list(draft.concepts) == ["nc1", "nc3"]
     assert draft.concepts["nc1"].requires == ("c2",)
     assert draft.concepts["nc1"].references == (reference(1), reference(2))
     assert draft.concepts["nc1"].from_sources
     assert draft.concepts["nc3"].requires == ("nc1",)
     assert draft.exercises[0].concept == "nc1"
+
+
+def test_themes_get_the_new_concepts() -> None:
+    concepts = {f"nc{number}": concept(f"C{number}") for number in range(1, 10)}
+    tree = make_tree(**concepts)
+    [approved] = tree.approved_themes
+
+    def arrange(**groups: list[str]) -> Draft:
+        themes = [ThemeGroup(title=key, concepts=keys) for key, keys in groups.items()]
+        return apply_themes(tree, Themes(themes=themes))
+
+    keys = [*concepts]
+    draft = arrange(Sets=keys[4:], **{approved: keys[:4]})
+    assert list(draft.themes.values()) == ["Sets"]
+    assert [item.theme for item in draft.concepts.values()].count(approved) == 4
+    with pytest.raises(ValueError) as error:
+        arrange(Sets=[*keys[:6], "c1"], Maps=keys[5:8])
+    assert str(error.value).splitlines() == [
+        "c1 is not a new concept.",
+        "nc6 is in two themes.",
+        "nc9 has no theme.",
+        'The theme "Maps" has only 2 concepts. Join it with a related theme.',
+    ]
+
+
+def test_titles_have_no_marks_of_the_outline() -> None:
+    tree = make_tree(nc1=concept("A"))
+    changes = update("nc1", title="[nc1] Sets (outside)", theme="[nt9] New")
+    draft = apply_revision(tree, revision(updates=[ConceptUpdate(**dict(changes))]))
+    assert draft.concepts["nc1"].title == "Sets"
+    assert list(draft.themes.values()) == ["New"]
+    known = update("nc1", title="[0, 1] interval", theme="[nt1] Any")
+    draft = apply_revision(tree, revision(updates=[ConceptUpdate(**dict(known))]))
+    assert draft.concepts["nc1"].title == "[0, 1] interval"
+    assert draft.themes == tree.draft.themes
+
+
+def test_details_ignore_merged_concepts() -> None:
+    assert make_tree().details(["nc9"]) == "(none)"
+
+
+def test_tree_size_follows_the_document_size() -> None:
+    sizes = [best_tree_size(size) for size in (0, 160_000, 800_000)]
+    assert sizes == [20, 20, 100]
 
 
 def test_removal_keeps_the_path() -> None:

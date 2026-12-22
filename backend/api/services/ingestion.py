@@ -1,6 +1,8 @@
 import asyncio
 import logging
-from math import sqrt, sumprod
+from collections.abc import Iterable, Sequence
+from itertools import batched, groupby
+from math import ceil, sqrt, sumprod
 
 from openai import BadRequestError, OpenAIError, UnprocessableEntityError
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
@@ -37,17 +39,37 @@ from api.services.concepts import add_requirement
 from api.services.content import write_missing
 from api.services.conversion import ConversionError
 from api.services.embeddings import embed
-from api.services.extraction import Page, extract, make_pages
+from api.services.extraction import (
+    Page,
+    extract,
+    make_group,
+    make_pages,
+    split_pages,
+)
 from api.services.icons import add_missing_icons
 from api.services.llm import InvalidAnswerError
-from api.services.orchestrator import Tree, add_page, revise
+from api.services.orchestrator import (
+    Tree,
+    add_pages,
+    arrange_themes,
+    best_tree_size,
+    revise,
+)
 from api.services.sources import ensure_parts
 from api.services.writer import write_description
 
 logger = logging.getLogger(__name__)
 
 SIMILAR_PER_CONCEPT = 3
-MAX_SIMILAR = 12
+MAX_SIMILAR = 30
+# The number of page concepts and exercises in one call of the orchestrator.
+BATCH_ITEMS = 24
+# The sections of a long document go into the draft at the same time. Adjacent pages
+# have related concepts, so the calls of one section run one after the other.
+MAX_SECTIONS = 4
+MIN_SECTION_GROUPS = 10
+# After this number of failures without a result, the cause is not the pages.
+MAX_FAILURES = 10
 LOCK_CLASS = 1
 OPEN_STEPS = (IngestionStep.READING, IngestionStep.REVIEW, IngestionStep.CONDENSING)
 WORK_STEPS = (IngestionStep.READING, IngestionStep.CONDENSING, IngestionStep.EXERCISES)
@@ -236,11 +258,16 @@ async def _save_error(ingestion_id: int, error: str) -> None:
         await session.commit()
 
 
-async def _save_page(ingestion_id: int, part_id: int, **values: object) -> None:
+async def _save_pages(
+    ingestion_id: int, pages: Sequence[tuple[Page, PageResult | Exception]]
+) -> None:
     async with new_session() as session:
-        page = await session.get_one(IngestionPage, (ingestion_id, part_id))
-        for name, value in values.items():
-            setattr(page, name, value)
+        for page, result in pages:
+            row = await session.get_one(IngestionPage, (ingestion_id, _id(page.part)))
+            if isinstance(result, Exception):
+                row.error = str(result)
+            else:
+                row.result = result
         await session.commit()
 
 
@@ -283,60 +310,134 @@ async def _read(ingestion: Ingestion, subject: Subject) -> None:
         vectors = await _approved_vectors(session, ingestion.subject_id)
 
     limit = asyncio.Semaphore(get_settings().ingestion_parallel_calls)
+    document = make_pages(parts, images)
+    characters = sum(len(part.text) for part in parts)
+    concepts_per_character = best_tree_size(characters) / max(characters, 1)
 
-    async def read_page(page: Page) -> PageResult | Exception:
-        state = states[_id(page.part)]
-        if state.result is not None:
-            return state.result
-        async with limit:
-            try:
-                result = await extract(subject, page)
-            except PAGE_ERRORS as error:
-                return error
-        await _save_page(ingestion_id, _id(page.part), result=result)
-        return result
+    async def read(
+        pages: list[Page],
+    ) -> Sequence[tuple[Page, PageResult | Exception]]:
+        saved = [states[_id(page.part)].result for page in pages]
+        if None not in saved:
+            return [
+                (page, result)
+                for page, result in zip(pages, saved, strict=True)
+                if result
+            ]
+        try:
+            async with limit:
+                results = await extract(
+                    subject, make_group(source.title, document, pages)
+                )
+        except PAGE_ERRORS as error:
+            if len(pages) == 1:
+                return [(pages[0], error)]
+            middle = len(pages) // 2
+            return [*await read(pages[:middle]), *await read(pages[middle:])]
+        found = list(zip(pages, results, strict=True))
+        await _save_pages(ingestion_id, found)
+        return found
 
-    pages = [
-        page
-        for page in make_pages(source.title, parts, images)
-        if not (state := states[_id(page.part)]).in_draft and not state.error
-    ]
-    tasks = [asyncio.create_task(read_page(page)) for page in pages]
     has_result = any(states[_id(part)].in_draft and part.text for part in parts)
     failures: list[Exception] = []
-    try:
-        for page, task in zip(pages, tasks, strict=True):
-            result = await task
+
+    async def fail(page: Page, error: Exception) -> None:
+        logger.warning("Page %d failed: %s", page.part.page_number, error)
+        failures.append(error)
+        await _save_pages(ingestion_id, [(page, error)])
+        if len(failures) >= MAX_FAILURES and not has_result:
+            raise failures[0]
+
+    save_lock = asyncio.Lock()
+    added: list[Page] = []
+
+    async def add(batch: list[tuple[Page, PageResult]]) -> None:
+        nonlocal has_result
+        result = PageResult(
+            concepts=tuple(item for _, found in batch for item in found.concepts),
+            exercises=tuple(item for _, found in batch for item in found.exercises),
+        )
+        if _items(result):
             try:
-                if isinstance(result, Exception):
-                    raise result
-                if result.concepts or result.exercises:
-                    similar = await _similar(tree, result, vectors)
-                    progress = f"Page {page.part.page_number} of {len(parts)}"
-                    tree.draft = await add_page(
-                        subject, tree, result, similar, progress
-                    )
+                similar = await _similar(tree, result, vectors)
+                size = sum(len(page.part.text) for page, _ in batch)
+                best_size = max(1, round(size * concepts_per_character))
+                tree.draft = await add_pages(subject, tree, result, similar, best_size)
             except PAGE_ERRORS as error:
-                logger.warning("Page %d failed: %s", page.part.page_number, error)
-                failures.append(error)
-                await _save_page(ingestion_id, _id(page.part), error=str(error))
-                continue
-            async with new_session() as session:
-                row = await session.get_one(Ingestion, ingestion_id)
-                row.draft = tree.draft
-                state = await session.get_one(
-                    IngestionPage, (ingestion_id, _id(page.part))
+                if len(batch) == 1:
+                    await fail(batch[0][0], error)
+                    return
+                middle = len(batch) // 2
+                await add(batch[:middle])
+                await add(batch[middle:])
+                return
+        added.extend(page for page, _ in batch)
+        async with save_lock, new_session() as session:
+            row = await session.get_one(Ingestion, ingestion_id)
+            # The draft can contain pages of a section that waits for the lock.
+            row.draft = tree.draft
+            in_draft = [_id(page.part) for page in added]
+            await session.exec(
+                update(IngestionPage)
+                .where(
+                    col(IngestionPage.ingestion_id) == ingestion_id,
+                    col(IngestionPage.source_part_id).in_(in_draft),
                 )
-                state.in_draft = True
-                await session.commit()
-            has_result = has_result or bool(page.part.text)
-            logger.info(
-                "Page %d of %d: %d new concepts in the draft",
-                page.part.page_number,
-                len(parts),
-                len(tree.draft.concepts),
+                .values(in_draft=True)
             )
+            await session.commit()
+        has_result = has_result or any(page.part.text for page, _ in batch)
+        logger.info(
+            "%d of %d pages: %d new concepts in the draft",
+            len(added),
+            len(waiting),
+            len(tree.draft.concepts),
+        )
+
+    waiting = [
+        page
+        for page in document
+        if not (state := states[_id(page.part)]).in_draft and not state.error
+    ]
+    groups = [
+        pages
+        for _, run in groupby(
+            waiting, key=lambda page: states[_id(page.part)].result is None
+        )
+        for pages in split_pages(list(run))
+    ]
+    count = max(1, min(MAX_SECTIONS, len(groups) // MIN_SECTION_GROUPS))
+    size = max(1, ceil(len(groups) / count))
+    # The first groups of all sections are read first.
+    reads = {
+        index: asyncio.create_task(read(groups[index]))
+        for index in sorted(range(len(groups)), key=lambda index: index % size)
+    }
+
+    async def add_section(indexes: Iterable[int]) -> None:
+        batch: list[tuple[Page, PageResult]] = []
+        items = 0
+        for index in indexes:
+            for page, result in await reads[index]:
+                if isinstance(result, Exception):
+                    await fail(page, result)
+                    continue
+                if items + _items(result) > BATCH_ITEMS and batch:
+                    await add(batch)
+                    batch, items = [], 0
+                batch.append((page, result))
+                items += _items(result)
+        if batch:
+            await add(batch)
+
+    sections = [
+        asyncio.create_task(add_section(indexes))
+        for indexes in batched(range(len(groups)), size, strict=False)
+    ]
+    try:
+        await asyncio.gather(*sections)
     finally:
+        tasks = [*reads.values(), *sections]
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
@@ -352,17 +453,30 @@ async def _revise(
 ) -> None:
     async with new_session() as session:
         tree = await load_tree(session, ingestion.subject_id, ingestion.draft)
+        characters = await session.scalar(
+            select(func.sum(func.length(SourcePart.text))).where(
+                SourcePart.source_id == ingestion.source_id
+            )
+        )
     draft, error = ingestion.draft, None
     if draft.concepts and (
         len(draft.concepts) > max_concepts if max_concepts else not draft.revised
     ):
         try:
-            draft = await revise(subject, tree, max_concepts)
+            draft = await revise(
+                subject, tree, best_tree_size(characters or 0), max_concepts
+            )
         except PAGE_ERRORS as problem:
             logger.warning("The revision failed: %s", problem)
             error = f"The revision of the draft failed: {problem}"
         else:
-            tree.draft = draft.model_copy(update={"revised": True})
+            tree.draft = draft
+            if draft.concepts:
+                try:
+                    tree.draft = await arrange_themes(subject, tree)
+                except PAGE_ERRORS as problem:
+                    logger.warning("The draft keeps its themes: %s", problem)
+            tree.draft = tree.draft.model_copy(update={"revised": True})
             await _change(_id(ingestion), ingestion.step, draft=tree.draft)
     await _write_descriptions(ingestion, subject, tree)
     await _change(
@@ -439,6 +553,10 @@ async def _write_descriptions(
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+
+
+def _items(result: PageResult) -> int:
+    return len(result.concepts) + len(result.exercises)
 
 
 def _concept_text(title: str, description: str) -> str:
