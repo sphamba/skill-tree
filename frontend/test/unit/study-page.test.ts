@@ -28,7 +28,9 @@ test("explains an error, then loads the data again", async () => {
   const app = await mountApp("/");
   expect(app.get("[role=alert]").text()).toContain("error 500");
 
-  vi.stubGlobal("fetch", async () => Response.json([]));
+  vi.stubGlobal("fetch", async (path: string) =>
+    Response.json(path.endsWith("/tree") ? { themes: [], concepts: [] } : [])
+  );
   await app.get("[role=alert] button").trigger("click");
   await flushPromises();
   expect(app.text()).toContain("You have no subjects yet");

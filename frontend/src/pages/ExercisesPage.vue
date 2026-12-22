@@ -1,15 +1,459 @@
 <template>
-  <q-page class="q-pa-lg text-center">
+  <q-page :class="theme">
     <app-header
-      title="Exercises"
+      :title="concept?.title ?? 'Exercises'"
+      :subtitle
       :back="{ name: 'tree', params: { subjectId, conceptId } }"
-    />
-    <p>This page is not available yet.</p>
+      back-label="Back to the skill tree"
+    >
+      <q-btn
+        v-if="exercise && (result || !isFirst)"
+        flat
+        :disable="busy"
+        label="Finish"
+        @click="finish"
+      />
+    </app-header>
+
+    <load-state :ready="!!session" :error="error" @retry="start">
+      <div v-if="!session!.exercises.length" class="q-pa-xl text-center">
+        <h2 class="text-h5 q-mb-md">This concept has no exercises yet</h2>
+        <q-btn
+          outline
+          :icon="symRoundedAccountTree"
+          label="Skill tree"
+          :to="{ name: 'tree', params: { subjectId, conceptId } }"
+        />
+      </div>
+
+      <exercise-results
+        v-else-if="!exercise"
+        class="content q-py-lg"
+        :subject-id
+        :concept-id
+        :session="session!"
+        @restart="start"
+      />
+
+      <div v-else class="content q-pb-lg">
+        <exercise-steps
+          class="q-mb-md"
+          :states="
+            session!.exercises.map(item => exerciseState(session!, item))
+          "
+          :present="session!.exercises.indexOf(exercise)"
+        />
+        <p v-if="missing.length && isFirst" class="note q-pa-md">
+          It is easier to learn first:
+          <template v-for="({ id, title }, index) in missing" :key="id">
+            <template v-if="index">, </template>
+            <router-link
+              :to="{ name: 'lesson', params: { subjectId, conceptId: id } }"
+              >{{ title }}</router-link
+            >
+          </template>
+        </p>
+        <div class="row items-center q-mb-sm text-secondary text-body2">
+          <span
+            v-for="level in 5"
+            :key="level"
+            class="level"
+            :class="{ 'level--on': level <= exercise.difficulty }"
+          />
+          <span class="q-ml-sm">Difficulty {{ exercise.difficulty }} of 5</span>
+        </div>
+        <div
+          ref="question"
+          tabindex="-1"
+          role="heading"
+          aria-level="2"
+          class="question q-mb-md"
+        >
+          <markdown-text :text="exercise.text" />
+        </div>
+        <exercise-choices
+          v-if="exercise.answer_type === 'multiple_choice'"
+          :key="tryKey"
+          v-model="answer.selected"
+          :choices="exercise.choices"
+          :solution="
+            result?.solution.answer_type === 'multiple_choice'
+              ? result.solution.choices
+              : undefined
+          "
+          :disable="busy"
+        />
+        <open-answer
+          v-else
+          :key="tryKey"
+          v-model:text="answer.text"
+          v-model:strokes="answer.strokes"
+          :reference-answer="
+            result?.solution.answer_type === 'open'
+              ? result.solution.reference_answer
+              : undefined
+          "
+          :disable="busy"
+        />
+      </div>
+    </load-state>
+
+    <q-footer v-if="exercise" :style="{ marginBottom: `${keyboardHeight}px` }">
+      <div class="content q-py-md">
+        <div aria-live="polite">
+          <exercise-feedback
+            v-if="result"
+            :result
+            :confidence="answer.confidence"
+            :dont-know
+          />
+        </div>
+        <div v-if="sendError" role="alert" class="text-negative q-mb-sm">
+          <q-icon :name="symRoundedWarning" size="sm" />
+          The app did not check your answer. {{ sendError }}
+        </div>
+        <div v-if="!result" class="relative-position">
+          <div :class="{ invisible: reading }">
+            <div class="row justify-between text-subtitle1">
+              <span>How sure are you?</span>
+              <span aria-hidden="true">{{ answer.confidence }}%</span>
+            </div>
+            <div class="q-px-md">
+              <q-slider
+                v-model="answer.confidence"
+                :min="0"
+                :max="100"
+                :step="10"
+                thumb-size="30px"
+                track-size="10px"
+                :disable="busy"
+                :label-value="`${answer.confidence}%`"
+                aria-label="How sure are you?"
+              />
+            </div>
+            <div class="row no-wrap gap-md q-mt-sm">
+              <q-btn
+                outline
+                class="q-px-md"
+                :disable="busy"
+                label="I don’t know"
+                @click="send(true)"
+              />
+              <q-btn
+                ref="check"
+                color="primary"
+                class="col q-px-sm"
+                :disable="busy || !hasAnswer"
+                label="Check the answer"
+                @click="send(false)"
+              />
+            </div>
+          </div>
+          <div
+            role="status"
+            class="absolute-full row flex-center no-pointer-events"
+          >
+            <template v-if="reading">
+              <q-spinner size="28px" class="q-mr-md" />
+              The model reads your answer
+            </template>
+          </div>
+        </div>
+        <q-btn
+          v-else
+          ref="continue"
+          color="primary"
+          class="full-width"
+          :icon-right="symRoundedArrowForward"
+          :label="nextLabel"
+          @click="next"
+        />
+      </div>
+    </q-footer>
   </q-page>
 </template>
 
 <script setup lang="ts">
-import AppHeader from "@/components/AppHeader.vue";
+import {
+  symRoundedAccountTree,
+  symRoundedArrowForward,
+  symRoundedWarning
+} from "@quasar/extras/material-symbols-rounded";
+import { useQuasar, type QBtn } from "quasar";
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+  useTemplateRef,
+  watch
+} from "vue";
+import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
 
-defineProps<{ subjectId: number; conceptId: number }>();
+import { api, errorMessage, type Schemas } from "@/api/client";
+import AppHeader from "@/components/AppHeader.vue";
+import ExerciseChoices from "@/components/ExerciseChoices.vue";
+import ExerciseFeedback from "@/components/ExerciseFeedback.vue";
+import ExerciseResults from "@/components/ExerciseResults.vue";
+import ExerciseSteps from "@/components/ExerciseSteps.vue";
+import LoadState from "@/components/LoadState.vue";
+import MarkdownText from "@/components/MarkdownText.vue";
+import OpenAnswer from "@/components/OpenAnswer.vue";
+import { useKeyboardHeight } from "@/composables/keyboard";
+import { useLoad } from "@/composables/load";
+import { drawingPng, type Stroke } from "@/drawing";
+import { missingConcepts, themeClass } from "@/learning";
+import {
+  exerciseState,
+  isPassed,
+  recordScore,
+  startSession,
+  type Session
+} from "@/session";
+
+const { subjectId, conceptId } = defineProps<{
+  subjectId: number;
+  conceptId: number;
+}>();
+
+const { data, error, load } = useLoad(async () => {
+  const [tree, exercises] = await Promise.all([
+    api("get", "/api/subjects/{subject_id}/tree", {
+      path: { subject_id: subjectId }
+    }),
+    api("get", "/api/concepts/{concept_id}/exercises", {
+      path: { concept_id: conceptId }
+    })
+  ]);
+  return { tree, exercises };
+});
+
+const concept = computed(() =>
+  data.value?.tree.concepts.find(({ id }) => id === conceptId)
+);
+const theme = computed(() =>
+  themeClass(
+    Math.max(
+      0,
+      data.value?.tree.themes.findIndex(
+        ({ id }) => id === concept.value?.theme_id
+      ) ?? 0
+    )
+  )
+);
+const missing = computed(() =>
+  concept.value ? missingConcepts(data.value!.tree, concept.value) : []
+);
+
+const session = shallowRef<Session>();
+const exercise = computed(() => session.value?.queue[0]);
+const isFirst = computed(
+  () => !Object.keys(session.value?.scores ?? {}).length
+);
+const subtitle = computed(() => {
+  if (!session.value?.exercises.length) return "";
+  if (!exercise.value) return "Results";
+  const { exercises } = session.value;
+  const position = `Exercise ${exercises.indexOf(exercise.value) + 1} of ${exercises.length}`;
+  return exerciseState(session.value, exercise.value) === "failed"
+    ? `${position}, new try`
+    : position;
+});
+
+const emptyAnswer = () => ({
+  selected: [] as number[],
+  text: "",
+  strokes: [] as Stroke[],
+  confidence: 100
+});
+const answer = ref(emptyAnswer());
+const hasAnswer = computed(
+  () =>
+    !!answer.value.selected.length ||
+    !!answer.value.text.trim() ||
+    !!answer.value.strokes.length
+);
+
+const result = shallowRef<Schemas["AttemptResult"]>();
+const dontKnow = ref(false);
+const busy = ref(false);
+const reading = computed(
+  () => busy.value && !dontKnow.value && exercise.value?.answer_type === "open"
+);
+const sendError = ref<string>();
+/** Changes for each try, so that the answer components start again. */
+const tryKey = ref(0);
+
+const question = useTemplateRef("question");
+const checkButton = useTemplateRef<QBtn>("check");
+const continueButton = useTemplateRef<QBtn>("continue");
+const keyboardHeight = useKeyboardHeight();
+
+function reset() {
+  answer.value = emptyAnswer();
+  result.value = undefined;
+  sendError.value = undefined;
+  tryKey.value++;
+}
+
+async function start() {
+  session.value = undefined;
+  reset();
+  await load();
+  if (data.value && !error.value) {
+    session.value = startSession(data.value.exercises);
+  }
+}
+watch(() => conceptId, start, { immediate: true });
+
+async function send(unknown: boolean) {
+  const asked = exercise.value;
+  if (!asked || busy.value) return;
+  busy.value = true;
+  dontKnow.value = unknown;
+  sendError.value = undefined;
+  try {
+    const { selected, text, strokes, confidence } = answer.value;
+    const given = selected.length
+      ? { selected_choices: selected }
+      : {
+          text: text.trim() || null,
+          drawing: strokes.length ? drawingPng(strokes) : null
+        };
+    const response = await api(
+      "post",
+      "/api/exercises/{exercise_id}/attempts",
+      {
+        path: { exercise_id: asked.id },
+        body: unknown
+          ? { dont_know: true, confidence: 1 }
+          : { ...given, dont_know: false, confidence: confidence / 100 }
+      }
+    );
+    if (exercise.value === asked) result.value = response;
+  } catch (reason) {
+    if (exercise.value === asked) sendError.value = errorMessage(reason);
+  } finally {
+    busy.value = false;
+  }
+  await nextTick();
+  (continueButton.value ?? checkButton.value)?.$el.focus();
+}
+
+const nextLabel = computed(() => {
+  const left = session.value!.queue.length;
+  return left === 1 && isPassed(result.value!.score)
+    ? "Show the results"
+    : left === 1
+      ? "Try again"
+      : "Next exercise";
+});
+
+function record() {
+  if (result.value) {
+    session.value = recordScore(session.value!, result.value.score);
+  }
+}
+
+async function next(event: Event) {
+  // The second click of a double click on "Check the answer" must not hide the feedback.
+  if ((event as MouseEvent).detail > 1) return;
+  record();
+  reset();
+  await nextTick();
+  window.scrollTo({ top: 0 });
+  question.value?.focus({ preventScroll: true });
+}
+
+const $q = useQuasar();
+const isUnchecked = () => !!exercise.value && hasAnswer.value && !result.value;
+
+/** Is false if the learner wants to stay with an answer that is not checked. */
+const canLeave = () =>
+  !isUnchecked() ||
+  new Promise<boolean>(resolve => {
+    $q.dialog({
+      title: "Leave this answer?",
+      message:
+        "The app did not check this answer. It is lost if you leave. Your checked answers are saved.",
+      ok: { label: "Leave", color: "primary" },
+      cancel: { label: "Stay", outline: true, color: "primary" }
+    })
+      .onOk(() => resolve(true))
+      .onDismiss(() => resolve(false));
+  });
+
+async function finish() {
+  if (!(await canLeave())) return;
+  record();
+  reset();
+  session.value = { ...session.value!, queue: [] };
+  window.scrollTo({ top: 0 });
+}
+
+onBeforeRouteLeave(canLeave);
+onBeforeRouteUpdate(canLeave);
+
+const warnBeforeUnload = (event: BeforeUnloadEvent) => {
+  if (isUnchecked()) event.preventDefault();
+};
+onMounted(() => window.addEventListener("beforeunload", warnBeforeUnload));
+onBeforeUnmount(() =>
+  window.removeEventListener("beforeunload", warnBeforeUnload)
+);
 </script>
+
+<style scoped lang="scss">
+.content {
+  max-width: 760px;
+  margin: 0 auto;
+  padding-right: 16px;
+  padding-left: 16px;
+}
+
+.note {
+  background: var(--raised);
+  border-radius: 10px;
+
+  a {
+    color: var(--q-accent);
+  }
+}
+
+.level {
+  width: 12px;
+  height: 12px;
+  margin-right: 4px;
+  border: 2px solid var(--outline);
+  border-radius: 50%;
+
+  &--on {
+    background: var(--q-primary);
+    border-color: var(--q-primary);
+  }
+}
+
+.question {
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.4;
+
+  @media (min-width: $breakpoint-md-min) {
+    font-size: 1.4375rem;
+  }
+
+  :deep(pre) {
+    font-size: 0.9375rem;
+    font-weight: 400;
+  }
+}
+
+/* The footer must not fill a phone in landscape. */
+@media (max-height: 420px) {
+  .q-footer {
+    position: absolute;
+  }
+}
+</style>

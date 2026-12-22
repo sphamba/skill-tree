@@ -1,0 +1,434 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+
+import { mockApi } from "./mock-api";
+
+const concept = (id: number, title: string, parent_ids: number[]) => ({
+  id,
+  theme_id: 1,
+  title,
+  description: "",
+  from_sources: true,
+  parent_ids,
+  prerequisite_ids: [],
+  exercises: 2,
+  exercises_passed: 0,
+  completed: false
+});
+
+const choiceQuestion = {
+  id: 11,
+  difficulty: 1,
+  answer_type: "multiple_choice",
+  text: "Which maps are linear?",
+  choices: ["A rotation", "A translation", "A reflection"],
+  last_score: null
+};
+const openQuestion = {
+  id: 12,
+  difficulty: 3,
+  answer_type: "open",
+  text: "Give the matrix of the identity map.",
+  choices: [],
+  last_score: null
+};
+
+const references = [
+  {
+    source_id: 1,
+    source_title: "Lecture notes",
+    source_part_id: 1,
+    page_number: 3,
+    boxes: []
+  }
+];
+const choiceSolution = {
+  answer_type: "multiple_choice",
+  text: choiceQuestion.text,
+  choices: choiceQuestion.choices.map((text, index) => ({
+    text,
+    correct: index !== 1,
+    explanation: index === 1 ? "It moves the origin." : null
+  }))
+};
+const openSolution = {
+  answer_type: "open",
+  text: openQuestion.text,
+  reference_answer: "The diagonal has ones."
+};
+
+interface Attempt {
+  selected_choices?: number[];
+  text?: string | null;
+  drawing?: string | null;
+  dont_know: boolean;
+  confidence: number;
+}
+
+/** Scores open answers with the given scores, and keeps the attempts. */
+async function openPage(
+  page: Page,
+  exercises: object[],
+  openScores: number[] = []
+) {
+  const attempts: Attempt[] = [];
+  await mockApi(page, {
+    "GET /api/concepts/5/exercises": exercises,
+    "GET /api/subjects/2/tree": route =>
+      route.fulfill({
+        json: {
+          themes: [{ id: 1, title: "Matrices" }],
+          concepts: [
+            concept(4, "Vector", []),
+            { ...concept(5, "Linear map", [4]), completed: attempts.length > 0 }
+          ]
+        }
+      }),
+    "GET /api/sources/1/pages/3": { pages: 9, text_boxes: [], pictures: [] },
+    "POST /api/exercises/11/attempts": route => {
+      const attempt: Attempt = route.request().postDataJSON();
+      attempts.push(attempt);
+      const correct = attempt.selected_choices?.toSorted().join() === "0,2";
+      return route.fulfill({
+        status: 201,
+        json: {
+          score: correct ? 1 : 0,
+          feedback: null,
+          solution: choiceSolution,
+          references
+        }
+      });
+    },
+    "POST /api/exercises/12/attempts": route => {
+      const attempt: Attempt = route.request().postDataJSON();
+      attempts.push(attempt);
+      return route.fulfill({
+        status: 201,
+        json: {
+          score: attempt.dont_know ? 0 : (openScores.shift() ?? 1),
+          feedback: attempt.dont_know ? null : "I read **your** answer.",
+          solution: openSolution,
+          references
+        }
+      });
+    }
+  });
+  await page.goto("/subjects/2/concepts/5/exercises");
+  return attempts;
+}
+
+const button = (page: Page, name: string) =>
+  page.getByRole("button", { name, exact: true });
+
+async function draw(page: Page, pad: Locator, points: [number, number][]) {
+  const box = (await pad.boundingBox())!;
+  const at = ([x, y]: [number, number]) =>
+    [box.x + x * box.width, box.y + y * box.height] as const;
+  await page.mouse.move(...at(points[0]!));
+  await page.mouse.down();
+  for (const point of points.slice(1)) {
+    await page.mouse.move(...at(point), { steps: 5 });
+  }
+  await page.mouse.up();
+}
+
+test("a wrong exercise comes back at the end, then the results show", async ({
+  page
+}) => {
+  const attempts = await openPage(page, [choiceQuestion, openQuestion]);
+  await expect(page.getByText("It is easier to learn first")).toContainText(
+    "Vector"
+  );
+  await expect(button(page, "Check the answer")).toBeDisabled();
+
+  await page.getByRole("checkbox", { name: "A translation" }).focus();
+  await page.keyboard.press("Space");
+  const slider = page.getByRole("slider", { name: "How sure are you?" });
+  await slider.press("ArrowLeft");
+  await expect(slider).toHaveAttribute("aria-valuetext", "90%");
+  await button(page, "Check the answer").click();
+  await expect(
+    page.getByText("You were 90% sure, but your answer is not correct.")
+  ).toBeVisible();
+  await expect(page.getByText("It moves the origin.")).toBeVisible();
+  await expect(page.getByText(/^Correct answer/)).toHaveCount(2);
+  await expect(button(page, "Next exercise")).toBeFocused();
+
+  await page.getByText("Lecture notes").click();
+  await expect(page.getByRole("dialog")).toContainText("Page 3 of 9");
+  await page.keyboard.press("Escape");
+
+  await button(page, "Next exercise").click();
+  await expect(page.getByRole("heading", { level: 2 })).toBeFocused();
+  await page.getByLabel("Your answer").fill("Ones on the diagonal");
+  await button(page, "Check the answer").click();
+  await expect(page.getByText("I read your answer.")).toBeVisible();
+  await expect(page.getByText("The diagonal has ones.")).toBeVisible();
+  await expect(page.getByText("Ones on the diagonal")).toBeVisible();
+
+  await button(page, "Next exercise").click();
+  await expect(page.getByText("Exercise 1 of 2, new try")).toBeVisible();
+  await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(0);
+  await page.getByRole("checkbox", { name: "A rotation" }).click();
+  await page.getByRole("checkbox", { name: "A reflection" }).click();
+  await button(page, "Check the answer").click();
+  await button(page, "Show the results").click();
+
+  await expect(
+    page.getByRole("heading", { name: "2 of 2 answers are correct" })
+  ).toBeFocused();
+  await expect(
+    page.getByText("Score of your first answers: 50%")
+  ).toBeVisible();
+  await expect(page.getByText("after 2 tries")).toHaveCount(1);
+  await expect(page.getByText("You completed the concept")).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Next concept: Vector" })
+  ).toHaveAttribute("href", "/subjects/2/concepts/4/lesson");
+  expect(attempts).toEqual([
+    { selected_choices: [1], dont_know: false, confidence: 0.9 },
+    expect.objectContaining({ text: "Ones on the diagonal", drawing: null }),
+    { selected_choices: [0, 2], dont_know: false, confidence: 1 }
+  ]);
+
+  await button(page, "Practice again").click();
+  await expect(page.getByText("Exercise 1 of 2")).toBeVisible();
+});
+
+test("a drawing goes to the scorer as a dark PNG, with the text", async ({
+  page
+}) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  const attempts = await openPage(page, [openQuestion], [0.5]);
+  await page.getByLabel("Your answer").fill("See the drawing");
+  await page.getByRole("tab", { name: "Drawing" }).click();
+  await expect(page.getByRole("tab", { name: "Text" })).toHaveAccessibleName(
+    "Text, with content"
+  );
+
+  const pad = page.getByRole("img", { name: "Your drawing" });
+  const lines = pad.locator("path");
+  await expect(button(page, "Undo")).toBeDisabled();
+  await draw(page, pad, [
+    [0.2, 0.2],
+    [0.7, 0.8]
+  ]);
+  await draw(page, pad, [
+    [0.7, 0.2],
+    [0.2, 0.8]
+  ]);
+  await expect(lines).toHaveCount(2);
+  await button(page, "Undo").click();
+  await expect(lines).toHaveCount(1);
+  await button(page, "Clear").click();
+  await expect(lines).toHaveCount(0);
+  await draw(page, pad, [
+    [0.2, 0.2],
+    [0.7, 0.8]
+  ]);
+  await button(page, "Check the answer").click();
+
+  await expect(page.getByText("Partly correct: 50%")).toBeVisible();
+  await expect(page.getByText("See the drawing")).toBeVisible();
+  await expect(lines).toHaveCount(1);
+
+  expect(attempts[0]!.text).toBe("See the drawing");
+  const png = Buffer.from(attempts[0]!.drawing!, "base64");
+  expect(png.subarray(1, 4).toString()).toBe("PNG");
+  expect(Math.max(png.readUInt32BE(16), png.readUInt32BE(20))).toBeLessThan(
+    2049
+  );
+  const colors = await page.evaluate(
+    async bytes => {
+      const image = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
+      const canvas = new OffscreenCanvas(image.width, image.height);
+      const context = canvas.getContext("2d")!;
+      context.drawImage(image, 0, 0);
+      const { data } = context.getImageData(0, 0, image.width, image.height);
+      const visible = new Set<number>();
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3]) visible.add(data[i]!);
+      }
+      return { visible: [...visible], corner: data[3] };
+    },
+    [...png]
+  );
+  expect(colors).toEqual({ visible: [0], corner: 0 });
+});
+
+test("one pointer draws, and a pen replaces the palm", async ({ page }) => {
+  await openPage(page, [openQuestion]);
+  await page.getByRole("tab", { name: "Drawing" }).click();
+  const pad = page.getByRole("img", { name: "Your drawing" });
+  const box = (await pad.boundingBox())!;
+  const send = (
+    type: string,
+    pointerId: number,
+    pointerType: string,
+    x: number
+  ) =>
+    pad.dispatchEvent(type, {
+      pointerId,
+      pointerType,
+      clientX: box.x + x,
+      clientY: box.y + x,
+      bubbles: true
+    });
+  // The browser captures only real pointers.
+  await page.evaluate(() => {
+    Element.prototype.setPointerCapture = () => {};
+  });
+  const lines = pad.locator("path");
+
+  await send("pointerdown", 1, "touch", 20);
+  await send("pointerdown", 2, "touch", 90);
+  await send("pointermove", 2, "touch", 120);
+  await send("pointerup", 2, "touch", 120);
+  await expect(lines).toHaveCount(0);
+  await send("pointermove", 1, "touch", 60);
+  await send("pointerup", 1, "touch", 60);
+  await expect(lines).toHaveCount(1);
+
+  await send("pointerdown", 3, "touch", 20);
+  await send("pointerdown", 4, "pen", 30);
+  await send("pointermove", 4, "pen", 70);
+  await send("pointerup", 3, "touch", 20);
+  await send("pointerup", 4, "pen", 70);
+  await send("pointerdown", 5, "touch", 20);
+  await send("pointerup", 5, "touch", 20);
+  await expect(lines).toHaveCount(2);
+  await expect(lines.last()).toHaveAttribute("d", /^M30\.0 30\.0/);
+});
+
+test("the solution shows without an answer, and the learner can stop", async ({
+  page
+}) => {
+  const attempts = await openPage(page, [openQuestion, choiceQuestion]);
+  await button(page, "I don’t know").click();
+  await expect(page.getByText("Here is the solution")).toBeVisible();
+  await expect(page.getByText("The diagonal has ones.")).toBeVisible();
+  expect(attempts[0]!.dont_know).toBe(true);
+
+  await button(page, "Finish").click();
+  await expect(
+    page.getByRole("heading", { name: "0 of 2 answers are correct" })
+  ).toBeVisible();
+  await expect(page.getByText("Not correct yet")).toBeVisible();
+  await expect(page.getByText("Not done")).toBeVisible();
+});
+
+test("the answer stays after an error, and the learner sends it one time", async ({
+  page
+}) => {
+  await openPage(page, [openQuestion]);
+  let calls = 0;
+  let answer = () => {};
+  await page.route("**/api/exercises/12/attempts", async route => {
+    calls++;
+    await new Promise<void>(resolve => (answer = resolve));
+    await route.fulfill({
+      status: 503,
+      json: { detail: "The LLM service did not answer." }
+    });
+  });
+  await page.getByLabel("Your answer").fill("Ones on the diagonal");
+  await button(page, "Check the answer").dblclick();
+  await expect(page.getByRole("status")).toContainText(
+    "The model reads your answer"
+  );
+  await expect.poll(() => calls).toBe(1);
+  answer();
+  await expect(page.getByRole("alert")).toContainText(
+    "The LLM service did not answer."
+  );
+  expect(calls).toBe(1);
+  await expect(page.getByLabel("Your answer")).toHaveValue(
+    "Ones on the diagonal"
+  );
+
+  await page.unroute("**/api/exercises/12/attempts");
+  await button(page, "Check the answer").click();
+  await expect(page.getByText("You were 100% sure")).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("a double click on the check does not skip the feedback", async ({
+  page
+}) => {
+  await openPage(page, [choiceQuestion, openQuestion]);
+  await page.getByRole("checkbox").first().click();
+  await button(page, "Check the answer").dblclick({ delay: 60 });
+  await expect(button(page, "Next exercise")).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(page.getByText("You were 100% sure")).toBeVisible();
+});
+
+test("the page asks before an answer without a check is lost", async ({
+  page
+}) => {
+  await openPage(page, [openQuestion]);
+  await page.getByLabel("Your answer").fill("Ones");
+  const back = page.getByRole("link", { name: "Back to the skill tree" });
+  await back.click();
+  await button(page, "Stay").click();
+  await expect(page.getByLabel("Your answer")).toHaveValue("Ones");
+
+  await back.click();
+  await button(page, "Leave").click();
+  await expect(page).toHaveURL("/subjects/2/tree/5");
+});
+
+test("a concept without exercises has a way back", async ({ page }) => {
+  await openPage(page, []);
+  await expect(
+    page.getByText("This concept has no exercises yet")
+  ).toBeVisible();
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 360, height: 740 } });
+
+  test("the keyboard hides neither the field nor the button", async ({
+    page
+  }) => {
+    await openPage(page, [openQuestion]);
+    const field = page.getByLabel("Your answer");
+    await field.fill("Ones");
+    await page.setViewportSize({ width: 360, height: 430 });
+    await expect(button(page, "Check the answer")).toBeInViewport({ ratio: 1 });
+    const footer = page.locator(".q-footer");
+    await expect
+      .poll(async () => {
+        const top = (await footer.boundingBox())!.y;
+        return top - (await field.boundingBox())!.y;
+      })
+      .toBeGreaterThan(48);
+  });
+
+  test("the drawing area is in view and keeps its lines after a rotation", async ({
+    page
+  }) => {
+    await openPage(page, [openQuestion]);
+    await page.getByRole("tab", { name: "Drawing" }).click();
+    await expect(button(page, "Undo")).toBeInViewport({ ratio: 1 });
+    const pad = page.getByRole("img", { name: "Your drawing" });
+    await draw(page, pad, [
+      [0.5, 0.5],
+      [0.9, 0.95]
+    ]);
+    const line = pad.locator("path");
+    const path = await line.getAttribute("d");
+    await page.setViewportSize({ width: 740, height: 360 });
+    await expect(line).toHaveAttribute("d", path!);
+    const inside = async () => {
+      const [outer, inner] = [
+        await pad.boundingBox(),
+        await line.boundingBox()
+      ];
+      return (
+        inner!.y + inner!.height <= outer!.y + outer!.height &&
+        inner!.x + inner!.width <= outer!.x + outer!.width
+      );
+    };
+    await expect.poll(inside).toBe(true);
+  });
+});
