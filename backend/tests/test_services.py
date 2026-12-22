@@ -373,6 +373,17 @@ async def test_damaged_latex_is_corrected(
         assert "write each backslash of LaTeX two times" in prompts[1]
 
 
+@pytest.mark.parametrize("text", [r"$2 \notin $\{3\}$$", "$ x$", "Both $x $ and $y$"])
+async def test_formula_that_does_not_show_is_refused(text: str) -> None:
+    with pytest.raises(ValueError, match="starts or ends with a space"):
+        llm.check_texts(text)
+
+
+@pytest.mark.parametrize("text", ["The $5 fee and $x$", "From $5 to $10 and $x$ is"])
+async def test_money_is_not_a_formula(text: str) -> None:
+    llm.check_texts(text)
+
+
 async def test_services_without_configuration() -> None:
     with pytest.raises(ConfigurationError, match="LLM_ENDPOINT"):
         await complete([{"role": "user", "content": "Hi"}], role="reader")

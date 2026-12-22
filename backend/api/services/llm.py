@@ -180,6 +180,12 @@ def check_texts(answer: object) -> None:
             # An amount of money in one paragraph can look like the start of a formula.
             if sign == "$$" or "\n\n" not in formula:
                 check_formula(formula)
+                is_money = formula[0].isdecimal() and "\\" not in formula
+                if sign == "$" and formula != formula.strip() and not is_money:
+                    raise ValueError(
+                        f"The formula {formula!r} starts or ends with a space, so it "
+                        "does not show. Write no $ sign in a formula."
+                    )
                 braces = re.sub(r"\\.", "", formula)
                 if braces.count("{") != braces.count("}"):
                     raise ValueError(f"The formula {formula!r} misses a brace.")
