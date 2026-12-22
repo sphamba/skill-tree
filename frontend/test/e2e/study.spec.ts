@@ -177,6 +177,60 @@ test("a new subject starts with the first step after a reload", async ({
   await expect(page.getByLabel("Name")).toHaveValue("Optics");
 });
 
+test("the details of a subject can change", async ({ page }) => {
+  const bodies: object[] = [];
+  await mockApi(page, {
+    ...answers,
+    "PUT /api/subjects/2": route => {
+      bodies.push(route.request().postDataJSON());
+      return route.fulfill({ json: { id: 2 } });
+    }
+  });
+  await page.goto("/subjects/2");
+  await page.getByRole("button", { name: "Edit the subject" }).click();
+  const dialog = page.getByRole("dialog", { name: "Edit the subject" });
+  await expect(dialog.getByText("applies only to new texts")).toBeVisible();
+  const name = dialog.getByLabel("Name");
+  await expect(name).toHaveValue("Linear algebra");
+  await name.fill(" ");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog.getByText("Write a name.")).toBeVisible();
+  expect(bodies).toEqual([]);
+  await name.fill("Algebra ");
+  await dialog.getByLabel("Language").fill("French");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog).toBeHidden();
+  expect(bodies).toEqual([
+    { title: "Algebra", description: "", language: "French" }
+  ]);
+});
+
+test("the deletion of a subject asks first, then goes to the list", async ({
+  page
+}) => {
+  let subjects = answers["GET /api/subjects"];
+  await mockApi(page, {
+    ...answers,
+    "GET /api/subjects": route => route.fulfill({ json: subjects }),
+    "DELETE /api/subjects/2": route => {
+      subjects = subjects.filter(({ id }) => id !== 2);
+      return route.fulfill({ status: 204 });
+    }
+  });
+  await page.goto("/subjects/2/tree");
+  await page.getByRole("button", { name: "Menu" }).click();
+  await page.getByRole("menuitem", { name: "Delete the subject" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Delete “Linear algebra”?");
+  await expect(dialog).toContainText("The documents stay in your library.");
+  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await dialog.getByRole("button", { name: "Delete the subject" }).click();
+  await expect(page).toHaveURL("/subjects");
+  await expect(page.getByText("“Linear algebra” is deleted.")).toBeVisible();
+  await expect(page.getByRole("link", { name: /Mechanics/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Linear alg/ })).toHaveCount(0);
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 360, height: 740 } });
 

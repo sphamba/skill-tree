@@ -14,7 +14,7 @@
       :back="{ name: 'study', params: { subjectId } }"
       back-label="Back to the subjects"
     >
-      <template v-if="wide">
+      <template v-if="wide" #default>
         <q-btn
           v-if="next"
           color="primary"
@@ -26,6 +26,20 @@
         >
           <span class="ellipsis q-ml-sm">Next: {{ next.title }}</span>
         </q-btn>
+      </template>
+      <template v-if="subject" #menu>
+        <q-item clickable role="menuitem" @click="edit(subject)">
+          <q-item-section avatar>
+            <q-icon :name="symRoundedEdit" />
+          </q-item-section>
+          <q-item-section>Edit the subject</q-item-section>
+        </q-item>
+        <q-item clickable role="menuitem" @click="remove(subject)">
+          <q-item-section avatar>
+            <q-icon :name="symRoundedDelete" />
+          </q-item-section>
+          <q-item-section>Delete the subject</q-item-section>
+        </q-item>
       </template>
     </app-header>
 
@@ -104,7 +118,9 @@
 
 <script setup lang="ts">
 import {
+  symRoundedDelete,
   symRoundedDescription,
+  symRoundedEdit,
   symRoundedMyLocation
 } from "@quasar/extras/material-symbols-rounded";
 import { useQuasar } from "quasar";
@@ -118,6 +134,7 @@ import LoadState from "@/components/LoadState.vue";
 import SkillTree from "@/components/SkillTree.vue";
 import { useLoad } from "@/composables/load";
 import { usePolling } from "@/composables/polling";
+import { useSubjectActions } from "@/composables/subject";
 import {
   conceptStatuses,
   isCounted,
@@ -143,6 +160,7 @@ void library.load();
 const subject = computed(() =>
   library.subjects.find(({ id }) => id === subjectId)
 );
+const { edit, remove } = useSubjectActions();
 const { data, error, load, refresh } = useLoad(async () => {
   const tree = await api("get", "/api/subjects/{subject_id}/tree", {
     path: { subject_id: subjectId }

@@ -10,7 +10,7 @@ export default defineConfig(() => ({
       notify: { position: "top", color: "primary" }
     },
     iconSet: "svg-material-symbols-rounded",
-    plugins: ["AppVisibility", "Dialog", "Notify"]
+    plugins: ["AppVisibility", "Dialog", "Loading", "Notify"]
   },
 
   build: {

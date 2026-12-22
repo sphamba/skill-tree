@@ -48,6 +48,10 @@
       <q-btn flat round :icon="symRoundedMoreVert" aria-label="Menu">
         <q-menu role="menu" auto-close anchor="bottom right" self="top right">
           <q-list role="none" style="min-width: 220px">
+            <template v-if="$slots.menu">
+              <slot name="menu" />
+              <q-separator />
+            </template>
             <template v-if="!$q.screen.gt.sm">
               <q-item
                 v-for="{ label, to } in links"
@@ -99,6 +103,13 @@ import { useRoute, type RouteLocationRaw } from "vue-router";
 
 import { appearance, type Appearance } from "@/composables/appearance";
 import { themeClass } from "@/learning";
+
+defineSlots<{
+  /** The buttons of the page. */
+  default?: () => unknown;
+  /** Items for the menu. */
+  menu?: () => unknown;
+}>();
 
 const {
   title,

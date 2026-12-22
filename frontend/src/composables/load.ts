@@ -1,8 +1,11 @@
 import { ref, shallowRef } from "vue";
 
-import { errorMessage } from "@/api/client";
+import { ApiError, errorMessage } from "@/api/client";
 
-/** Keeps the result of the latest call of `request`. The old data stays during a new call. */
+/**
+ * Keeps the result of the latest call of `request`. The old data stays during a new call,
+ * and after an error, unless the item does not exist now.
+ */
 export function useLoad<T>(request: () => Promise<T>) {
   const data = shallowRef<T>();
   const error = ref<string>();
@@ -18,7 +21,11 @@ export function useLoad<T>(request: () => Promise<T>) {
       data.value = result;
       error.value = undefined;
     } catch (reason) {
-      if (call === latest) error.value = errorMessage(reason);
+      if (call !== latest) return;
+      error.value = errorMessage(reason);
+      if (reason instanceof ApiError && reason.status === 404) {
+        data.value = undefined;
+      }
     } finally {
       if (call === latest) loading = false;
     }

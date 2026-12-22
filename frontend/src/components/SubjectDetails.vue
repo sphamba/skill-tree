@@ -1,15 +1,36 @@
 <template>
   <div class="column no-wrap gap-lg">
-    <header v-if="$q.screen.gt.sm" class="row no-wrap items-center">
-      <app-icon :item="subject" :class="subjectClass(subject)" size="64px" />
-      <div class="col q-ml-md">
-        <h2 class="text-h4 break-word">{{ subject.title }}</h2>
+    <header class="row no-wrap items-center">
+      <app-icon
+        v-if="$q.screen.gt.sm"
+        :item="subject"
+        :class="subjectClass(subject)"
+        size="64px"
+        class="q-mr-md"
+      />
+      <div class="col">
+        <h2 v-if="$q.screen.gt.sm" class="text-h4 break-word">
+          {{ subject.title }}
+        </h2>
         <div class="break-word">{{ subject.description }}</div>
       </div>
+      <q-btn
+        flat
+        round
+        color="secondary"
+        :icon="symRoundedEdit"
+        aria-label="Edit the subject"
+        @click="edit(subject)"
+      />
+      <q-btn
+        flat
+        round
+        color="secondary"
+        :icon="symRoundedDelete"
+        aria-label="Delete the subject"
+        @click="remove(subject)"
+      />
     </header>
-    <div v-else-if="subject.description" class="break-word">
-      {{ subject.description }}
-    </div>
 
     <div v-if="progress.concepts || ingestion" class="row gap-md">
       <q-btn
@@ -127,7 +148,9 @@
 import {
   symRoundedAccountTree,
   symRoundedCheck,
+  symRoundedDelete,
   symRoundedDescription,
+  symRoundedEdit,
   symRoundedLibraryBooks,
   symRoundedPlayArrow
 } from "@quasar/extras/material-symbols-rounded";
@@ -135,6 +158,7 @@ import { computed, onMounted } from "vue";
 
 import { api, type Schemas } from "@/api/client";
 import { useLoad } from "@/composables/load";
+import { useSubjectActions } from "@/composables/subject";
 import { currentIngestion } from "@/ingestion";
 import {
   nextConcept,
@@ -150,6 +174,7 @@ import IngestionStatus from "./IngestionStatus.vue";
 const { subject } = defineProps<{ subject: Schemas["SubjectProgress"] }>();
 
 const library = useLibraryStore();
+const { edit, remove } = useSubjectActions();
 const progress = computed(() => subjectProgress(subject));
 const ingestion = computed(() =>
   currentIngestion(library.ingestions, subject.id)

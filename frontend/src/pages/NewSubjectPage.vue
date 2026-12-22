@@ -15,28 +15,11 @@
       <q-step :name="1" :prefix="1" title="Subject" :done="step > 1">
         <q-form id="subject-form" class="q-gutter-y-md" @submit="goTo(2)">
           <h2 class="text-h5">Describe the subject</h2>
-          <q-input
-            v-model="title"
-            outlined
-            autofocus
-            label="Name"
-            hint="For example: Linear algebra"
-            :rules="[value => !!value.trim() || 'Write a name.']"
-            lazy-rules
-          />
-          <q-input
-            v-model="description"
-            outlined
-            autogrow
-            label="Description (optional)"
-          />
-          <q-input
-            v-model="language"
-            outlined
-            label="Language of the lessons"
-            hint="The document can have a different language."
-            :rules="[value => !!value.trim() || 'Write a language.']"
-            lazy-rules
+          <subject-fields
+            v-model:title="title"
+            v-model:description="description"
+            v-model:language="language"
+            language-hint="The document can have a different language."
           />
         </q-form>
       </q-step>
@@ -143,6 +126,7 @@ import AppHeader from "@/components/AppHeader.vue";
 import LoadState from "@/components/LoadState.vue";
 import SourceList from "@/components/SourceList.vue";
 import SourceUploader from "@/components/SourceUploader.vue";
+import SubjectFields from "@/components/SubjectFields.vue";
 import { useLibraryStore } from "@/stores/library";
 
 const route = useRoute();
