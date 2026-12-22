@@ -100,7 +100,10 @@ async def report_lesson(
 
 
 async def _lock_concept(session: AsyncSession, concept_id: int) -> Concept:
-    concept = await session.get_one(Concept, concept_id, with_for_update=True)
+    # The session can contain the row from before the lock.
+    concept = await session.get_one(
+        Concept, concept_id, populate_existing=True, with_for_update=True
+    )
     if concept.content_request and (not concept.content_error or concept_id in _tasks):
         raise ContentStateError("The lesson of this concept is being written.")
     return concept
@@ -108,7 +111,10 @@ async def _lock_concept(session: AsyncSession, concept_id: int) -> Concept:
 
 async def report_exercise(session: AsyncSession, exercise_id: int, report: str) -> None:
     """Request the correction of an exercise, or continue a failed request."""
-    exercise = await session.get_one(Exercise, exercise_id, with_for_update=True)
+    # The session can contain the row from before the lock.
+    exercise = await session.get_one(
+        Exercise, exercise_id, populate_existing=True, with_for_update=True
+    )
     if exercise.report is not None and (
         not exercise.report_error or exercise_id in _corrections
     ):

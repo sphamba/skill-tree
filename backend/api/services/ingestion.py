@@ -638,7 +638,10 @@ def _id(row: Ingestion | SourcePart | Theme | Concept | Exercise) -> int:
 async def _lock(
     session: AsyncSession, ingestion_id: int, *steps: IngestionStep
 ) -> Ingestion:
-    ingestion = await session.get_one(Ingestion, ingestion_id, with_for_update=True)
+    # The session can contain the row from before the lock.
+    ingestion = await session.get_one(
+        Ingestion, ingestion_id, populate_existing=True, with_for_update=True
+    )
     if ingestion.step not in steps:
         raise IngestionStateError(f"The ingestion is in the step {ingestion.step}.")
     return ingestion
