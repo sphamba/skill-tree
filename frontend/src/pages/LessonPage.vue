@@ -270,14 +270,7 @@ const { data, error, load, refresh } = useLoad(async () => {
   ]);
   return { tree, lesson };
 });
-watch(
-  () => [subjectId, conceptId],
-  () => {
-    data.value = undefined;
-    void load();
-  },
-  { immediate: true }
-);
+void load();
 
 const lesson = computed(() => data.value?.lesson);
 usePolling(refresh, () => lesson.value?.state === "writing");
@@ -320,6 +313,7 @@ function turn(step: number) {
 }
 
 const text = useTemplateRef("text");
+watch(text, article => article?.focus({ preventScroll: true }));
 watch(
   () => page,
   async () => {

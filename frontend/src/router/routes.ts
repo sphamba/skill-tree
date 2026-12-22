@@ -9,6 +9,15 @@ const props = ({ params }: RouteLocationNormalized) =>
     ])
   );
 
+/**
+ * A page starts again when this key changes. It contains the required parameters. An
+ * optional parameter and the query are a place in the same page.
+ */
+export const pageKey = ({ matched, params }: RouteLocationNormalized) =>
+  matched[0]?.path.replace(/:(\w+)\(\\d\+\)(\??)/g, (_, name, optional) =>
+    optional ? "" : `${params[name]}`
+  );
+
 const routes: RouteRecordRaw[] = [
   { path: "/", redirect: { name: "study" } },
   {

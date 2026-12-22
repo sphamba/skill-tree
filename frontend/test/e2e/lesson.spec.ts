@@ -184,6 +184,25 @@ test("a link shows the concept, and asks before it leaves the lesson", async ({
   await expect(page).toHaveURL("/subjects/2/tree/4");
 });
 
+test("the focus goes to the lesson of a different concept", async ({
+  page
+}) => {
+  await openLesson(page);
+  await page.route("**/api/concepts/4/lesson", route =>
+    route.fulfill({ json: { ...ready, pages: lessonPages("A vector", 21) } })
+  );
+  await page
+    .getByText("It is easier to learn first")
+    .getByRole("link", { name: "Vector" })
+    .click();
+  await expect(heading(page, "A vector")).toBeVisible();
+  await expect(
+    page.getByRole("article", { name: "Page 1 of 3" })
+  ).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(page).toHaveURL("/subjects/2/concepts/4/lesson/2");
+});
+
 test("the old lesson stays until the new one is ready", async ({ page }) => {
   const server = await openLesson(page, "/2", {
     ...ready,

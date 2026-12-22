@@ -93,6 +93,7 @@ const summary = {
   error: null as string | null,
   pages: 24,
   pages_done: 24,
+  pages_failed: 0,
   concepts: 2,
   concepts_ready: 2,
   concepts_failed: 0
@@ -243,6 +244,63 @@ test("the tree grows while the app reads, and the draft loads only after a chang
   await expect(page.getByRole("button", { name: "Approve" })).toBeVisible();
 });
 
+test("an answer that needs more time than the interval is shown", async ({
+  page
+}) => {
+  await mockIngestion(page);
+  let requests = 0;
+  let answer = () => {};
+  const wait = new Promise<void>(resolve => (answer = resolve));
+  await page.clock.install();
+  await page.route("**/api/ingestions/7", async route => {
+    requests++;
+    await wait;
+    await route.fallback();
+  });
+  await page.goto(url);
+  await expect.poll(() => requests).toBe(1);
+  await page.clock.runFor(9000);
+  await page.evaluate(() => fetch("/api/subjects"));
+  expect(requests).toBe(1);
+  answer();
+  await expect(page.getByRole("status")).toHaveText("Examine the draft");
+});
+
+test("an action goes to the ingestion of the present URL", async ({ page }) => {
+  await mockIngestion(page);
+  const other = { ...summary, id: 8, subject_id: 2 };
+  await page.route("**/api/ingestions", route =>
+    route.fulfill({ json: [summary, other] })
+  );
+  await page.route("**/api/subjects/2/tree", route =>
+    route.fulfill({ json: { themes: [], concepts: [] } })
+  );
+  await page.route("**/api/ingestions/8", route =>
+    route.fulfill({
+      json: {
+        ...other,
+        failed_pages: [],
+        draft: { ...draft, concepts: { nc1: added("Tissue", []) }, edits: {} },
+        approved: {}
+      }
+    })
+  );
+  await page.goto("/subjects/2/ingestions/8");
+  await expect(concept(page, "Tissue")).toBeVisible();
+  await page.evaluate(path => {
+    history.pushState({ ...history.state, position: 9 }, "", path);
+    history.pushState({ ...history.state, position: 10 }, "", path);
+    history.back();
+  }, url);
+  await expect(page).toHaveURL(url);
+  await expect(concept(page, "Matrix")).toBeVisible();
+  await expect(concept(page, "Tissue")).toBeHidden();
+  const request = page.waitForRequest("**/approve");
+  await page.getByRole("button", { name: "Approve" }).click();
+  await page.getByRole("button", { name: "Approve the draft" }).click();
+  expect((await request).url()).toContain("/api/ingestions/7/approve");
+});
+
 test("the review shows the numbers, the changes and the sources", async ({
   page
 }) => {
@@ -349,11 +407,15 @@ test("the user must confirm that the draft is lost", async ({ page }) => {
 test("failed pages show their reason, and the app can read them again", async ({
   page
 }) => {
-  const state = await mockIngestion(page, { pages_done: 23 });
+  const state = await mockIngestion(page, {
+    pages_done: 23,
+    pages_failed: 1
+  });
   state.failed_pages = [{ page_number: 11, error: "The answer is empty." }];
   await page.goto(url);
   await expect(page.getByText("Page 11. The answer is empty.")).toBeVisible();
   state.failed_pages = [];
+  state.summary.pages_failed = 0;
   await page.getByRole("button", { name: "Read the page again" }).click();
   await expect(page.getByText("Pages in the draft: 23 of 24")).toBeVisible();
   await expect(page.getByText("Page 11.")).toBeHidden();
