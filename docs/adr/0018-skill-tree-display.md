@@ -19,6 +19,7 @@ The app shows the concepts of a subject as a tree, for the learner and for the r
 3. The rows are sorted by the average position of their neighbors. The function keeps the order with the fewest crossings.
 4. Each concept moves as near as possible to its parents and children, without overlaps and without a change of the order (isotonic regression).
 5. The rows have the same height in all themes. Lines go to the side only between two rows, and lines between themes go up and down only between two themes. Thus, a line does not touch the circle or title of another concept.
+6. A line has two round corners with an almost horizontal part between them. The space between two rows increases with the longest distance to the side, so that the corners stay round.
 
 ### Alternatives
 

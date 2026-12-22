@@ -24,11 +24,11 @@ const layoutOf = (concepts: number, themes: number, maxWidth = 420) => {
   return { input, layout: layoutTree(input, { ...options, maxWidth }) };
 };
 
-/** Points on a path of M, V and C commands. */
+/** Points on a path of M, V, L and C commands. */
 function pointsOf(path: string): Point[] {
   const points: Point[] = [];
   let [x, y] = [0, 0];
-  for (const [, command, text] of path.matchAll(/([MVC])([^MVC]*)/g)) {
+  for (const [, command, text] of path.matchAll(/([MVLC])([^MVLC]*)/g)) {
     const values = text!.split(" ").map(Number);
     const [x1, y1] = [x, y];
     if (command === "C") {
@@ -52,8 +52,8 @@ function pointsOf(path: string): Point[] {
     } else {
       if (command === "V") y = values[0]!;
       else [x, y] = values as [number, number];
-      for (let t = 0; command === "V" && t < 1; t += 0.05) {
-        points.push({ x, y: y1 + (y - y1) * t });
+      for (let t = 0; command !== "M" && t < 1; t += 0.05) {
+        points.push({ x: x1 + (x - x1) * t, y: y1 + (y - y1) * t });
       }
     }
     points.push({ x, y });
@@ -131,6 +131,51 @@ test("the parents are above their children, also across many rows", () => {
     expect(layout.concepts.get(from!)!.y).toBeLessThan(
       layout.concepts.get(to)!.y
     );
+  }
+});
+
+/** The radius of the circle through three points. */
+function radius(a: Point, b: Point, c: Point) {
+  const [ab, bc, ca] = [
+    Math.hypot(a.x - b.x, a.y - b.y),
+    Math.hypot(b.x - c.x, b.y - c.y),
+    Math.hypot(c.x - a.x, c.y - a.y)
+  ];
+  const area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+  return Math.abs(area) < 0.01 ? Infinity : (ab * bc * ca) / 2 / Math.abs(area);
+}
+
+test("the corners stay round, also between concepts that are far apart", () => {
+  const box = { left: 40, right: 140, up: 40, down: 40 };
+  const concept = { radius: 28, box };
+  const theme = (root: string) => ({
+    box,
+    concepts: [
+      { ...concept, id: root, requires: [] },
+      ...[1, 2, 3, 4].map(id => ({
+        ...concept,
+        id: `${root}${id}`,
+        requires: [root]
+      }))
+    ]
+  });
+  const { lines, themes, concepts } = layoutTree([theme("a"), theme("b")], {
+    maxWidth: 900,
+    trunk: 130
+  });
+  const distances = lines.map(({ from, to }) =>
+    from ? Math.abs(concepts.get(from)!.x - concepts.get(to)!.x) : 0
+  );
+  expect(Math.max(...distances)).toBeGreaterThan(250);
+  for (const { path } of [...lines, ...themes]) {
+    const points = pointsOf(path).filter(
+      ({ x, y }, index, all) =>
+        !index || Math.hypot(x - all[index - 1]!.x, y - all[index - 1]!.y) > 0.5
+    );
+    const radii = points
+      .slice(2)
+      .map((point, index) => radius(points[index]!, points[index + 1]!, point));
+    expect(Math.min(...radii)).toBeGreaterThan(20);
   }
 });
 

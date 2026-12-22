@@ -32,6 +32,42 @@ export interface Point {
   y: number;
 }
 
+/**
+ * The height that each of the two corners of a line uses. If the line goes far to the
+ * side, the corners use almost all of it, and are as round as possible.
+ */
+const cornerOf = (height: number, x1: number, x2: number) =>
+  height * Math.min(0.42, 0.25 + (Math.abs(x2 - x1) / height) * 0.17);
+
+/**
+ * Goes from (x1, y1) down or up to (x2, y2). The line has a round corner at the height
+ * `corner1` of x1 and at `corner2` of x2, and is almost flat between them.
+ */
+function curve(
+  [x1, y1]: [number, number],
+  corner1: number,
+  corner2: number,
+  [x2, y2]: [number, number]
+) {
+  const side = Math.hypot(x2 - x1, corner2 - corner1);
+  const round = (x: number, end: number, corner: number, other: Point) => {
+    const part = side ? Math.min(Math.abs(corner - end) / side, 0.5) : 0.5;
+    const at = (share: number) =>
+      `${x + (other.x - x) * part * share} ${corner + (other.y - corner) * part * share}`;
+    return {
+      vertical: `${x} ${end + (corner - end) * ROUND}`,
+      flat: at(1 - ROUND),
+      middle: at(1)
+    };
+  };
+  const first = round(x1, y1, corner1, { x: x2, y: corner2 });
+  const last = round(x2, y2, corner2, { x: x1, y: corner1 });
+  return (
+    `C${first.vertical} ${first.flat} ${first.middle}` +
+    `L${last.middle}C${last.flat} ${last.vertical} ${x2} ${y2}`
+  );
+}
+
 /** A theme, a concept, or the point where a line goes through a row. */
 interface Item {
   id?: string | number;
@@ -45,8 +81,13 @@ interface Item {
 }
 
 const GAP = 12;
-/** The height between two rows. The lines go to the side only there. */
-const CHANNEL = 56;
+/**
+ * The height between two rows. The lines go to the side only there. It increases with the
+ * width of the widest parent line, so that the corners stay round.
+ */
+const CHANNEL = { min: 56, max: 88 };
+/** The position of the control points that makes a corner almost a circle. */
+const ROUND = 0.55;
 const GUTTER = 44;
 const LANE = 8;
 /** The preference for vertical lines when a line goes through many rows. */
@@ -327,11 +368,21 @@ export function layoutTree(
   }
   addGutter(themes.length);
 
+  const rootsX = roots.map(({ x }) => x);
+  const middle = (Math.min(...rootsX) + Math.max(...rootsX)) / 2;
+  // The lines of the trunk are parallel. The line that goes farther is above.
+  const left = rootsX.filter(x => x < middle).length;
+  const depths = rootsX.map((x, index) =>
+    x < middle ? index : roots.length - 1 - index
+  );
+  const deepest = Math.max(left, roots.length - left, 1) - 1;
+
   const rowCount = Math.max(0, ...themeRows.map(({ length }) => length));
   const tops: number[] = [];
   const centers: number[] = [];
   const bottoms: number[] = [];
-  let height = trunk;
+  const channels: number[] = [];
+  let height = trunk + deepest * LANE;
   for (let row = 0; row < rowCount; row++) {
     const boxes = themeRows.flatMap(rows =>
       (rows[row] ?? []).map(({ box }) => box)
@@ -339,15 +390,26 @@ export function layoutTree(
     tops.push(height);
     centers.push(height + Math.max(...boxes.map(({ up }) => up)));
     bottoms.push(centers[row]! + Math.max(...boxes.map(({ down }) => down)));
-    height = bottoms[row]! + CHANNEL;
+    const widest = Math.max(
+      0,
+      ...themeRows.flatMap(rows =>
+        (rows[row] ?? []).flatMap(({ x, below }) =>
+          below.map(child => Math.abs(child.x - x))
+        )
+      )
+    );
+    channels.push(
+      Math.max(CHANNEL.min, Math.min(CHANNEL.max, 30 + widest * 0.5))
+    );
+    height = bottoms[row]! + (row < rowCount - 1 ? channels[row]! : 0);
   }
   const yOf = ({ row }: Item) => centers[row]!;
 
   /** From the bottom of a row to the top of the next row. */
   const bend = (row: number, x1: number, x2: number) => {
     const [y1, y2] = [bottoms[row]!, tops[row + 1]!];
-    const middle = (y1 + y2) / 2;
-    return `V${y1}C${x1} ${middle} ${x2} ${middle} ${x2} ${y2}`;
+    const corner = cornerOf(y2 - y1, x1, x2);
+    return `V${y1}${curve([x1, y1], y1 + corner, y2 - corner, [x2, y2])}`;
   };
 
   function parentPath(from: Item, to: Item) {
@@ -382,8 +444,8 @@ export function layoutTree(
     const end = yOf(lower) - lower.radius * 0.8;
     if (upper.row === lower.row) {
       const top = tops[upper.row]!;
-      const arch = top - CHANNEL;
-      return `M${x1} ${yOf(upper) - upper.radius * 0.8}V${top}C${x1} ${arch} ${x2} ${arch} ${x2} ${top}V${end}`;
+      const arch = top - channels[upper.row - 1]! * 0.6;
+      return `M${x1} ${yOf(upper) - upper.radius * 0.8}V${top}${curve([x1, top], arch, arch, [x2, top])}V${end}`;
     }
     const start = `M${x1} ${yOf(upper) + upper.radius * 0.8}`;
     if (lower.row === upper.row + 1) {
@@ -401,18 +463,19 @@ export function layoutTree(
     path: kind === "parent" ? parentPath(from, to) : prerequisitePath(from, to)
   }));
   const point = (item: Item): Point => ({ x: item.x, y: yOf(item) });
-  const rootsX = roots.map(({ x }) => x);
-  const middle = (Math.min(...rootsX) + Math.max(...rootsX)) / 2;
   return {
     width,
-    height: height - (rowCount ? CHANNEL : 0),
+    height,
     concepts: new Map([...items].map(([id, item]) => [id, point(item)])),
     themes: roots.map((root, index) => {
       const x = middle + (index - (roots.length - 1) / 2) * LANE;
-      const bendY = trunk * 0.65;
+      const [start, end] = [trunk * 0.1, tops[0]!];
+      const corner = cornerOf(trunk - start, x, root.x);
+      const above = start + corner + depths[index]! * LANE;
+      const below = end - corner - (deepest - depths[index]!) * LANE;
       return {
         ...point(root),
-        path: `M${x} 0V${trunk * 0.3}C${x} ${bendY} ${root.x} ${bendY} ${root.x} ${trunk}V${yOf(root)}`
+        path: `M${x} 0V${start}${curve([x, start], above, below, [root.x, end])}V${yOf(root)}`
       };
     }),
     lines
