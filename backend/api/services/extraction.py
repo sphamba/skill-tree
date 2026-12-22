@@ -171,6 +171,7 @@ async def extract(subject: Subject, page: Page) -> PageResult:
         ],
         PageAnswer,
         lambda answer: convert(page, answer),
+        role="reader",
     )
 
 

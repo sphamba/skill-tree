@@ -1,6 +1,7 @@
 import json
 from collections.abc import Callable
 from functools import partial
+from typing import Any, get_args
 
 import httpx2
 import pytest
@@ -9,7 +10,7 @@ from openai import AsyncOpenAI
 from api.config import ConfigurationError
 from api.services import openai_client, reranker
 from api.services.embeddings import EMBEDDING_DIMENSIONS, embed
-from api.services.llm import complete
+from api.services.llm import Role, complete
 from api.services.reranker import rerank
 
 pytestmark = pytest.mark.anyio
@@ -52,7 +53,8 @@ async def test_complete(
     monkeypatch.setenv("LLM_EFFORT", effort)
     requests = mock_openai(completion("Hello"))
 
-    assert await complete([{"role": "user", "content": "Hi"}]) == "Hello"
+    messages: list[Any] = [{"role": "user", "content": "Hi"}]
+    assert await complete(messages, role="reader") == "Hello"
 
     assert str(requests[0].url) == "http://llm.test/v1/chat/completions"
     assert requests[0].headers["Authorization"] == "Bearer not-set"
@@ -61,33 +63,55 @@ async def test_complete(
     assert body.get("reasoning_effort", "") == effort
 
 
+GENERAL = {
+    "ENDPOINT": "http://llm.test/v1",
+    "API_KEY": "general",
+    "MODEL": "general-model",
+    "EFFORT": "none",
+}
+OWN = {
+    "ENDPOINT": "http://own.test/v1",
+    "API_KEY": "own",
+    "MODEL": "own-model",
+    "EFFORT": "low",
+}
+
+
+@pytest.mark.parametrize("role", get_args(Role.__value__))
 @pytest.mark.parametrize(
-    ("model", "effort", "expected"),
+    ("names", "key"),
     [
-        ("", "", ("page-model", "none")),
-        ("", "low", ("page-model", "low")),
-        ("tree-model", "", ("tree-model", "none")),
-        ("tree-model", "low", ("tree-model", "low")),
+        ([], "general"),
+        (["MODEL"], "general"),
+        (["EFFORT"], "general"),
+        (["API_KEY"], "own"),
+        (["ENDPOINT"], "not-set"),
+        (["ENDPOINT", "API_KEY"], "own"),
+        (list(OWN), "own"),
     ],
 )
-async def test_orchestrator_settings(
+async def test_role_settings(
     monkeypatch: pytest.MonkeyPatch,
     mock_openai: MockOpenAI,
-    model: str,
-    effort: str,
-    expected: tuple[str, str],
+    role: Role,
+    names: list[str],
+    key: str,
 ) -> None:
-    monkeypatch.setenv("LLM_ENDPOINT", "http://llm.test/v1")
-    monkeypatch.setenv("LLM_MODEL", "page-model")
-    monkeypatch.setenv("LLM_EFFORT", "none")
-    monkeypatch.setenv("ORCHESTRATOR_MODEL", model)
-    monkeypatch.setenv("ORCHESTRATOR_EFFORT", effort)
+    own = {name: OWN[name] for name in names}
+    for name, value in GENERAL.items():
+        monkeypatch.setenv(f"LLM_{name}", value)
+    for name, value in own.items():
+        monkeypatch.setenv(f"{role.upper()}_{name}", value)
     requests = mock_openai(completion("Hello"))
 
-    await complete([{"role": "user", "content": "Hi"}], orchestrator=True)
+    await complete([{"role": "user", "content": "Hi"}], role=role)
 
+    expected = GENERAL | own
     body = json.loads(requests[0].content)
-    assert (body["model"], body["reasoning_effort"]) == expected
+    assert str(requests[0].url) == f"{expected['ENDPOINT']}/chat/completions"
+    assert requests[0].headers["Authorization"] == f"Bearer {key}"
+    assert body["model"] == expected["MODEL"]
+    assert body["reasoning_effort"] == expected["EFFORT"]
 
 
 def set_embedding_variables(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -169,7 +193,7 @@ async def test_rerank_raises_on_http_error(monkeypatch: pytest.MonkeyPatch) -> N
 
 async def test_services_without_configuration() -> None:
     with pytest.raises(ConfigurationError, match="LLM_ENDPOINT"):
-        await complete([{"role": "user", "content": "Hi"}])
+        await complete([{"role": "user", "content": "Hi"}], role="reader")
     with pytest.raises(ConfigurationError, match="EMBEDDING_ENDPOINT"):
         await embed(["text"])
     with pytest.raises(ConfigurationError, match="RERANKER_ENDPOINT"):

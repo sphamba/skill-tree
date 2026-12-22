@@ -174,6 +174,7 @@ async def _add_exercises(subject: Subject, concept_id: int) -> None:
         ],
         ExerciseAnswer,
         accept,
+        role="writer",
     )
     async with AsyncSession(get_engine()) as session:
         for exercise, numbers in exercises:

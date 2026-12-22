@@ -48,4 +48,5 @@ async def score_text(question: OpenQuestion, text: str, language: str) -> Answer
         ],
         AnswerScore,
         _accept,
+        role="scorer",
     )

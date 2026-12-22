@@ -56,7 +56,7 @@ Run `make` in the root to see all commands. `backend/Makefile` and `frontend/Mak
 - After a model change, run `make -C backend migration m="add skill table"`. Read the generated file before you commit it.
 - Do not change a migration that is on `dev` or `main`. Add a new one.
 - Give each JSON column the type `ValidatedJSON` with a Pydantic model. To change the content, assign a new object.
-- LLM answers use a Pydantic model without optional fields and `ask()` from `api/services/llm.py`. Check each answer in the `accept` function.
+- LLM answers use a Pydantic model without optional fields and `ask()` from `api/services/llm.py`. Give each call the [role](docs/adr/0005-model-services.md) that selects its model. Check each answer in the `accept` function.
 - Store files in `STORAGE_DIR`, and only their relative paths in the database.
 - Use `col()` from SQLModel for column methods, for example `col(Skill.name).desc()`. The type checker needs it.
 

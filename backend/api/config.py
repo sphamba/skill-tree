@@ -35,8 +35,31 @@ class Settings(BaseSettings):
     llm_effort: OptionalStr = None
     llm_api_key: OptionalSecret = None
 
+    reader_endpoint: OptionalStr = None
+    reader_api_key: OptionalSecret = None
+    reader_model: OptionalStr = None
+    reader_effort: OptionalStr = None
+
+    orchestrator_endpoint: OptionalStr = None
+    orchestrator_api_key: OptionalSecret = None
     orchestrator_model: OptionalStr = None
     orchestrator_effort: OptionalStr = None
+
+    writer_endpoint: OptionalStr = None
+    writer_api_key: OptionalSecret = None
+    writer_model: OptionalStr = None
+    writer_effort: OptionalStr = None
+
+    recipe_endpoint: OptionalStr = None
+    recipe_api_key: OptionalSecret = None
+    recipe_model: OptionalStr = None
+    recipe_effort: OptionalStr = None
+
+    scorer_endpoint: OptionalStr = None
+    scorer_api_key: OptionalSecret = None
+    scorer_model: OptionalStr = None
+    scorer_effort: OptionalStr = None
+
     ingestion_parallel_calls: PositiveInt = 3
 
     embedding_endpoint: OptionalStr = None

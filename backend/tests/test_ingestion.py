@@ -130,6 +130,14 @@ def answer(kind: str, prompt: str) -> dict[str, Any]:
     raise AssertionError(kind)
 
 
+ROLES = {
+    "PageAnswer": "reader",
+    "PageChanges": "orchestrator",
+    "Revision": "orchestrator",
+    "ExerciseAnswer": "writer",
+}
+
+
 class FakeModel:
     def __init__(self) -> None:
         self.answer: Answer = answer
@@ -141,10 +149,10 @@ class FakeModel:
         messages: Iterable[ChatCompletionMessageParam],
         *,
         response_format: Any,
-        orchestrator: bool = False,
+        role: llm.Role,
     ) -> str:
         kind = response_format["json_schema"]["name"]
-        assert orchestrator == (kind in {"PageChanges", "Revision"})
+        assert role == ROLES[kind]
         self.calls.append(kind)
         self.active += 1
         self.most_active = max(self.active, self.most_active)

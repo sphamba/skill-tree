@@ -33,7 +33,7 @@ Change the ports in `.env`. Run `make` to see all commands.
 
 ## Ingest a document
 
-Set the LLM and embedding variables in `.env`. The LLM must accept images. Then run:
+Set the LLM and embedding variables in `.env`. The LLM must accept images. Each LLM role, for example the page reader or the writer, can use a different service. Then run:
 
 ```sh
 make ingest file=book.pdf subject="Linear algebra"

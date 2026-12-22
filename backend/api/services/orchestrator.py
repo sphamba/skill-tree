@@ -498,7 +498,7 @@ async def add_page(
         ],
         PageChanges,
         lambda changes: apply_page(tree, page, changes),
-        orchestrator=True,
+        role="orchestrator",
     )
 
 
@@ -524,5 +524,5 @@ async def revise(
         ],
         Revision,
         lambda revision: apply_revision(tree, revision, max_concepts),
-        orchestrator=True,
+        role="orchestrator",
     )

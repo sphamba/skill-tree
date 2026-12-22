@@ -1,6 +1,6 @@
 import logging
 from collections.abc import Callable, Iterable
-from typing import cast
+from typing import Literal, cast
 
 from openai import omit
 from openai.types.chat import ChatCompletionMessageParam
@@ -15,6 +15,8 @@ logger = logging.getLogger(__name__)
 
 MAX_ATTEMPTS = 3
 
+type Role = Literal["reader", "orchestrator", "writer", "recipe", "scorer"]
+
 
 class InvalidAnswerError(ValueError):
     pass
@@ -23,18 +25,21 @@ class InvalidAnswerError(ValueError):
 async def complete(
     messages: Iterable[ChatCompletionMessageParam],
     *,
+    role: Role,
     response_format: ResponseFormat | None = None,
-    orchestrator: bool = False,
 ) -> str:
     settings = get_settings()
-    endpoint = settings.require("llm_endpoint")
-    model, effort = settings.llm_model, settings.llm_effort
-    if orchestrator:
-        model = settings.orchestrator_model or model
-        effort = settings.orchestrator_effort or effort
-    if not model:
-        model = settings.require("llm_model")
-    async with openai_client(endpoint, settings.llm_api_key) as client:
+    endpoint, api_key, model, effort = (
+        getattr(settings, f"{role}_{name}")
+        for name in ("endpoint", "api_key", "model", "effort")
+    )
+    if not endpoint:
+        endpoint = settings.require("llm_endpoint")
+        # The general key must not go to the endpoint of a role.
+        api_key = api_key or settings.llm_api_key
+    model = model or settings.require("llm_model")
+    effort = effort or settings.llm_effort
+    async with openai_client(endpoint, api_key) as client:
         completion = await client.chat.completions.create(
             model=model,
             messages=messages,
@@ -43,8 +48,9 @@ async def complete(
         )
     if usage := completion.usage:
         logger.info(
-            "%s: %d input and %d output tokens",
+            "%s (%s): %d input and %d output tokens",
             model,
+            role,
             usage.prompt_tokens,
             usage.completion_tokens,
         )
@@ -61,7 +67,7 @@ async def ask[T: BaseModel, R](
     answer_type: type[T],
     accept: Callable[[T], R],
     *,
-    orchestrator: bool = False,
+    role: Role,
 ) -> R:
     """Get a JSON answer and convert it with accept.
 
@@ -80,9 +86,7 @@ async def ask[T: BaseModel, R](
     }
     problem = ""
     for _ in range(MAX_ATTEMPTS):
-        text = await complete(
-            conversation, response_format=response_format, orchestrator=orchestrator
-        )
+        text = await complete(conversation, role=role, response_format=response_format)
         try:
             return accept(answer_type.model_validate_json(text))
         except ValueError as error:

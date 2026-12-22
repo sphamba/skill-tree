@@ -98,6 +98,7 @@ async def _read_formulas(formulas: dict[int, str], image: Path) -> dict[int, str
         ],
         FormulaAnswer,
         accept,
+        role="reader",
     )
 
 
