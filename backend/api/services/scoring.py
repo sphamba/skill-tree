@@ -12,6 +12,8 @@ answer and the answer of the learner.
 
 - `score` is from 0 (wrong or empty) to 1 (correct and complete). Give a part of the \
 score for a partly correct answer.
+- If the answer has no error and gives all that the question asks for, `score` is \
+exactly 1. Steps in equations are sufficient. They need no explanation in words.
 - Compare the meaning with the reference answer, not the words. A different correct \
 answer also gets the full score. Ignore spelling errors.
 - `feedback` has one to three short sentences in the given language. Say to the \
