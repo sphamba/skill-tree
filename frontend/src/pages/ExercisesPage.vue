@@ -1,5 +1,5 @@
 <template>
-  <q-page :class="theme">
+  <q-page :style="theme">
     <app-header
       :title="concept?.title ?? 'Exercises'"
       :subtitle
@@ -232,6 +232,7 @@ import {
   notifyError,
   type Schemas
 } from "@/api/client";
+import { themeColor } from "@/colors";
 import AppHeader from "@/components/AppHeader.vue";
 import ExerciseChoices from "@/components/ExerciseChoices.vue";
 import ExerciseFeedback from "@/components/ExerciseFeedback.vue";
@@ -245,7 +246,7 @@ import { useKeyboardHeight } from "@/composables/keyboard";
 import { useLoad } from "@/composables/load";
 import { usePolling } from "@/composables/polling";
 import { drawingPng, type Stroke } from "@/drawing";
-import { missingConcepts, themeClass } from "@/learning";
+import { missingConcepts } from "@/learning";
 import { askReport } from "@/report";
 import {
   addExercises,
@@ -278,7 +279,7 @@ const concept = computed(() =>
   data.value?.tree.concepts.find(({ id }) => id === conceptId)
 );
 const theme = computed(() =>
-  themeClass(
+  themeColor(
     Math.max(
       0,
       data.value?.tree.themes.findIndex(

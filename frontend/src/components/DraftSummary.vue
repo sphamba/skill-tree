@@ -71,7 +71,7 @@
                 <app-icon
                   :item="concept"
                   size="36px"
-                  :class="colors.get(concept.theme)"
+                  :style="colors.get(concept.theme)"
                 />
               </q-item-section>
               <q-item-section>
@@ -101,7 +101,7 @@ import { computed } from "vue";
 
 import type { Schemas } from "@/api/client";
 import { draftChanges, type DraftView } from "@/draft";
-import { themeClass } from "@/learning";
+import { themeColor } from "@/colors";
 import { plural } from "@/text";
 import type { Key } from "@/tree";
 
@@ -117,7 +117,7 @@ const emit = defineEmits<{ select: [id: Key]; resume: [] }>();
 
 const changes = computed(() => draftChanges(view, details));
 const colors = computed(
-  () => new Map(view.themes.map(({ id }, index) => [id, themeClass(index)]))
+  () => new Map(view.themes.map(({ id }, index) => [id, themeColor(index)]))
 );
 const numbers = computed(() => [
   ["New concepts", changes.value.new.length] as const,

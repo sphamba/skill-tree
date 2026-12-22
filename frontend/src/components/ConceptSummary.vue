@@ -53,7 +53,7 @@ import { STATUS, type ConceptStatus } from "@/tree";
 import AppIcon from "./AppIcon.vue";
 import MarkdownText from "./MarkdownText.vue";
 
-/** The icon, title, status and description of a concept. A theme class on it gives the color. */
+/** The icon, title, status and description of a concept. The color comes from the theme around it. */
 defineProps<{
   concept: Schemas["ConceptNode"];
   status: ConceptStatus;
@@ -63,6 +63,6 @@ const emit = defineEmits<{ close: [] }>();
 
 <style scoped lang="scss">
 .panel-icon.q-avatar--outlined {
-  color: var(--theme-text);
+  color: var(--theme);
 }
 </style>

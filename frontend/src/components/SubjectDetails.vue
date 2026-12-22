@@ -4,7 +4,7 @@
       <app-icon
         v-if="$q.screen.gt.sm"
         :item="subject"
-        :class="subjectClass(subject)"
+        :style="subjectColor(subject)"
         size="64px"
         class="q-mr-md"
       />
@@ -88,7 +88,7 @@
             v-for="(theme, position) in subject.themes"
             :key="theme.id"
             class="row no-wrap items-center q-py-sm"
-            :class="themeClass(position)"
+            :style="themeColor(position)"
           >
             <span class="col-4 text-theme text-weight-medium break-word">
               {{ theme.title }}
@@ -160,14 +160,10 @@ import { api, type Schemas } from "@/api/client";
 import { useLoad } from "@/composables/load";
 import { useSubjectActions } from "@/composables/subject";
 import { currentIngestion } from "@/ingestion";
-import {
-  nextConcept,
-  subjectClass,
-  subjectProgress,
-  themeClass
-} from "@/learning";
+import { nextConcept, subjectProgress } from "@/learning";
 import { useLibraryStore } from "@/stores/library";
 
+import { subjectColor, themeColor } from "@/colors";
 import AppIcon from "./AppIcon.vue";
 import IngestionStatus from "./IngestionStatus.vue";
 

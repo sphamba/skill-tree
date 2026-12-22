@@ -1,5 +1,5 @@
 import type { Schemas } from "@/api/client";
-import { themeClass } from "@/learning";
+import { themeColor, type ThemeColor } from "@/colors";
 import type { PageReference } from "@/references";
 import { plural } from "@/text";
 import type { Key, TreeConcept, TreeTheme } from "@/tree";
@@ -162,8 +162,7 @@ export interface DraftConceptDetails {
   concept: TreeConcept;
   /** The title of the theme. */
   theme: string;
-  /** The color class of the theme. */
-  color: string;
+  color: ThemeColor;
   description: string;
   /** The present title and description, if the draft changes them. */
   before: { title?: string | undefined; description?: string | undefined };
@@ -194,7 +193,7 @@ export function draftConcept(
   return {
     concept,
     theme: themes[position]?.title ?? "",
-    color: themeClass(position),
+    color: themeColor(position),
     description:
       added?.description ?? edit?.description ?? present?.description ?? "",
     before: {

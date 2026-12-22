@@ -15,7 +15,7 @@
         v-for="{ id, title, icon, note, color } in coloredThemes"
         :key="id"
         :name="id"
-        :class="color"
+        :style="color"
         :aria-label="[title, note].filter(Boolean).join('. ')"
       >
         <app-icon :item="{ title, icon }" size="28px" />
@@ -79,7 +79,7 @@
 import { useQuasar } from "quasar";
 import { computed, ref, useTemplateRef, watch } from "vue";
 
-import { themeClass } from "@/learning";
+import { themeColor } from "@/colors";
 import {
   FAILED,
   isFilled,
@@ -116,7 +116,7 @@ const theme = defineModel<Key | undefined>("theme");
 const $q = useQuasar();
 const compact = computed(() => !$q.screen.gt.sm);
 const coloredThemes = computed(() =>
-  themes.map((item, index) => ({ ...item, color: themeClass(index) }))
+  themes.map((item, index) => ({ ...item, color: themeColor(index) }))
 );
 const colors = computed(
   () => new Map(coloredThemes.value.map(({ id, color }) => [id, color]))

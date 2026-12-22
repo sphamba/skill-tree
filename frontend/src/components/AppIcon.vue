@@ -11,6 +11,6 @@
 <script setup lang="ts">
 import AppDrawing from "./AppDrawing.vue";
 
-/** The round icon of a subject, theme or concept. A theme class on it gives the color. */
+/** The round icon of a subject, theme or concept. A theme color as its style gives the color. */
 defineProps<{ item: { title: string; icon?: string | null | undefined } }>();
 </script>

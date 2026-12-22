@@ -5,8 +5,7 @@ import {
   conceptStatuses,
   missingConcepts,
   nextConcept,
-  subjectProgress,
-  themeClass
+  subjectProgress
 } from "@/learning";
 
 type Tree = Parameters<typeof nextConcept>[0];
@@ -143,8 +142,4 @@ test("the progress of a subject is the sum of its themes", () => {
     ratio: 0.5
   });
   expect(subjectProgress({ themes: [] }).ratio).toBe(0);
-});
-
-test("the colors start again after the last one", () => {
-  expect([0, 4, 5].map(themeClass)).toEqual(["theme-1", "theme-5", "theme-1"]);
 });

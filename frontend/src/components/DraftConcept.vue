@@ -1,5 +1,5 @@
 <template>
-  <section :class="color" :aria-label="concept.title">
+  <section :style="color" :aria-label="concept.title">
     <header class="row no-wrap items-start q-pa-md">
       <app-icon :item="concept" size="60px" />
       <div class="col q-ml-md">

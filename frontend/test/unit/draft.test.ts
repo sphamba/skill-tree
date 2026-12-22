@@ -1,3 +1,4 @@
+import { themeColor } from "@/colors";
 import { expect, test } from "vitest";
 
 import type { Schemas } from "@/api/client";
@@ -155,7 +156,7 @@ test("the panel of a changed concept has the present and the new text", () => {
   const panel = draftConcept(view, tree, details, "c2")!;
   expect(panel).toMatchObject({
     theme: "Vectors",
-    color: "theme-1",
+    color: themeColor(0),
     description: "Draft text",
     before: {
       title: "Dot product",

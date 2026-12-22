@@ -43,56 +43,14 @@ body.body--dark {
   color: var(--q-primary);
 }
 
-/* Colors of the themes: --theme fills shapes, --theme-text is for text on the
-   page, and --on-theme is for text on --theme. */
-$themes: (
-  1: (
-    #0a8546,
-    #076b37,
-    #fff,
-    #19ee7a,
-    #3df292
-  ),
-  2: (
-    #b67600,
-    #7a4e00,
-    #1c1821,
-    #f7cf12,
-    #f9d73c
-  ),
-  3: (
-    #1f62d8,
-    #184fb4,
-    #fff,
-    #55a8ff,
-    #7dbdff
-  ),
-  4: (
-    #d1222f,
-    #b01624,
-    #fff,
-    #ff4552,
-    #ff7d86
-  ),
-  5: (
-    #7d3fd0,
-    #6428b4,
-    #fff,
-    #c490ff,
-    #d0a8ff
-  )
-);
+/* The style of `themeColor()`: --theme is for shapes, lines and text, and --on-theme is
+   for text on --theme. */
+[style*="--theme-light"] {
+  --theme: var(--theme-light);
+  --on-theme: #fff;
 
-@each $number, $colors in $themes {
-  .theme-#{$number} {
-    --theme: #{nth($colors, 1)};
-    --theme-text: #{nth($colors, 2)};
-    --on-theme: #{nth($colors, 3)};
-  }
-
-  .body--dark .theme-#{$number} {
-    --theme: #{nth($colors, 4)};
-    --theme-text: #{nth($colors, 5)};
+  .body--dark & {
+    --theme: var(--theme-dark);
     --on-theme: #14101a;
   }
 }
@@ -104,7 +62,7 @@ $themes: (
 }
 
 .text-theme {
-  color: var(--theme-text);
+  color: var(--theme);
 }
 
 /* Text */

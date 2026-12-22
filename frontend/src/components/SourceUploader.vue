@@ -53,7 +53,7 @@
             <q-linear-progress
               :value="file.__progress"
               :aria-label="`Upload of ${file.name}`"
-              class="q-mt-sm theme-3"
+              class="q-mt-sm"
             />
           </q-item-section>
           <q-item-section side>

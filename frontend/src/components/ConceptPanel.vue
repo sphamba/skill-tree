@@ -1,5 +1,5 @@
 <template>
-  <section :class="color" :aria-label="concept.title">
+  <section :style="color" :aria-label="concept.title">
     <concept-summary :concept :status @close="emit('close')">
       <div v-if="status === 'locked'" class="note">
         Learn this first:
@@ -170,6 +170,7 @@ import {
 import { computed, ref, watch } from "vue";
 
 import { api, notifyError, type Schemas } from "@/api/client";
+import type { ThemeColor } from "@/colors";
 import { useLoad } from "@/composables/load";
 import { isPassed } from "@/session";
 import type { ConceptStatus } from "@/tree";
@@ -183,8 +184,7 @@ const { subjectId, concept } = defineProps<{
   subjectId: number;
   concept: Schemas["ConceptNode"];
   status: ConceptStatus;
-  /** The color class of the theme. */
-  color: string;
+  color: ThemeColor;
   /** The required concepts that the learner did not complete. */
   missing: Schemas["ConceptNode"][];
 }>();

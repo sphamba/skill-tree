@@ -4,15 +4,6 @@ type Subject = Schemas["SubjectProgress"];
 type Tree = Schemas["SubjectTree"];
 type Concept = Schemas["ConceptNode"];
 
-/** The CSS class that sets the colors of a theme from its position in the subject. */
-export const themeClass = (position: number) => `theme-${(position % 5) + 1}`;
-
-/**
- * The CSS class for the color of a subject. It uses the id, so that the color
- * does not change when the user sorts the list.
- */
-export const subjectClass = ({ id }: Pick<Subject, "id">) => themeClass(id - 1);
-
 export function subjectProgress({ themes }: Pick<Subject, "themes">) {
   let concepts = 0;
   let completed = 0;

@@ -71,7 +71,7 @@
                 :aria-expanded="wide ? undefined : isSelected(subject)"
               >
                 <q-item-section avatar>
-                  <app-icon :item="subject" :class="subjectClass(subject)" />
+                  <app-icon :item="subject" :style="subjectColor(subject)" />
                 </q-item-section>
                 <q-item-section>
                   <q-item-label class="text-subtitle1 break-word">
@@ -80,7 +80,7 @@
                   <q-linear-progress
                     v-if="progress.concepts"
                     :value="progress.ratio"
-                    :class="subjectClass(subject)"
+                    :style="subjectColor(subject)"
                     class="q-mt-sm"
                     :aria-label="`Progress in ${subject.title}`"
                   />
@@ -119,11 +119,12 @@ import { useQuasar } from "quasar";
 import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 
 import type { Schemas } from "@/api/client";
+import { subjectColor } from "@/colors";
 import AppHeader from "@/components/AppHeader.vue";
 import AppIcon from "@/components/AppIcon.vue";
 import LoadState from "@/components/LoadState.vue";
 import SubjectDetails from "@/components/SubjectDetails.vue";
-import { subjectClass, subjectProgress } from "@/learning";
+import { subjectProgress } from "@/learning";
 import { useLibraryStore } from "@/stores/library";
 import { matches } from "@/text";
 

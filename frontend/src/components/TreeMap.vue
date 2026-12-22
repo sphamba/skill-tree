@@ -7,17 +7,18 @@
     >
       <svg :width="layout.width" :height="layout.height" aria-hidden="true">
         <path
-          v-for="{ key, path, classes } in lines"
+          v-for="{ key, path, color, classes } in lines"
           :key
           :d="path"
           :class="classes"
+          :style="color"
         />
       </svg>
 
       <section
         v-for="(theme, index) in themes"
         :key="theme.id"
-        :class="theme.color"
+        :style="theme.color"
         :aria-label="theme.title"
       >
         <div
@@ -92,10 +93,10 @@
               class="absolute row no-wrap items-center port"
               :class="[
                 `concept--${port.concept.status}`,
-                { 'concept--filled': isFilled(port.concept.status) },
-                colors.get(port.concept.theme)
+                { 'concept--filled': isFilled(port.concept.status) }
               ]"
               :style="{
+                ...colors.get(port.concept.theme),
                 left: `${node.radius + TITLE_GAP - 6}px`,
                 top: `${port.y - PORT_HEIGHT / 2}px`,
                 height: `${PORT_HEIGHT}px`,
@@ -120,6 +121,7 @@
 import { useQuasar } from "quasar";
 import { computed, nextTick, useTemplateRef, watch } from "vue";
 
+import type { ThemeColor } from "@/colors";
 import {
   conceptBox,
   exerciseCount,
@@ -150,10 +152,9 @@ const {
   next = undefined
 } = defineProps<{
   /** The themes on the map. Links to other themes show as small circles. */
-  themes: (TreeTheme & { color: string })[];
+  themes: (TreeTheme & { color: ThemeColor })[];
   concepts: TreeConcept[];
-  /** The color class of each theme. */
-  colors: Map<Key, string>;
+  colors: Map<Key, ThemeColor>;
   /** The concept with a ring. */
   current?: Key | undefined;
   /** The concept with highlighted lines. */
@@ -334,8 +335,8 @@ const lines = computed(() => {
       const line = {
         key,
         path,
+        color,
         classes: [
-          color,
           `line-${kind}`,
           {
             "line--reached": reached,
@@ -345,7 +346,7 @@ const lines = computed(() => {
         ]
       };
       return hot && reached
-        ? [{ key: `${key} edge`, path, classes: ["line-edge"] }, line]
+        ? [{ key: `${key} edge`, path, color, classes: ["line-edge"] }, line]
         : [line];
     });
 });
@@ -636,7 +637,7 @@ button {
 .circle {
   box-sizing: border-box;
   flex: none;
-  color: var(--theme-text);
+  color: var(--theme);
   background: var(--node);
   box-shadow: inset 0 0 0 3px var(--theme);
 }
@@ -723,7 +724,7 @@ button {
   bottom: -9px;
   left: 50%;
   padding: 0 7px;
-  color: var(--theme-text);
+  color: var(--theme);
   font-size: 13px;
   font-weight: 700;
   line-height: 17px;

@@ -128,6 +128,7 @@ import { computed, nextTick, shallowRef, useTemplateRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import { api } from "@/api/client";
+import { themeColor } from "@/colors";
 import AppHeader from "@/components/AppHeader.vue";
 import ConceptPanel from "@/components/ConceptPanel.vue";
 import LoadState from "@/components/LoadState.vue";
@@ -139,8 +140,7 @@ import {
   conceptStatuses,
   isCounted,
   missingConcepts,
-  nextConcept,
-  themeClass
+  nextConcept
 } from "@/learning";
 import { useLibraryStore } from "@/stores/library";
 import { progressTree, type Key } from "@/tree";
@@ -197,7 +197,7 @@ watch(concept, value => {
     subjectId,
     concept: value,
     status: statuses.get(value.id)!,
-    color: themeClass(tree.themes.findIndex(({ id }) => id === value.theme_id)),
+    color: themeColor(tree.themes.findIndex(({ id }) => id === value.theme_id)),
     missing: missingConcepts(tree, value)
   };
 });

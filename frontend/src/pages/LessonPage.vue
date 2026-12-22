@@ -1,5 +1,5 @@
 <template>
-  <q-page :class="theme">
+  <q-page :style="theme">
     <app-header
       :title="concept?.title ?? 'Lesson'"
       :subtitle="themeTitle"
@@ -196,7 +196,7 @@
       :position="$q.screen.gt.sm ? 'standard' : 'bottom'"
       :aria-label="linked?.concept.title"
     >
-      <q-card v-if="linked" class="card" :class="linked.color">
+      <q-card v-if="linked" class="card" :style="linked.color">
         <concept-summary
           class="q-pb-md"
           :concept="linked.concept"
@@ -240,6 +240,7 @@ import {
 import { useRouter } from "vue-router";
 
 import { api, ApiError, notifyError, type Schemas } from "@/api/client";
+import { themeColor, type ThemeColor } from "@/colors";
 import AppHeader from "@/components/AppHeader.vue";
 import ConceptSummary from "@/components/ConceptSummary.vue";
 import LessonDots from "@/components/LessonDots.vue";
@@ -250,7 +251,7 @@ import MissingConcepts from "@/components/MissingConcepts.vue";
 import ReferenceList from "@/components/ReferenceList.vue";
 import { useLoad } from "@/composables/load";
 import { usePolling } from "@/composables/polling";
-import { conceptStatuses, missingConcepts, themeClass } from "@/learning";
+import { conceptStatuses, missingConcepts } from "@/learning";
 import { askReport } from "@/report";
 import { STATUS } from "@/tree";
 
@@ -295,7 +296,7 @@ const concept = computed(() =>
   data.value?.tree.concepts.find(({ id }) => id === conceptId)
 );
 const theme = computed(() =>
-  themeClass(concept.value ? themeOf(concept.value) : 0)
+  themeColor(concept.value ? themeOf(concept.value) : 0)
 );
 const themeTitle = computed(
   () => concept.value && data.value?.tree.themes[themeOf(concept.value)]?.title
@@ -428,7 +429,7 @@ const cardOpen = ref(false);
 const linked = shallowRef<{
   concept: Schemas["ConceptNode"];
   status: keyof typeof STATUS;
-  color: string;
+  color: ThemeColor;
 }>();
 
 function openConcept(id: number) {
@@ -438,7 +439,7 @@ function openConcept(id: number) {
   linked.value = {
     concept: target,
     status: conceptStatuses(tree).get(id)!,
-    color: themeClass(themeOf(target))
+    color: themeColor(themeOf(target))
   };
   cardOpen.value = true;
 }

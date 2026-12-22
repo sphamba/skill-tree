@@ -69,7 +69,7 @@ Run `make` in the root to see all commands. `backend/Makefile` and `frontend/Mak
 - Use the generated types from `src/api/schema.d.ts` for API data.
 - Call the API with `api()` from `src/api/client.ts`. Show its errors with `LoadState` or `notifyError()`.
 - Style in this order: variables in `quasar.variables.scss`, then CSS for Quasar components in `app.scss`, then a custom component. Use the Quasar components and utility classes in pages, and keep scoped CSS small.
-- Use the color variables of `app.scss`, so that dark mode works. A `theme-1` to `theme-5` class gives the color of a theme. Get it from `themeClass()`.
+- Use the color variables of `app.scss`, so that dark mode works. The style from `themeColor()` gives an element the color of a theme.
 - Show text from an LLM or a document with `MarkdownText`. Do not use `v-html` for it. Its event `concept` gives the id of a link to a concept.
 - Show sources with `ReferenceList`. It opens the page with the highlighted text.
 - Show concepts and their links with `SkillTree`. Its props are the lists of `src/tree.ts`, or those of `src/draft.ts` for a draft. See [0018](docs/adr/0018-skill-tree-display.md).
