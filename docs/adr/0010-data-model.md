@@ -80,6 +80,14 @@ erDiagram
 - A drawing without lines is not an answer.
 - No database transaction is open during the LLM call. If the call fails, the attempt and the drawing are not saved.
 
+### Exercise sessions
+
+- A session contains the exercises of a concept that are not passed. If all are passed, it contains all of them, so that the learner can practice again.
+- An exercise that is not passed goes to the end of the session, until the learner passes it or stops.
+- The result shows the average score of the first tries, because the learner saw the solution before the next tries.
+- The browser keeps the session. The API saves each attempt immediately, so a new session continues with the exercises that are not passed.
+- A concept with missing prerequisites is not blocked. The page shows what to learn first.
+
 ## Consequences
 
 - A new exercise or illustration type needs no new table. Direct SQL writes bypass the JSON validation.

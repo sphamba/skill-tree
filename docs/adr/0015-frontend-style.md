@@ -13,6 +13,8 @@ All pages need the same look, in light and dark mode, on phones and desktops. Qu
 - Five theme colors have a fixed order: green, yellow, blue, red, purple. The position of a theme in its subject selects its color. The color of a subject comes from its id, so that it does not change when the list has a different order.
 - A theme class gives three variables: `--theme` for shapes, `--theme-text` for text on the page, and `--on-theme` for text on `--theme`. Text has a contrast of at least 4.5:1 (WCAG AA).
 - The app shows SVG drawings inline, so that they use the CSS variables `--drawing-*` and change with the mode. The backend sanitizes the SVG.
+- The learner draws an answer as lines, and the app shows them as SVG in the color of the text. Thus, they stay sharp after a rotation or a change of the mode. The app makes the PNG for the API only when it sends the answer.
+- On a phone, the page becomes smaller when the keyboard opens (`interactive-widget=resizes-content`), so that a footer stays above it. Safari does not have this function, and `useKeyboardHeight()` gives the height of the keyboard.
 - The icons are SVG paths from `@quasar/extras` (Material Symbols Rounded). The build contains only the imported icons.
 - The font stack uses fonts of the system. The app makes no request to a font service.
 

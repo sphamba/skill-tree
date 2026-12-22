@@ -53,8 +53,9 @@ The app generates custom lessons and exercises from the documents of the user, f
 - [ ] Prompt recipes that make an LLM generate the question and answers
 - [ ] LLM mode
 - [ ] No-LLM mode, with multiple-choice questions only: fixed, from a script, or the computed question of a prompt recipe
-- [ ] "I don't know" answer for all exercises
-- [ ] Confidence slider, with 100% as the default
+- [x] "I don't know" answer for all exercises
+- [x] Confidence slider, with 100% as the default
+- [x] Exercise page with one question at a time, repeats at the end, and results
 - [x] Drawings and handwritten equations as answers to open questions, read by a multimodal LLM
 - [ ] First quiz, to find what the learner knows
 - [ ] Partial score for multiple-choice questions with several correct choices

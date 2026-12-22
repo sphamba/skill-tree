@@ -31,7 +31,7 @@ Use [Conventional Commits](https://www.conventionalcommits.org/), for example `f
 | `backend/migrations/` | Alembic migrations. |
 | `frontend/src/pages/` | One component for each route. |
 | `frontend/src/components/` | Components that pages share. |
-| `frontend/src/composables/` | Loading, polling and appearance. |
+| `frontend/src/composables/` | Loading, polling, appearance and the on-screen keyboard. |
 | `frontend/src/stores/` | Pinia stores, only for state that pages share. |
 | `frontend/src/css/` | Quasar variables and global styles. |
 | `frontend/src/*.ts` | Logic without a user interface. Each file has unit tests. |
