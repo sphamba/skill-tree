@@ -48,6 +48,12 @@ def passage_text(reference: SourceReference, part: SourcePart) -> str:
     return part.text[start : start + (reference.length or 0)]
 
 
+def copy_reference(reference: SourceReference, **owner: int | None) -> SourceReference:
+    """Return a reference of a different item to the same passage or image."""
+    target = {"source_part_id", "start", "length", "source_image_id"}
+    return SourceReference(**owner, **reference.model_dump(include=target))
+
+
 async def load_references(
     session: AsyncSession,
     owner: Literal["concept_id", "lesson_page_id", "exercise_id"],

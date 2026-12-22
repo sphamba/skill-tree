@@ -11,6 +11,7 @@ from api.db import get_engine
 from api.models import Concept, Subject, Theme
 from api.services.drawings import draw
 from api.services.sources import SourceNotFoundError, find_file
+from api.services.writer import call_limit
 
 logger = logging.getLogger(__name__)
 
@@ -53,10 +54,9 @@ async def add_missing_icons(subject_id: int) -> None:
             for concept, theme in concepts
         ),
     ]
-    limit = asyncio.Semaphore(get_settings().ingestion_parallel_calls)
 
     async def add(row: Subject | Theme | Concept, request: str) -> None:
-        async with limit:
+        async with call_limit():
             try:
                 await _save(row, await draw("icon", request))
             except Exception as error:

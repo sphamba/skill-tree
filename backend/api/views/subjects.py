@@ -2,7 +2,7 @@ from collections import defaultdict
 
 from fastapi import APIRouter, status
 from pydantic import BaseModel
-from sqlalchemy import and_
+from sqlalchemy import or_
 from sqlalchemy.orm import defer
 from sqlmodel import SQLModel, col, func, select
 
@@ -11,12 +11,15 @@ from api.models import (
     Concept,
     ConceptParent,
     ConceptPrerequisite,
+    Lesson,
+    LessonPage,
     Subject,
     SubjectSource,
     Theme,
 )
 from api.models.types import Text
 from api.services.completions import concept_progress
+from api.services.content import ContentState, content_state
 from api.services.icons import read_icon
 from api.views.ingestions import require
 
@@ -38,7 +41,7 @@ class ThemeRead(BaseModel):
 
 class ThemeProgress(ThemeRead):
     concepts: int
-    """Without the concepts that the sources do not explain."""
+    """A concept that no source explains counts only if it has exercises."""
     concepts_completed: int
 
 
@@ -66,6 +69,11 @@ class ConceptNode(BaseModel):
     exercises: int
     exercises_passed: int
     completed: bool
+    content_state: ContentState
+    lesson_pages: int
+    """0 if there is no lesson."""
+    new_information: bool
+    """A document added information after the lesson was written."""
 
 
 class SubjectTree(BaseModel):
@@ -95,13 +103,12 @@ async def list_subjects(session: SessionDep) -> list[SubjectProgress]:
     for theme, concepts, completed in await session.exec(
         select(
             Theme,
-            func.count(progress.c.concept_id),
-            func.count(progress.c.concept_id).filter(progress.c.completed),
+            func.count(col(Concept.id)).filter(
+                or_(col(Concept.from_sources), progress.c.exercises > 0)
+            ),
+            func.count(col(Concept.id)).filter(progress.c.completed),
         )
-        .outerjoin(
-            Concept,
-            and_(col(Concept.theme_id) == col(Theme.id), col(Concept.from_sources)),
-        )
+        .outerjoin(Concept)
         .outerjoin(progress, progress.c.concept_id == col(Concept.id))
         .group_by(col(Theme.id))
         .order_by(col(Theme.position), col(Theme.id))
@@ -151,8 +158,25 @@ async def read_tree(session: SessionDep, subject_id: int) -> SubjectTree:
         prerequisite_ids[link.concept_id].append(link.prerequisite_id)
 
     progress = concept_progress()
+    lesson_pages = dict(
+        (
+            await session.exec(
+                select(Lesson.concept_id, func.count())
+                .join(LessonPage)
+                .join(Concept)
+                .join(Theme)
+                .where(Theme.subject_id == subject_id)
+                .group_by(col(Lesson.concept_id))
+            )
+        ).all()
+    )
     concepts = await session.exec(
-        select(Concept, progress.c.exercises, progress.c.passed, progress.c.completed)
+        select(
+            Concept,
+            progress.c.exercises,
+            progress.c.passed,
+            progress.c.completed,
+        )
         .options(defer(Concept.embedding))  # ty: ignore[invalid-argument-type]
         .join(progress, progress.c.concept_id == col(Concept.id))
         .join(Theme)
@@ -181,6 +205,11 @@ async def read_tree(session: SessionDep, subject_id: int) -> SubjectTree:
                 exercises=exercises,
                 exercises_passed=passed,
                 completed=completed,
+                content_state=content_state(
+                    concept, has_lesson=concept.id in lesson_pages
+                ),
+                lesson_pages=lesson_pages.get(concept.id, 0),
+                new_information=concept.new_information and concept.id in lesson_pages,
             )
             for concept, exercises, passed, completed in concepts
         ],

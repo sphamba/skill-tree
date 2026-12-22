@@ -369,8 +369,6 @@ async def test_lesson(
     http: httpx2.AsyncClient, session: AsyncSession, concept: Concept, page: Page
 ) -> None:
     path = f"/concepts/{concept.id}/lesson"
-    assert (await http.get(path)).status_code == 404
-
     lesson = await save(session, Lesson(concept_id=key(concept)))
     illustration = EquationIllustration(latex="1 + 1", alt="One plus one")
     for position in (2, 1):

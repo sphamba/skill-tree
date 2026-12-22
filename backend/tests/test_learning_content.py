@@ -273,7 +273,9 @@ async def test_json_content_and_generated_columns(session: AsyncSession) -> None
         ),
     )
     assert page.illustration_type == "equation"
-    page.illustration = ImageIllustration(path="images/sum.png", alt="Two apples")
+    page.illustration = ImageIllustration(
+        source_id=1, source_image_id=1, alt="Two apples"
+    )
     await session.flush()
     assert page.illustration_type == "image"
 

@@ -34,9 +34,9 @@ from api.models.ingestion import (
     PageResult,
 )
 from api.services.concepts import add_requirement
+from api.services.content import write_missing
 from api.services.conversion import ConversionError
 from api.services.embeddings import embed
-from api.services.exercises import add_missing_exercises
 from api.services.extraction import Page, extract, make_pages
 from api.services.icons import add_missing_icons
 from api.services.llm import InvalidAnswerError
@@ -203,8 +203,8 @@ async def _run_steps(ingestion_id: int) -> None:
         elif ingestion.step == IngestionStep.CONDENSING:
             await _revise(ingestion, subject, ingestion.max_concepts)
         elif ingestion.step == IngestionStep.EXERCISES:
-            failed = await add_missing_exercises(ingestion.subject_id)
-            error = f"Missing exercises for: {', '.join(failed)}" if failed else None
+            failed = await write_missing(ingestion.subject_id)
+            error = f"Missing content for: {', '.join(failed)}" if failed else None
             await add_missing_icons(ingestion.subject_id)
             await _change(
                 ingestion_id, ingestion.step, step=IngestionStep.DONE, error=error
@@ -513,6 +513,8 @@ async def condense(
 
 
 async def reject(session: AsyncSession, ingestion_id: int) -> Ingestion:
+    await _lock(session, ingestion_id, *OPEN_STEPS)
+    await session.rollback()
     await stop(ingestion_id)
     ingestion = await _lock(session, ingestion_id, *OPEN_STEPS)
     ingestion.step = IngestionStep.REJECTED
@@ -573,6 +575,8 @@ async def approve(session: AsyncSession, ingestion_id: int) -> Ingestion:
         concept.description = item.description
         concept.from_sources = item.from_sources
         concept.embedding = vectors[key]
+        if key in draft.edits and item.from_sources and item.references:
+            concept.new_information = True
         await session.flush()
         ids[key] = _id(concept)
         session.add_all(

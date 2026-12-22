@@ -1,13 +1,9 @@
-import asyncio
-import logging
 import random
 from collections.abc import Sequence
 
-from openai import BadRequestError, UnprocessableEntityError
 from sqlmodel import col, func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from api.config import get_settings
 from api.db import get_engine
 from api.models import (
     Concept,
@@ -15,14 +11,8 @@ from api.models import (
     SourceImage,
     SourcePart,
     SourceReference,
-    Subject,
-    Theme,
 )
-from api.models.exercise import (
-    FixedExercise,
-    MultipleChoiceQuestion,
-    PromptExercise,
-)
+from api.models.exercise import FixedExercise, MultipleChoiceQuestion
 from api.models.types import Content
 from api.services.extraction import (
     DOCUMENT_IS_DATA,
@@ -30,15 +20,13 @@ from api.services.extraction import (
     AnswerQuestion,
 )
 from api.services.llm import InvalidAnswerError, ask
-from api.services.references import passage_text, select_passages
-
-logger = logging.getLogger(__name__)
+from api.services.references import copy_reference
+from api.services.writer import call_limit, load_context
 
 EXERCISES_PER_CONCEPT = 5
-MAX_PAGES = 4
 
 PROMPT = f"""\
-You write exercises for one concept, from the passages that explain it.
+You write exercises for one concept. The learner reads a lesson about it first.
 
 - Write exactly the number of exercises that the user asks for.
 - Mix multiple-choice and open questions, and increase the difficulty.
@@ -46,7 +34,8 @@ You write exercises for one concept, from the passages that explain it.
 - Do not repeat an existing question.
 - Use only information that the passages support, or that follows from them.
 - `passages` lists the numbers of the passages that support the answer. Give one or \
-more.
+more. If there are no passages, use knowledge that you are sure about, and give an \
+empty list.
 - The app changes the order of the choices. Do not mention the letter or position of \
 a choice, and do not write a choice such as "all of the above".
 {QUESTION_RULES}
@@ -62,89 +51,18 @@ class ExerciseAnswer(Content):
     exercises: list[NewExercise]
 
 
-async def add_missing_exercises(subject_id: int) -> list[str]:
-    """Return the titles of the concepts that did not get all their exercises."""
-    async with AsyncSession(get_engine(), expire_on_commit=False) as session:
-        subject = await session.get_one(Subject, subject_id)
-        concepts = (
-            await session.exec(
-                select(Concept.id, Concept.title)
-                .join(Theme)
-                .outerjoin(Exercise)
-                .where(Theme.subject_id == subject_id, col(Concept.from_sources))
-                .group_by(col(Concept.id))
-                .having(func.count(col(Exercise.id)) < EXERCISES_PER_CONCEPT)
-                .order_by(col(Concept.id))
-            )
-        ).all()
-    limit = asyncio.Semaphore(get_settings().ingestion_parallel_calls)
-
-    async def add(concept_id: int, title: str) -> str | None:
-        async with limit:
-            try:
-                await _add_exercises(subject, concept_id)
-            except (
-                InvalidAnswerError,
-                BadRequestError,
-                UnprocessableEntityError,
-            ) as error:
-                logger.warning("Missing exercises for %s: %s", title, error)
-                return title
-        logger.info("Exercises added: %s", title)
-        return None
-
-    try:
-        async with asyncio.TaskGroup() as group:
-            tasks = [
-                group.create_task(add(concept_id, title))
-                for concept_id, title in concepts
-                if concept_id
-            ]
-    except ExceptionGroup as errors:
-        raise errors.exceptions[0] from errors
-    return [title for task in tasks if (title := task.result())]
-
-
-async def _add_exercises(subject: Subject, concept_id: int) -> None:
-    async with AsyncSession(get_engine(), expire_on_commit=False) as session:
-        concept = await session.get_one(Concept, concept_id)
-        existing = (
-            await session.exec(
-                select(Exercise).where(Exercise.concept_id == concept_id)
-            )
-        ).all()
-        passages = (
-            await session.exec(
-                select_passages()
-                .where(SourceReference.concept_id == concept_id)
-                .order_by(col(SourceReference.id))
-            )
-        ).all()
-    if not passages:
-        raise InvalidAnswerError("The concept has no references.")
-    missing = EXERCISES_PER_CONCEPT - len(existing)
-
-    pages = {part.id: part.text for _, part, _ in passages}
-    questions = [
-        item.content.question.text
-        for item in existing
-        if isinstance(item.content, FixedExercise | PromptExercise)
-    ]
+async def add_exercises(concept_id: int) -> None:
+    """Write exercises until the concept has five."""
+    context = await load_context(concept_id)
+    passages = context.passages
+    missing = EXERCISES_PER_CONCEPT - context.exercises
+    if missing <= 0:
+        return
     content = "\n\n".join(
         [
-            f"Write in this language: {subject.language}",
-            f"Concept: {concept.title}\n{concept.description}",
             f"Number of exercises: {missing}",
-            "Existing questions:\n" + ("\n".join(questions) or "(none)"),
-            "Passages:",
-            *(
-                f"[{i}] Image: {image.caption or 'no caption'}"
-                if image
-                else f"[{i}] {passage_text(reference, part)}"
-                for i, (reference, part, image) in enumerate(passages)
-            ),
-            "Full pages, for context:",
-            *list(pages.values())[:MAX_PAGES],
+            "Existing questions:\n" + ("\n".join(context.questions) or "(none)"),
+            *context.describe(),
         ]
     )
 
@@ -171,18 +89,19 @@ async def _add_exercises(subject: Subject, concept_id: int) -> None:
 
     failure = None
     try:
-        await ask(
-            [
-                {"role": "system", "content": PROMPT},
-                {"role": "user", "content": content},
-            ],
-            ExerciseAnswer,
-            accept,
-            role="writer",
-        )
+        async with call_limit():
+            await ask(
+                [
+                    {"role": "system", "content": PROMPT},
+                    {"role": "user", "content": content},
+                ],
+                ExerciseAnswer,
+                accept,
+                role="writer",
+            )
     except InvalidAnswerError as error:
         failure = error
-    await _save(best, passages)
+    await _save(concept_id, best, passages)
     if failure and len(best) < missing:
         raise failure
 
@@ -191,7 +110,9 @@ def _convert(
     item: NewExercise, concept_id: int, passages: int
 ) -> tuple[Exercise, list[int]]:
     numbers = sorted(set(item.passages))
-    if not numbers or not all(0 <= number < passages for number in numbers):
+    if bool(numbers) != bool(passages) or not all(
+        0 <= number < passages for number in numbers
+    ):
         raise ValueError(f'"{item.question}" cites a missing passage.')
     if not 1 <= item.difficulty <= 5:
         raise ValueError("The difficulty must be from 1 to 5.")
@@ -208,26 +129,26 @@ def _convert(
 
 
 async def _save(
+    concept_id: int,
     exercises: list[tuple[Exercise, list[int]]],
     passages: Sequence[tuple[SourceReference, SourcePart, SourceImage]],
 ) -> None:
     async with AsyncSession(get_engine()) as session:
-        for exercise, numbers in exercises:
+        # A second process must not add more exercises at the same time.
+        await session.exec(
+            select(Concept.id).where(Concept.id == concept_id).with_for_update()
+        )
+        existing = await session.exec(
+            select(func.count(col(Exercise.id))).where(
+                Exercise.concept_id == concept_id
+            )
+        )
+        missing = max(0, EXERCISES_PER_CONCEPT - existing.one())
+        for exercise, numbers in exercises[:missing]:
             session.add(exercise)
             await session.flush()
-            for number in numbers:
-                reference = passages[number][0]
-                session.add(
-                    SourceReference(
-                        exercise_id=exercise.id,
-                        **reference.model_dump(
-                            include={
-                                "source_part_id",
-                                "start",
-                                "length",
-                                "source_image_id",
-                            }
-                        ),
-                    )
-                )
+            session.add_all(
+                copy_reference(passages[number][0], exercise_id=exercise.id)
+                for number in numbers
+            )
         await session.commit()

@@ -1,11 +1,21 @@
+from collections.abc import Sequence
 from typing import Annotated
 
 from fastapi import APIRouter, Body, HTTPException, status
 from pydantic import BaseModel, PositiveInt
-from sqlmodel import col, select
+from sqlmodel import col, func, select
 
 from api.db import SessionDep
-from api.models import Ingestion, IngestionPage, Source, SourcePart, Subject
+from api.models import (
+    Concept,
+    Ingestion,
+    IngestionPage,
+    Lesson,
+    Source,
+    SourcePart,
+    Subject,
+    Theme,
+)
 from api.models.ingestion import Draft, DraftConcept, IngestionStep
 from api.services import ingestion as service
 
@@ -23,6 +33,13 @@ class IngestionSummary(BaseModel):
     source_id: int
     step: IngestionStep
     error: str | None
+    pages: int
+    pages_done: int
+    concepts: int
+    """The concepts of the subject that the sources explain. They get a lesson."""
+    concepts_ready: int
+    """The concepts with a complete lesson and exercises."""
+    concepts_failed: int
 
 
 class FailedPage(BaseModel):
@@ -31,16 +48,73 @@ class FailedPage(BaseModel):
 
 
 class IngestionDetails(IngestionSummary):
-    pages: int
-    pages_done: int
     failed_pages: list[FailedPage]
     draft: Draft
     approved: dict[str, DraftConcept]
     """The current values of the approved concepts that the draft changes."""
 
 
-def summary(ingestion: Ingestion) -> IngestionSummary:
-    return IngestionSummary.model_validate(ingestion, from_attributes=True)
+async def summaries(
+    session: SessionDep, ingestions: Sequence[Ingestion]
+) -> list[IngestionSummary]:
+    pages = {
+        ingestion_id: {"pages": count, "pages_done": done}
+        for ingestion_id, count, done in await session.exec(
+            select(
+                IngestionPage.ingestion_id,
+                func.count(),
+                func.count().filter(col(IngestionPage.in_draft)),
+            )
+            .where(
+                col(IngestionPage.ingestion_id).in_(
+                    [ingestion.id for ingestion in ingestions]
+                )
+            )
+            .group_by(col(IngestionPage.ingestion_id))
+        )
+    }
+    no_request = col(Concept.content_request).is_(None)
+    concepts = {
+        subject_id: {
+            "concepts": count,
+            "concepts_ready": ready,
+            "concepts_failed": failed,
+        }
+        for subject_id, count, ready, failed in await session.exec(
+            select(
+                Theme.subject_id,
+                func.count(),
+                func.count(col(Lesson.id)).filter(no_request),
+                func.count(col(Concept.content_error)).filter(~no_request),
+            )
+            .join(Concept)
+            .outerjoin(Lesson)
+            .where(
+                col(Concept.from_sources),
+                col(Theme.subject_id).in_(
+                    {ingestion.subject_id for ingestion in ingestions}
+                ),
+            )
+            .group_by(col(Theme.subject_id))
+        )
+    }
+    no_pages = {"pages": 0, "pages_done": 0}
+    no_concepts = {"concepts": 0, "concepts_ready": 0, "concepts_failed": 0}
+    return [
+        IngestionSummary(
+            **ingestion.model_dump(
+                include={"id", "subject_id", "source_id", "step", "error"}
+            ),
+            **pages.get(ingestion.id or 0, no_pages),
+            **concepts.get(ingestion.subject_id, no_concepts),
+        )
+        for ingestion in ingestions
+    ]
+
+
+async def summary(session: SessionDep, ingestion: Ingestion) -> IngestionSummary:
+    [result] = await summaries(session, [ingestion])
+    return result
 
 
 async def require(session: SessionDep, table: type, key: int) -> None:
@@ -55,7 +129,7 @@ async def create_ingestion(
     await require(session, Subject, data.subject_id)
     await require(session, Source, data.source_id)
     ingestion = await service.create_ingestion(session, data.subject_id, data.source_id)
-    result = summary(ingestion)
+    result = await summary(session, ingestion)
     service.start(result.id)
     return result
 
@@ -63,7 +137,7 @@ async def create_ingestion(
 @router.get("")
 async def list_ingestions(session: SessionDep) -> list[IngestionSummary]:
     rows = await session.exec(select(Ingestion).order_by(col(Ingestion.id).desc()))
-    return [summary(row) for row in rows]
+    return await summaries(session, rows.all())
 
 
 @router.get("/{ingestion_id}")
@@ -80,9 +154,7 @@ async def read_ingestion(session: SessionDep, ingestion_id: int) -> IngestionDet
     ).all()
     tree = await service.load_tree(session, ingestion.subject_id, ingestion.draft)
     return IngestionDetails(
-        **summary(ingestion).model_dump(),
-        pages=len(pages),
-        pages_done=sum(page.in_draft for page, _ in pages),
+        **(await summary(session, ingestion)).model_dump(),
         failed_pages=[
             FailedPage(page_number=number, error=page.error)
             for page, number in pages
@@ -107,7 +179,7 @@ async def condense(
     await require(session, Ingestion, ingestion_id)
     ingestion = await service.condense(session, ingestion_id, max_concepts)
     service.start(ingestion_id)
-    return summary(ingestion)
+    return await summary(session, ingestion)
 
 
 @router.post("/{ingestion_id}/resume")
@@ -116,19 +188,20 @@ async def resume(session: SessionDep, ingestion_id: int) -> IngestionSummary:
     await require(session, Ingestion, ingestion_id)
     ingestion = await service.resume(session, ingestion_id)
     service.start(ingestion_id)
-    return summary(ingestion)
+    return await summary(session, ingestion)
 
 
 @router.post("/{ingestion_id}/approve")
 async def approve(session: SessionDep, ingestion_id: int) -> IngestionSummary:
-    """Add the draft to the subject, and start to generate the missing exercises."""
+    """Add the draft to the subject, and start to write its lessons and exercises."""
     await require(session, Ingestion, ingestion_id)
     ingestion = await service.approve(session, ingestion_id)
     service.start(ingestion_id)
-    return summary(ingestion)
+    return await summary(session, ingestion)
 
 
 @router.post("/{ingestion_id}/reject")
 async def reject(session: SessionDep, ingestion_id: int) -> IngestionSummary:
     await require(session, Ingestion, ingestion_id)
-    return summary(await service.reject(session, ingestion_id))
+    ingestion = await service.reject(session, ingestion_id)
+    return await summary(session, ingestion)

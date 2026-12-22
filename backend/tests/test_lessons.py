@@ -1,0 +1,638 @@
+import asyncio
+import json
+from collections.abc import AsyncIterator, Iterable
+from pathlib import Path
+from typing import Any
+
+import httpx2
+import pytest
+from openai import APIConnectionError
+from openai.types.chat import ChatCompletionMessageParam
+from sqlmodel import col, delete, select
+
+from api.config import get_settings
+from api.db import get_engine
+from api.main import app
+from api.models import (
+    Concept,
+    ConceptParent,
+    Exercise,
+    Ingestion,
+    Lesson,
+    Source,
+    SourceImage,
+    SourcePart,
+    SourceReference,
+    Subject,
+    Theme,
+)
+from api.models.concept import ContentRequest
+from api.models.exercise import FixedExercise, OpenQuestion
+from api.models.ingestion import ConceptEdit, Draft, DraftReference, IngestionStep
+from api.models.source import SourceKind
+from api.models.types import EMBEDDING_DIMENSIONS, Box
+from api.services import content, ingestion, lessons, llm
+from api.services.ingestion import new_session
+
+pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("database")]
+
+TEXT = "A sum adds two numbers. The order is free."
+DIAGRAM = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">'
+    '<circle cx="200" cy="150" r="40" stroke="line"/></svg>'
+)
+SERVICE_ERROR = APIConnectionError(request=httpx2.Request("POST", "http://llm.test"))
+
+
+def illustration(kind: str, value: Any, alt: str = "Alt") -> dict[str, Any]:
+    fields = {"picture": None, "equation": None, "diagram": None}
+    return {"kind": kind, "alt": alt, **fields, kind: value}
+
+
+def page(text: str, shown: dict[str, Any], *passages: int) -> dict[str, Any]:
+    return {
+        "heading": "Heading",
+        "text": text,
+        "passages": list(passages),
+        "illustration": shown,
+    }
+
+
+def question(number: int, passages: list[int]) -> dict[str, Any]:
+    choice = {"text": "Yes", "correct": True, "explanation": ""}
+    return {
+        "question": f"Question {number}?",
+        "choices": [choice, choice | {"correct": False}] if number % 2 else [],
+        "answer": "" if number % 2 else "Answer",
+        "difficulty": number,
+        "passages": passages,
+    }
+
+
+class FakeModel:
+    """Each value of `answers` is an answer, an error, or a list for many calls."""
+
+    def __init__(self) -> None:
+        pages = [page("Text", illustration("equation", "1 + 1"), 0)]
+        self.answers: dict[str, Any] = {
+            "LessonAnswer": {"pages": pages},
+            "DrawingAnswer": {"problems": [], "svg": DIAGRAM},
+        }
+        self.calls: list[str] = []
+        self.prompts: list[str] = []
+        self.active = self.most_active = 0
+        self.gate = asyncio.Event()
+        self.gate.set()
+
+    async def complete(
+        self,
+        messages: Iterable[ChatCompletionMessageParam],
+        *,
+        response_format: Any,
+        role: llm.Role,
+    ) -> str:
+        assert role == "writer"
+        kind = response_format["json_schema"]["name"]
+        prompt = str(list(messages)[1:])
+        self.calls.append(kind)
+        self.prompts.append(prompt)
+        self.active += 1
+        self.most_active = max(self.active, self.most_active)
+        try:
+            await asyncio.sleep(0.01)
+            await self.gate.wait()
+        finally:
+            self.active -= 1
+        if kind == "ExerciseAnswer" and kind not in self.answers:
+            count = int(prompt.partition("Number of exercises: ")[2][0])
+            passages = [] if "Passages: (none)" in prompt else [0]
+            items = [question(number, passages) for number in range(1, count + 1)]
+            return json.dumps({"exercises": items})
+        answer = self.answers[kind]
+        if isinstance(answer, list):
+            answer = answer.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return json.dumps(answer)
+
+
+@pytest.fixture
+def model(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> FakeModel:
+    fake = FakeModel()
+    monkeypatch.setenv("STORAGE_DIR", str(tmp_path))
+    get_settings.cache_clear()
+    (tmp_path / "picture.png").write_bytes(b"image")
+    monkeypatch.setattr(llm, "complete", fake.complete)
+    return fake
+
+
+class Data:
+    subject: int
+    source: int
+    part: int
+    image: int
+    concept: int
+    """The sources explain it. It requires `basic`."""
+    basic: int
+    outside: int
+
+
+@pytest.fixture
+async def data() -> AsyncIterator[Data]:
+    """The service uses its own sessions, so the rows are really in the database."""
+    data = Data()
+    async with new_session() as session:
+
+        async def save(row: Any) -> int:
+            session.add(row)
+            await session.flush()
+            return row.id
+
+        data.subject = await save(Subject(title="Numbers", language="French"))
+        theme = await save(Theme(subject_id=data.subject, title="Theme"))
+        data.source = await save(
+            Source(
+                title="Book",
+                kind=SourceKind.DOCUMENT,
+                file_path="book.pdf",
+                media_type="application/pdf",
+                sha256="2" * 64,
+            )
+        )
+        data.part = await save(
+            SourcePart(
+                source_id=data.source,
+                page_number=1,
+                text=TEXT,
+                image_path="page.png",
+                text_boxes=[],
+            )
+        )
+        data.image = await save(
+            SourceImage(
+                source_part_id=data.part,
+                image_path="picture.png",
+                box=Box(left=0, top=0, right=1, bottom=1),
+                caption="Two apples",
+            )
+        )
+        data.basic, data.concept, data.outside = [
+            await save(
+                Concept(
+                    theme_id=theme,
+                    title=title,
+                    description=f"About {title}",
+                    from_sources=title != "Outside",
+                )
+            )
+            for title in ("Basic", "Sum", "Outside")
+        ]
+        for concept in (data.basic, data.concept, data.outside):
+            await save(
+                SourceReference(
+                    concept_id=concept, source_part_id=data.part, start=0, length=23
+                )
+            )
+        session.add(
+            ConceptParent(concept_id=data.concept, parent_id=data.basic, theme_id=theme)
+        )
+        await session.commit()
+    yield data
+    await content.stop()
+    async with new_session() as session:
+        await session.exec(delete(Subject).where(col(Subject.id) == data.subject))
+        await session.exec(delete(Source).where(col(Source.id) == data.source))
+        await session.commit()
+    await get_engine().dispose()
+
+
+@pytest.fixture
+async def http() -> AsyncIterator[httpx2.AsyncClient]:
+    transport = httpx2.ASGITransport(app)
+    async with httpx2.AsyncClient(
+        transport=transport, base_url="http://test/api"
+    ) as client:
+        yield client
+
+
+async def write(concept_id: int, instruction: str = "") -> Exception | None:
+    async with new_session() as session:
+        await content.request_lesson(session, concept_id, instruction)
+    return await content.start(concept_id)
+
+
+async def read(http: httpx2.AsyncClient, concept_id: int) -> dict[str, Any]:
+    response = await http.get(f"/concepts/{concept_id}/lesson")
+    assert response.status_code == 200
+    return response.json()
+
+
+async def load(concept_id: int) -> Concept:
+    async with new_session() as session:
+        return await session.get_one(Concept, concept_id)
+
+
+async def exercises(concept_id: int) -> list[Exercise]:
+    async with new_session() as session:
+        rows = select(Exercise).where(Exercise.concept_id == concept_id)
+        return list(await session.exec(rows))
+
+
+async def test_lesson_with_each_illustration(
+    model: FakeModel, data: Data, http: httpx2.AsyncClient
+) -> None:
+    text = (
+        f"[Basic](concept:c{data.basic}), [again](concept:c{data.basic}), "
+        f"[itself](concept:c{data.concept}), [unknown](concept:c0), [bad](concept:x)."
+    )
+    model.answers["LessonAnswer"] = {
+        "pages": [
+            page(text, illustration("picture", 0), 0),
+            page("Two", illustration("equation", r"$\frac{1}{2}$")),
+            page("Three", illustration("diagram", "A circle")),
+        ]
+    }
+    assert (await read(http, data.concept))["state"] == "none"
+    assert await write(data.concept) is None
+
+    body = await read(http, data.concept)
+    assert (body["state"], body["error"]) == ("ready", None)
+    first, second, third = body["pages"]
+    assert first["text"] == (
+        f"## Heading\n\n[Basic](concept:{data.basic}), again, itself, unknown, bad."
+    )
+    assert first["illustration"] == {
+        "type": "image",
+        "alt": "Alt",
+        "source_id": data.source,
+        "source_image_id": data.image,
+    }
+    # The picture is also a reference.
+    texts = [reference["text"] for reference in first["references"]]
+    assert texts == [TEXT[:23], "Two apples"]
+    assert second["illustration"]["latex"] == r"\frac{1}{2}"
+    assert second["references"] == []
+    assert third["illustration"]["source"].startswith("<svg")
+
+    # The exercises come first, so that the lesson can prepare the learner for them.
+    assert model.calls[:2] == ["ExerciseAnswer", "LessonAnswer"]
+    assert "Question 5?" in model.prompts[1]
+    assert "Basic: About Basic" in model.prompts[1]
+    assert "French" in model.prompts[1]
+    assert len(await exercises(data.concept)) == 5
+
+
+GOOD = illustration("equation", "1 + 1")
+
+
+@pytest.mark.parametrize(
+    ("pages", "problem"),
+    [
+        ([], "1 to 12 pages"),
+        ([page("a", illustration("equation", f"{i}")) for i in range(13)], "1 to 12"),
+        ([page("word " * 151, GOOD)], "Page 1: The text has 151 words"),
+        ([page(" ", GOOD)], "text is empty"),
+        ([page("Text", GOOD, 1)], "number that does not exist"),
+        ([page("Text", GOOD), page("Text", GOOD)], "Page 2: The illustration is"),
+        ([page("[a](https://a.test)", GOOD)], "Write links only"),
+        ([page("[$x[0]$](concept:c1)", GOOD)], "Write links only"),
+        ([page("$\frac{1}{2}$", GOOD)], "backslash"),
+        ([page("Text", illustration("picture", 1))], "picture does not exist"),
+        ([page("Text", illustration("equation", r"\frac{1"))], "one LaTeX equation"),
+        ([page("Text", illustration("diagram", " "))], "`diagram` is empty"),
+        ([page("Text", illustration("diagram", "A", ""))], "`alt` is empty"),
+    ],
+)
+def test_invalid_lesson_is_refused(pages: list[dict[str, Any]], problem: str) -> None:
+    image = SourceImage(
+        id=1,
+        source_part_id=1,
+        image_path="a.png",
+        box=Box(left=0, top=0, right=1, bottom=1),
+    )
+    answer = lessons.LessonAnswer.model_validate({"pages": pages})
+    with pytest.raises(ValueError, match=problem):
+        lessons.convert(answer, {1}, 1, [(image, 1)])
+
+
+@pytest.mark.parametrize(
+    ("replacement", "kind"),
+    [
+        (illustration("equation", "a + b"), "equation"),
+        (illustration("picture", 0), "image"),
+        (illustration("diagram", "A simple circle"), "diagram"),
+        ({}, "equation"),
+    ],
+)
+async def test_failed_diagram_gets_a_replacement(
+    model: FakeModel,
+    data: Data,
+    http: httpx2.AsyncClient,
+    replacement: dict[str, Any],
+    kind: str,
+) -> None:
+    pages = [page("One", illustration("diagram", "A scene")), page("Two", GOOD)]
+    model.answers["LessonAnswer"] = {"pages": pages}
+    model.answers["DrawingAnswer"] = [
+        SERVICE_ERROR,
+        *[{"problems": [], "svg": DIAGRAM}] * 2,
+    ]
+    model.answers["NewIllustration"] = replacement
+    assert await write(data.concept) is None
+    [first, second] = (await read(http, data.concept))["pages"]
+    assert first["illustration"]["type"] == kind
+    assert second["illustration"]["latex"] == "1 + 1"
+    if not replacement:
+        assert r"\text{Heading}" in first["illustration"]["latex"]
+
+
+async def test_old_lesson_stays_until_the_new_one_is_ready(
+    model: FakeModel, data: Data, http: httpx2.AsyncClient
+) -> None:
+    await write(data.concept)
+    old = await read(http, data.concept)
+
+    model.answers["LessonAnswer"] = {"pages": []}
+    path = f"/concepts/{data.concept}/lesson"
+    response = await http.post(path, json={"instruction": "x" * 501})
+    assert response.status_code == 422
+    model.gate.clear()
+    model.calls.clear()
+    model.prompts.clear()
+    response = await http.post(path, json={"instruction": ' More "examples" '})
+    assert response.status_code == 202
+    assert response.json()["state"] == "writing"
+    again = await http.post(path, json={})
+    assert again.status_code == 409
+    body = await read(http, data.concept)
+    assert (body["state"], body["pages"]) == ("writing", old["pages"])
+
+    model.gate.set()
+    await content._tasks[data.concept]
+    assert model.calls == ["LessonAnswer"] * llm.MAX_ATTEMPTS
+    body = await read(http, data.concept)
+    assert (body["state"], body["pages"]) == ("failed", old["pages"])
+    assert "Lesson: " in body["error"]
+
+    # The new try keeps the instruction.
+    model.answers["LessonAnswer"] = {"pages": [page("New", GOOD)]}
+    model.prompts.clear()
+    assert (await http.post(path, json={})).status_code == 202
+    await content._tasks[data.concept]
+    assert 'learner: "More \\\\"examples\\\\""' in model.prompts[0]
+    body = await read(http, data.concept)
+    assert (body["state"], body["error"], body["id"]) == ("ready", None, old["id"])
+    assert [item["text"] for item in body["pages"]] == ["## Heading\n\nNew"]
+    async with new_session() as session:
+        owners = await session.exec(
+            select(SourceReference.lesson_page_id).where(
+                col(SourceReference.lesson_page_id).is_not(None)
+            )
+        )
+        assert owners.all() == []
+
+
+async def test_failed_exercises_do_not_need_a_new_lesson(
+    model: FakeModel, data: Data, http: httpx2.AsyncClient
+) -> None:
+    model.answers["ExerciseAnswer"] = {"exercises": []}
+    assert await write(data.concept)
+    body = await read(http, data.concept)
+    assert (body["state"], len(body["pages"])) == ("failed", 1)
+    assert body["error"].startswith("Exercises: ")
+
+    del model.answers["ExerciseAnswer"]
+    model.calls.clear()
+    assert await write(data.concept) is None
+    assert model.calls == ["ExerciseAnswer"]
+    assert (await read(http, data.concept))["state"] == "ready"
+
+
+async def test_content_of_an_outside_concept(
+    model: FakeModel, data: Data, http: httpx2.AsyncClient
+) -> None:
+    async def theme() -> dict[str, Any]:
+        subjects = (await http.get("/subjects")).json()
+        [subject] = [item for item in subjects if item["id"] == data.subject]
+        return subject["themes"][0]
+
+    assert (await theme())["concepts"] == 2
+    model.answers["LessonAnswer"] = {"pages": [page("Text", GOOD)]}
+    assert await write(data.outside) is None
+    assert not (await load(data.outside)).from_sources
+    items = await exercises(data.outside)
+    types = {item.answer_type for item in items}
+    assert (len(items), types) == (5, {"multiple_choice", "open"})
+    # The document only mentions the concept, so its passage is not a source.
+    assert all("Passages: (none)" in prompt for prompt in model.prompts)
+    async with new_session() as session:
+        references = await session.exec(
+            select(SourceReference).where(
+                col(SourceReference.exercise_id).in_([item.id for item in items])
+            )
+        )
+        assert references.all() == []
+    assert (await theme())["concepts"] == 3
+
+
+async def test_tree_shows_the_state(
+    model: FakeModel, data: Data, http: httpx2.AsyncClient
+) -> None:
+    await write(data.concept)
+    async with new_session() as session:
+        for concept_id, error in ((data.basic, None), (data.outside, "Error")):
+            row = await session.get_one(Concept, concept_id)
+            row.content_request, row.content_error = ContentRequest(), error
+        (await session.get_one(Concept, data.concept)).new_information = True
+        await session.commit()
+    nodes = (await http.get(f"/subjects/{data.subject}/tree")).json()["concepts"]
+    fields = ("id", "content_state", "lesson_pages", "new_information")
+    assert [tuple(node[field] for field in fields) for node in nodes] == [
+        (data.basic, "writing", 0, False),
+        (data.concept, "ready", 1, True),
+        (data.outside, "failed", 0, False),
+    ]
+
+
+async def add_ingestion(data: Data, step: IngestionStep, draft: Draft) -> int:
+    async with new_session() as session:
+        row = Ingestion(
+            subject_id=data.subject, source_id=data.source, step=step, draft=draft
+        )
+        session.add(row)
+        await session.commit()
+        assert row.id
+        return row.id
+
+
+async def test_new_document_marks_the_lesson(
+    model: FakeModel,
+    data: Data,
+    http: httpx2.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def embed(texts: list[str]) -> list[list[float]]:
+        return [[1.0] * EMBEDDING_DIMENSIONS for _ in texts]
+
+    monkeypatch.setattr(ingestion, "embed", embed)
+    reference = DraftReference(
+        page_number=1, source_part_id=data.part, start=24, length=18
+    )
+    edits = {
+        f"c{data.concept}": ConceptEdit(references=(reference,)),
+        f"c{data.basic}": ConceptEdit(title="Better title"),
+        f"c{data.outside}": ConceptEdit(references=(reference,)),
+    }
+
+    async def approve() -> None:
+        ingestion_id = await add_ingestion(
+            data, IngestionStep.REVIEW, Draft(edits=edits)
+        )
+        async with new_session() as session:
+            await ingestion.approve(session, ingestion_id)
+
+    for concept_id in (data.concept, data.basic):
+        await write(concept_id)
+    model.answers["LessonAnswer"] = {"pages": [page("Text", GOOD)]}
+    await write(data.outside)
+    await approve()
+    marks = {
+        concept_id: (await read(http, concept_id))["new_information"]
+        for concept_id in (data.concept, data.basic, data.outside)
+    }
+    assert marks == {data.concept: True, data.basic: False, data.outside: False}
+
+    # The document explains the outside concept now.
+    edits = {
+        f"c{data.outside}": ConceptEdit(from_sources=True, references=(reference,))
+    }
+    await approve()
+    assert (await read(http, data.outside))["new_information"]
+    await write(data.outside)
+    assert not (await read(http, data.outside))["new_information"]
+    assert "The order is free." in model.prompts[-1]
+
+    # A document that arrives while the writer works is also new information.
+    model.gate.clear()
+    async with new_session() as session:
+        await content.request_lesson(session, data.outside, "")
+    task = content.start(data.outside)
+    await asyncio.sleep(0.1)
+    await approve()
+    model.gate.set()
+    assert await task is None
+    assert (await read(http, data.outside))["new_information"]
+
+
+async def test_restart_continues_the_work(model: FakeModel, data: Data) -> None:
+    model.answers["LessonAnswer"] = [SERVICE_ERROR, {"pages": [page("Text", GOOD)]}]
+    assert await write(data.concept)
+    model.gate.clear()
+    async with new_session() as session:
+        await content.request_lesson(session, data.concept, "")
+    content.start(data.concept)
+    await asyncio.sleep(0.05)
+    await content.stop()
+    row = await load(data.concept)
+    assert row.content_request and row.content_error is None
+
+    # The running ingestion of the subject does the open requests itself.
+    ingestion_id = await add_ingestion(data, IngestionStep.EXERCISES, Draft())
+    await content.start_interrupted()
+    assert content._tasks == {}
+    async with new_session() as session:
+        (await session.get_one(Ingestion, ingestion_id)).error = "Paused"
+        await session.commit()
+
+    model.gate.set()
+    model.calls.clear()
+    await content.start_interrupted()
+    await asyncio.gather(*content._tasks.values())
+    assert model.calls == ["LessonAnswer"]
+    assert (await load(data.concept)).content_request is None
+
+
+async def test_second_run_adds_nothing(model: FakeModel, data: Data) -> None:
+    async with new_session() as session:
+        await content.request_lesson(session, data.concept, "")
+    runs = [content._write(data.concept) for _ in range(2)]
+    assert await asyncio.gather(*runs) == [None, None]
+    assert len(await exercises(data.concept)) == 5
+    async with new_session() as session:
+        rows = select(Lesson).where(Lesson.concept_id == data.concept)
+        assert len((await session.exec(rows)).all()) == 1
+
+
+async def test_approved_ingestion_writes_missing_content(
+    model: FakeModel,
+    data: Data,
+    http: httpx2.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def add_missing_icons(subject_id: int) -> None:
+        assert subject_id == data.subject
+
+    monkeypatch.setattr(ingestion, "add_missing_icons", add_missing_icons)
+    monkeypatch.setenv("INGESTION_PARALLEL_CALLS", "2")
+    get_settings.cache_clear()
+    async with new_session() as session:
+        content_row = FixedExercise(
+            question=OpenQuestion(text="Why?", reference_answer="Because.")
+        )
+        session.add(Exercise(concept_id=data.basic, difficulty=1, content=content_row))
+        await session.commit()
+    ingestion_id = await add_ingestion(data, IngestionStep.EXERCISES, Draft())
+
+    async def progress() -> tuple[int, int, int]:
+        rows = (await http.get("/ingestions")).json()
+        [row] = [row for row in rows if row["id"] == ingestion_id]
+        return row["concepts"], row["concepts_ready"], row["concepts_failed"]
+
+    assert await progress() == (2, 0, 0)
+    diagrams = [
+        page("a", illustration("diagram", name), 0) for name in ("One", "Two", "Three")
+    ]
+    model.answers["LessonAnswer"] = [
+        {"pages": diagrams},
+        *[{"pages": []}] * llm.MAX_ATTEMPTS,
+    ]
+    await ingestion.run(ingestion_id)
+    assert model.most_active == 2
+    assert await progress() == (2, 1, 1)
+    row = (await http.get(f"/ingestions/{ingestion_id}")).json()
+    assert row["step"] == "done"
+    assert row["error"] in ("Missing content for: Basic", "Missing content for: Sum")
+    assert len(await exercises(data.basic)) == 5
+    assert (await read(http, data.outside))["state"] == "none"
+
+
+async def test_service_error_pauses_the_ingestion(
+    model: FakeModel,
+    data: Data,
+    http: httpx2.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def add_missing_icons(subject_id: int) -> None:
+        pass
+
+    monkeypatch.setattr(ingestion, "add_missing_icons", add_missing_icons)
+    model.answers["LessonAnswer"] = SERVICE_ERROR
+    ingestion_id = await add_ingestion(data, IngestionStep.EXERCISES, Draft())
+    await ingestion.run(ingestion_id)
+    row = (await http.get(f"/ingestions/{ingestion_id}")).json()
+    assert (row["step"], row["error"]) == ("exercises", "Connection error.")
+    assert (await read(http, data.basic))["state"] == "failed"
+
+    model.answers["LessonAnswer"] = {"pages": [page("Text", GOOD)]}
+    model.calls.clear()
+    async with new_session() as session:
+        await ingestion.resume(session, ingestion_id)
+    await ingestion.run(ingestion_id)
+    assert model.calls == ["LessonAnswer"] * 2
+    row = (await http.get(f"/ingestions/{ingestion_id}")).json()
+    assert (row["step"], row["error"], row["concepts_ready"]) == ("done", None, 2)
+
+
+async def test_missing_concept(http: httpx2.AsyncClient) -> None:
+    assert (await http.get("/concepts/0/lesson")).status_code == 404
+    assert (await http.post("/concepts/0/lesson", json={})).status_code == 404

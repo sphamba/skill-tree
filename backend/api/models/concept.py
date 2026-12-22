@@ -1,7 +1,13 @@
-from sqlalchemy import CheckConstraint, ForeignKeyConstraint, UniqueConstraint, true
+from sqlalchemy import (
+    CheckConstraint,
+    ForeignKeyConstraint,
+    UniqueConstraint,
+    false,
+    true,
+)
 from sqlmodel import Field, SQLModel
 
-from api.models.types import embedding, primary_key
+from api.models.types import Content, ValidatedJSON, embedding, primary_key
 
 
 class Subject(SQLModel, table=True):
@@ -25,6 +31,14 @@ class Theme(SQLModel, table=True):
     icon_path: str | None = None
 
 
+class ContentRequest(Content):
+    """The content of a concept that the writer must still write."""
+
+    lesson: bool = True
+    """False if only exercises are missing."""
+    instruction: str = ""
+
+
 class Concept(SQLModel, table=True):
     # The links between concepts need this unique key for their foreign keys.
     __table_args__ = (UniqueConstraint("id", "theme_id"),)
@@ -40,6 +54,16 @@ class Concept(SQLModel, table=True):
     )
     icon_path: str | None = None
     embedding: list[float] | None = embedding()
+    content_request: ContentRequest | None = Field(
+        default=None, sa_type=ValidatedJSON(ContentRequest)
+    )
+    content_error: str | None = None
+    """The reason why the request stopped. It continues when this is empty."""
+    new_information: bool = Field(
+        default=False,
+        sa_column_kwargs={"server_default": false()},
+        description="A document added passages after the lesson was written.",
+    )
 
 
 class ConceptParent(SQLModel, table=True):

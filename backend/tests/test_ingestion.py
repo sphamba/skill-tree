@@ -36,6 +36,7 @@ from api.services import (
     extraction,
     icons,
     ingestion,
+    lessons,
     llm,
     writer,
 )
@@ -140,6 +141,16 @@ def answer(kind: str, prompt: str) -> dict[str, Any]:
     if kind == "ExerciseAnswer":
         count = int(prompt.partition("Number of exercises: ")[2][0])
         return {"exercises": [question(number) for number in range(1, count + 1)]}
+    if kind == "LessonAnswer":
+        equation = {
+            "kind": "equation",
+            "picture": None,
+            "equation": "1 + 1",
+            "diagram": None,
+            "alt": "One plus one",
+        }
+        page = {"heading": "Page", "text": "Text", "passages": [0]}
+        return {"pages": [page | {"illustration": equation}]}
     if kind == "ConceptDescription":
         title = prompt.partition("Concept: ")[2].partition("\\n")[0]
         return {"description": f"Final {title}."}
@@ -154,6 +165,7 @@ ROLES = {
     "Revision": "orchestrator",
     "ConceptDescription": "writer",
     "ExerciseAnswer": "writer",
+    "LessonAnswer": "writer",
     "DrawingAnswer": "writer",
 }
 
@@ -483,7 +495,7 @@ async def test_invalid_exercise_does_not_remove_the_others(
     row = await load(ingestion_id)
     assert (row.step, row.error) == (
         IngestionStep.DONE,
-        "Missing exercises for: Set, Map",
+        "Missing content for: Set, Map",
     )
     async with new_session() as session:
         rows = (await session.exec(select(Exercise).order_by(col(Exercise.id)))).all()
@@ -601,6 +613,8 @@ def test_prompts_have_no_unfilled_fields() -> None:
     for prompt in (
         extraction.PROMPT,
         exercises.PROMPT,
+        lessons.PROMPT,
+        lessons.REPLACEMENT_PROMPT,
         writer.DESCRIPTION_PROMPT,
     ):
         assert "{" not in prompt

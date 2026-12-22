@@ -9,7 +9,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from api.config import ConfigurationError
 from api.db import get_engine
-from api.services import ingestion
+from api.services import content, ingestion
 from api.views import concepts, exercises, health, ingestions, sources, subjects
 
 logger = logging.getLogger(__name__)
@@ -20,10 +20,12 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     engine = get_engine()
     try:
         await ingestion.start_interrupted()
+        await content.start_interrupted()
     except SQLAlchemyError as error:
-        logger.warning("Cannot continue the interrupted ingestions: %s", error)
+        logger.warning("Cannot continue the interrupted work: %s", error)
     yield
     await ingestion.stop()
+    await content.stop()
     await engine.dispose()
 
 
@@ -43,6 +45,7 @@ app.include_router(api_router)
 
 
 @app.exception_handler(ingestion.IngestionStateError)
+@app.exception_handler(content.ContentStateError)
 async def handle_wrong_state(request: Request, error: Exception) -> JSONResponse:
     return JSONResponse({"detail": str(error)}, status.HTTP_409_CONFLICT)
 

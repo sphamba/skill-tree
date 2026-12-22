@@ -1,14 +1,16 @@
-from typing import Literal
+from typing import Any, Literal
 
-from fastapi import APIRouter, HTTPException, status
-from pydantic import BaseModel
+from fastapi import APIRouter, status
+from pydantic import BaseModel, Field
 from sqlmodel import col, select
 
 from api.db import SessionDep
 from api.models import Concept, Exercise, Lesson, LessonPage
 from api.models.exercise import MultipleChoiceQuestion, ScriptExercise
 from api.models.lesson import Illustration
+from api.services import content
 from api.services.completions import last_scores
+from api.services.content import ContentState, content_state
 from api.services.references import Reference, load_references
 from api.views.ingestions import require
 
@@ -31,9 +33,24 @@ class LessonPageRead(BaseModel):
     references: list[Reference]
 
 
-class LessonRead(BaseModel):
-    id: int
+class ContentStatus(BaseModel):
+    state: ContentState
+    """none: no lesson. writing: the writer works on the lesson or the exercises. The
+    old lesson stays available. failed: a new request tries again."""
+    error: str | None
+    new_information: bool
+    """A document added information after the lesson was written."""
+
+
+class LessonRead(ContentStatus):
+    id: int | None
     pages: list[LessonPageRead]
+    """Empty if there is no lesson."""
+
+
+class LessonRequest(BaseModel):
+    instruction: str = Field(default="", max_length=500)
+    """A wish of the learner for the lesson."""
 
 
 class ExerciseRead(BaseModel):
@@ -54,22 +71,35 @@ async def read_concept(session: SessionDep, concept_id: int) -> ConceptDetails:
     concept = await session.get_one(Concept, concept_id)
     references = await load_references(session, "concept_id", [concept_id])
     return ConceptDetails(
-        **concept.model_dump(exclude={"embedding"}),
+        **concept.model_dump(include=set(ConceptDetails.model_fields)),
         references=references.get(concept_id, []),
     )
 
 
+def status_values(concept: Concept, *, has_lesson: bool) -> dict[str, Any]:
+    return {
+        "state": content_state(concept, has_lesson=has_lesson),
+        "error": concept.content_error,
+        "new_information": has_lesson and concept.new_information,
+    }
+
+
 @router.get("/{concept_id}/lesson")
 async def read_lesson(session: SessionDep, concept_id: int) -> LessonRead:
+    await require(session, Concept, concept_id)
+    # The lock keeps the pages and their references together during a replacement.
     lesson = (
-        await session.exec(select(Lesson).where(Lesson.concept_id == concept_id))
+        await session.exec(
+            select(Lesson)
+            .where(Lesson.concept_id == concept_id)
+            .with_for_update(read=True)
+        )
     ).first()
-    if lesson is None or lesson.id is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Lesson not found")
+    concept = await session.get_one(Concept, concept_id, populate_existing=True)
     pages = (
         await session.exec(
             select(LessonPage)
-            .where(LessonPage.lesson_id == lesson.id)
+            .where(LessonPage.lesson_id == (lesson.id if lesson else None))
             .order_by(col(LessonPage.position))
         )
     ).all()
@@ -79,7 +109,8 @@ async def read_lesson(session: SessionDep, concept_id: int) -> LessonRead:
         [page.id for page in pages if page.id],
     )
     return LessonRead(
-        id=lesson.id,
+        **status_values(concept, has_lesson=lesson is not None),
+        id=lesson.id if lesson else None,
         pages=[
             LessonPageRead(
                 id=page.id,
@@ -91,6 +122,33 @@ async def read_lesson(session: SessionDep, concept_id: int) -> LessonRead:
             if page.id
         ],
     )
+
+
+@router.post(
+    "/{concept_id}/lesson",
+    status_code=status.HTTP_202_ACCEPTED,
+    responses={409: {"description": "The lesson is being written."}},
+)
+async def write_lesson(
+    session: SessionDep, concept_id: int, data: LessonRequest
+) -> ContentStatus:
+    """Write the lesson in the background, or write it again, and add missing exercises.
+
+    The old lesson stays available until the new one is ready. After a failure without
+    a new instruction, only the missing part is written.
+    """
+    await require(session, Concept, concept_id)
+    concept = await content.request_lesson(
+        session, concept_id, data.instruction.strip()
+    )
+    has_lesson = await session.exec(
+        select(Lesson.id).where(Lesson.concept_id == concept_id)
+    )
+    result = ContentStatus(
+        **status_values(concept, has_lesson=has_lesson.first() is not None)
+    )
+    content.start(concept_id)
+    return result
 
 
 @router.get("/{concept_id}/exercises")

@@ -4,7 +4,7 @@ from pydantic import Field as ContentField
 from sqlalchemy import Computed, UniqueConstraint
 from sqlmodel import Field, SQLModel
 
-from api.models.types import Content, StoredPath, Text, ValidatedJSON, primary_key
+from api.models.types import Content, Text, ValidatedJSON, primary_key
 
 
 class IllustrationContent(Content):
@@ -12,8 +12,11 @@ class IllustrationContent(Content):
 
 
 class ImageIllustration(IllustrationContent):
+    """A picture of a source page. The page also has a reference to it."""
+
     type: Literal["image"] = "image"
-    path: StoredPath
+    source_id: int
+    source_image_id: int
 
 
 class DiagramIllustration(IllustrationContent):
