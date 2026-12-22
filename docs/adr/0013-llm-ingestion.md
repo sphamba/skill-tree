@@ -73,8 +73,16 @@ flowchart LR
 - A page with an answer that stays invalid is skipped and reported. The user can read it again.
 - If a model service is not available, the ingestion pauses with an error until the user resumes it.
 
+### Page in the app
+
+- One page follows an ingestion from the first page of the document to the last lesson. It shows the draft in the [skill tree](0018-skill-tree-display.md), with a badge on each new or changed concept.
+- The page polls the list of the ingestions. It loads the draft again only if the step, the error or a number of the ingestion changed, because a draft can have several hundred kB.
+- `src/draft.ts` joins the draft and the tree of the subject. The source viewer calculates the boxes of a draft passage from the text boxes of the page, because the draft contains only the positions in the text.
+- After the approval, the page shows the number of concepts that are ready, not the tree. The learner can open the skill tree and start.
+
 ## Consequences
 
+- A change that does not change a number, for example in the last revision, shows only at the next step.
 - The size of an orchestrator call depends on the number of concepts in the subject, not on the length of the document.
 - A concept that continues on the next page is found two times. The orchestrator must combine the results.
 - The last revision and the condensation send all concepts of the subject in one call.
