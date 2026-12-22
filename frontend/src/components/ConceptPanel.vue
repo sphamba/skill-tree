@@ -120,7 +120,7 @@
                     }}
                   </q-item-label>
                   <q-item-label caption>
-                    Difficulty {{ exercise.difficulty }} of 5
+                    <difficulty-dots :level="exercise.difficulty" />
                   </q-item-label>
                 </q-item-section>
                 <q-item-section side>
@@ -176,6 +176,7 @@ import { isPassed } from "@/session";
 import type { ConceptStatus } from "@/tree";
 
 import ConceptSummary from "./ConceptSummary.vue";
+import DifficultyDots from "./DifficultyDots.vue";
 import LoadState from "./LoadState.vue";
 import ReferenceList from "./ReferenceList.vue";
 

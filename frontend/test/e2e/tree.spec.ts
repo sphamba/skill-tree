@@ -113,6 +113,8 @@ test("the learner opens a concept and closes it with the keyboard", async ({
   await expect(panel.getByText("The description of")).toBeVisible();
   await expect(panel.getByText("This concept has no lesson yet")).toBeVisible();
   await expect(panel.getByText("Not passed")).toBeVisible();
+  const dots = panel.getByRole("img", { name: "Difficulty 2 of 5" });
+  expect(await dots.boundingBox()).toMatchObject({ width: 62, height: 10 });
   await expect(
     panel.getByRole("link", { name: "Do the exercises" })
   ).toHaveAttribute("href", "/subjects/1/concepts/2/exercises");

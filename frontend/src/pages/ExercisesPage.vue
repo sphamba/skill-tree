@@ -68,13 +68,10 @@
           :concepts="missing"
         />
         <div class="row items-center q-mb-sm text-secondary text-body2">
-          <span
-            v-for="level in 5"
-            :key="level"
-            class="level"
-            :class="{ 'level--on': level <= exercise.difficulty }"
-          />
-          <span class="q-ml-sm">Difficulty {{ exercise.difficulty }} of 5</span>
+          <difficulty-dots :level="exercise.difficulty" />
+          <span class="q-ml-sm" aria-hidden="true"
+            >Difficulty {{ exercise.difficulty }} of 5</span
+          >
           <q-btn
             v-if="!result"
             flat
@@ -234,6 +231,7 @@ import {
 } from "@/api/client";
 import { themeColor } from "@/colors";
 import AppHeader from "@/components/AppHeader.vue";
+import DifficultyDots from "@/components/DifficultyDots.vue";
 import ExerciseChoices from "@/components/ExerciseChoices.vue";
 import ExerciseFeedback from "@/components/ExerciseFeedback.vue";
 import ExerciseResults from "@/components/ExerciseResults.vue";
@@ -533,19 +531,6 @@ onBeforeUnmount(() => {
   margin: 0 auto;
   padding-right: 16px;
   padding-left: 16px;
-}
-
-.level {
-  width: 12px;
-  height: 12px;
-  margin-right: 4px;
-  border: 2px solid var(--outline);
-  border-radius: 50%;
-
-  &--on {
-    background: var(--q-primary);
-    border-color: var(--q-primary);
-  }
 }
 
 .question {

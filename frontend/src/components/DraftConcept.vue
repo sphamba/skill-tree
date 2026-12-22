@@ -103,7 +103,8 @@
               exercise.question.answer_type === "open"
                 ? "Open question"
                 : "Multiple choice"
-            }}, difficulty {{ exercise.difficulty }} of 5
+            }}
+            <difficulty-dots :level="exercise.difficulty" class="q-ml-sm" />
           </div>
           <reference-list
             :references="draftReferences(exercise.references, source)"
@@ -148,6 +149,7 @@ import { draftReferences, type DraftConceptDetails } from "@/draft";
 import { STATUS, type Key } from "@/tree";
 
 import AppIcon from "./AppIcon.vue";
+import DifficultyDots from "./DifficultyDots.vue";
 import LoadState from "./LoadState.vue";
 import MarkdownText from "./MarkdownText.vue";
 import ReferenceList from "./ReferenceList.vue";
