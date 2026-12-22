@@ -260,7 +260,7 @@ async def load(concept_id: int) -> Concept:
 async def exercises(concept_id: int) -> list[Exercise]:
     async with new_session() as session:
         rows = select(Exercise).where(Exercise.concept_id == concept_id)
-        return list(await session.exec(rows))
+        return list(await session.exec(rows.order_by(col(Exercise.id))))
 
 
 async def test_lesson_with_each_illustration(
