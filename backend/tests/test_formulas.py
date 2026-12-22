@@ -8,7 +8,7 @@ from api.config import get_settings
 from api.models.source import TextBox
 from api.models.types import Box
 from api.services import llm
-from api.services.conversion import ConvertedPage
+from api.services.conversion import ConvertedPage, PageState
 from api.services.formulas import add_latex
 
 pytestmark = pytest.mark.anyio
@@ -57,7 +57,9 @@ async def test_latex_replaces_only_the_formulas(
     (tmp_path / "1.jpg").write_bytes(b"image")
     answers += [{"F3": "x"}, {"F1": r"S^t = \sum A \tag{3}", "F3": "x^{2}"}]
     pages = [make_page(1, BLOCKS), make_page(2, ["No formula"])]
-    first, second = await add_latex(pages, tmp_path)
+    states = [PageState.CONVERTED] * 2
+    first, second = await add_latex(pages, tmp_path, states)
+    assert states == [PageState.PREPARED] * 2
     latex = [r"$$S^t = \sum A \tag{3}$$", "$$x^{2}$$"]
     expected = ["Before", latex[0], "Between", latex[1], "After"]
     assert block_texts(first) == expected
@@ -73,4 +75,4 @@ async def test_invalid_latex_keeps_the_raw_text(
     (tmp_path / "1.jpg").write_bytes(b"image")
     answers += [{"F1": latex, "F3": "x"}] * llm.MAX_ATTEMPTS
     page = make_page(1, BLOCKS)
-    assert await add_latex([page], tmp_path) == [page]
+    assert await add_latex([page], tmp_path, [PageState.CONVERTED]) == [page]

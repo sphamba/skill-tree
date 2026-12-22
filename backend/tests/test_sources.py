@@ -40,6 +40,7 @@ from api.services.conversion import (
     ConversionError,
     ConvertedPage,
     ConvertedPicture,
+    PageState,
     build_text,
     convert,
 )
@@ -257,7 +258,9 @@ async def test_ensure_parts(
 ) -> None:
     calls = []
 
-    async def fake_convert(source: Path, output: Path) -> list[ConvertedPage]:
+    async def fake_convert(
+        source: Path, output: Path, states: list[PageState]
+    ) -> list[ConvertedPage]:
         calls.append(source)
         for name in ("1.jpg", "1-1.jpg", "2.jpg"):
             (output / name).write_bytes(b"image")
@@ -302,13 +305,17 @@ async def test_failed_embedding_keeps_the_conversion(
 ) -> None:
     folders = []
 
-    async def fake_convert(source: Path, output: Path) -> list[ConvertedPage]:
+    async def fake_convert(
+        source: Path, output: Path, states: list[PageState]
+    ) -> list[ConvertedPage]:
         folders.append(output.name)
         for name in ("1.jpg", "1-1.jpg", "2.jpg"):
             (output / name).write_bytes(b"image")
         return PAGES
 
     async def fake_embed(texts: list[str]) -> list[list[float]]:
+        progress = sources.preparation(saved_source)
+        assert (progress.activity, "".join(progress.pages)) == ("saving", "pp")
         if not failed:
             failed.append(True)
             raise ConfigurationError("EMBEDDING_ENDPOINT is not set.")
@@ -324,6 +331,7 @@ async def test_failed_embedding_keeps_the_conversion(
     (stopped / "converted.tmp").write_bytes(b"[")
     with pytest.raises(ConfigurationError):
         await ensure_parts(saved_source)
+    assert sources.preparation(saved_source) == sources.Preparation()
     await ensure_parts(saved_source)
     assert len(folders) == 1
     async with AsyncSession(get_engine()) as session:
@@ -390,9 +398,12 @@ async def test_convert_reads_result_of_each_process(
     results = [conversion.PAGES.dump_json([page]) for page in reversed(PAGES)]
     replace_docling(
         "import pathlib, sys\n"
+        "print('pages 3\\nMessage\\ndone', 2 - int(sys.argv[3]))\n"
         f"pathlib.Path(sys.argv[2]).write_bytes({results!r}[int(sys.argv[3])])"
     )
-    assert await convert(tmp_path / "book.pdf", tmp_path) == PAGES
+    states: list[PageState] = []
+    assert await convert(tmp_path / "book.pdf", tmp_path, states) == PAGES
+    assert "".join(states) == "ccw"
 
 
 async def test_convert_reports_failure(
@@ -400,7 +411,7 @@ async def test_convert_reports_failure(
 ) -> None:
     replace_docling("raise ValueError('Damaged file')")
     with pytest.raises(ConversionError, match="exit code 1.*Damaged file"):
-        await convert(tmp_path / "book.pdf", tmp_path)
+        await convert(tmp_path / "book.pdf", tmp_path, [])
 
 
 async def test_cancelled_convert_stops_all_processes(
@@ -421,7 +432,7 @@ async def test_cancelled_convert_stops_all_processes(
         return processes[-1]
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", spy)
-    task = asyncio.create_task(convert(tmp_path / "book.pdf", tmp_path))
+    task = asyncio.create_task(convert(tmp_path / "book.pdf", tmp_path, []))
     await all_started.wait()
     task.cancel()
     with pytest.raises(asyncio.CancelledError):

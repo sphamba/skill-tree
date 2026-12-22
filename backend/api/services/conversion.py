@@ -11,6 +11,7 @@ import math
 import os
 import re
 import sys
+from enum import StrEnum
 from functools import cache
 from itertools import groupby
 from pathlib import Path
@@ -40,10 +41,23 @@ MAX_PICTURE_AREA = 0.5
 BULLET = re.compile(r"^[•◦▪■●◼‣·]\s+")
 # Surrogates, and private characters of fonts without a Unicode table.
 UNKNOWN_CHARACTERS = re.compile("[\ud800-\uf8ff]")
+# The processes write these lines: the number of pages, and each finished page.
+PROGRESS = re.compile(rb"(pages|done) (\d+)\s*")
 
 
 class ConversionError(RuntimeError):
     pass
+
+
+class PageState(StrEnum):
+    """One letter for each state, so that the states of a document are a short text."""
+
+    WAITING = "w"
+    CONVERTED = "c"
+    PREPARED = "p"
+    READ = "r"
+    IN_DRAFT = "d"
+    FAILED = "f"
 
 
 class ConvertedPicture(BaseModel):
@@ -72,11 +86,16 @@ def count_processes() -> int:
     return max(1, min(processors, memory // MEMORY_PER_PROCESS))
 
 
-async def convert(source: Path, output: Path) -> list[ConvertedPage]:
-    """Convert a PDF file or an image, and write the page images to the folder."""
+async def convert(
+    source: Path, output: Path, states: list[PageState]
+) -> list[ConvertedPage]:
+    """Convert a PDF file or an image, and write the page images to the folder.
+
+    The empty list gets the state of each page when the number of pages is known.
+    """
     count = count_processes()
     tasks = [
-        asyncio.create_task(_convert_part(source, output, index, count))
+        asyncio.create_task(_convert_part(source, output, index, count, states))
         for index in range(count)
     ]
     try:
@@ -94,7 +113,7 @@ async def convert(source: Path, output: Path) -> list[ConvertedPage]:
 
 
 async def _convert_part(
-    source: Path, output: Path, index: int, count: int
+    source: Path, output: Path, index: int, count: int, states: list[PageState]
 ) -> list[ConvertedPage]:
     result = output / f"pages-{index}.json"
     process = await asyncio.create_subprocess_exec(
@@ -108,10 +127,16 @@ async def _convert_part(
         cwd=BACKEND,
         env={**os.environ, "TQDM_DISABLE": "1"},
         stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
+    if process.stdout is None or process.stderr is None:
+        raise ConversionError("The process has no output.")
     try:
-        _, stderr = await process.communicate()
+        stderr, _ = await asyncio.gather(
+            process.stderr.read(), _follow(process.stdout, states)
+        )
+        await process.wait()
     finally:
         if process.returncode is None:
             process.kill()
@@ -128,6 +153,17 @@ async def _convert_part(
     pages = PAGES.validate_json(await asyncio.to_thread(result.read_bytes))
     await asyncio.to_thread(result.unlink)
     return pages
+
+
+async def _follow(stdout: asyncio.StreamReader, states: list[PageState]) -> None:
+    async for line in stdout:
+        if not (match := PROGRESS.fullmatch(line)):
+            continue
+        number = int(match[2])
+        if match[1] == b"done":
+            states[number - 1] = PageState.CONVERTED
+        elif not states:
+            states += [PageState.WAITING] * number
 
 
 def build_text(
@@ -234,6 +270,7 @@ def _box(document: DoclingDocument, prov: ProvenanceItem) -> Box | None:
 def _pages_with_ocr(source: Path) -> list[bool]:
     """Tell for each page if its text layer is not sufficient."""
     if source.suffix != ".pdf":
+        print("pages 1", flush=True)
         return [True]
     import pypdfium2
     from docling.utils.text_quality import is_broken_text_layer
@@ -251,6 +288,7 @@ def _pages_with_ocr(source: Path) -> list[bool]:
         return area > MAX_PICTURE_AREA * width * height or is_broken_text_layer(text)
 
     with pypdfium2.PdfDocument(source) as document:
+        print("pages", len(document), flush=True)
         return [needs_ocr(page) for page in document]
 
 
@@ -263,6 +301,8 @@ def _run_docling(source: Path, result: Path, index: int, count: int) -> None:
         for ocr, group in groupby(numbers, key=with_ocr.__getitem__):
             run = list(group)
             pages += _convert_run(source, result.parent, run[0] + 1, run[-1] + 1, ocr)
+            for page in run:
+                print("done", page + 1, flush=True)
     result.write_bytes(PAGES.dump_json(pages))
 
 

@@ -29,7 +29,7 @@ from api.models import (
     Theme,
 )
 from api.models.exercise import FixedExercise
-from api.models.ingestion import IngestionStep
+from api.models.ingestion import IngestionStep, PageResult
 from api.models.source import SourceKind, TextBox
 from api.models.types import EMBEDDING_DIMENSIONS, Box
 from api.services import (
@@ -45,7 +45,7 @@ from api.services import (
 )
 from api.services.ingestion import IngestionStateError, new_session
 from api.services.sources import SourceInUseError
-from api.views.ingestions import summaries
+from api.views.ingestions import read_progress, summaries
 
 pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("database")]
 
@@ -399,6 +399,31 @@ async def test_rejected_source_stays_only_with_an_approved_ingestion(
     async with new_session() as session:
         await ingestion.approve(session, ingestion_id)
     assert await reject() == 1
+
+
+async def test_progress_of_each_page(model: FakeModel, ids: tuple[int, int]) -> None:
+    async with new_session() as session:
+        row = await ingestion.create_ingestion(session, *ids)
+        assert row.id
+        progress = await read_progress(session, row.id)
+        assert (progress.activity, progress.pages) == ("converting", "p" * len(PAGES))
+        parts = await session.exec(
+            select(SourcePart.id)
+            .where(SourcePart.source_id == ids[1])
+            .order_by(col(SourcePart.page_number))
+        )
+        rows = [
+            IngestionPage(ingestion_id=row.id, source_part_id=part_id or 0)
+            for part_id in parts
+        ]
+        rows[0].in_draft = True
+        rows[1].result = PageResult()
+        rows[2].error = "No answer"
+        session.add_all(rows)
+        await session.commit()
+        progress = await read_progress(session, row.id)
+    assert progress.activity == "reading"
+    assert progress.pages == "drf".ljust(len(PAGES), "p")
 
 
 def all_pages(kind: str, prompt: str) -> dict[str, Any]:

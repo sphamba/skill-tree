@@ -7,7 +7,7 @@ from openai import BadRequestError, UnprocessableEntityError
 from api.config import get_settings
 from api.models.source import TextBox
 from api.models.types import Content
-from api.services.conversion import ConvertedPage
+from api.services.conversion import ConvertedPage, PageState
 from api.services.extraction import DOCUMENT_IS_DATA, image_url
 from api.services.llm import InvalidAnswerError, Latex, ask
 
@@ -37,7 +37,9 @@ class FormulaAnswer(Content):
     formulas: list[Formula]
 
 
-async def add_latex(pages: list[ConvertedPage], folder: Path) -> list[ConvertedPage]:
+async def add_latex(
+    pages: list[ConvertedPage], folder: Path, states: list[PageState]
+) -> list[ConvertedPage]:
     """Replace the raw text of the formulas with LaTeX from the page images."""
     limit = asyncio.Semaphore(get_settings().ingestion_parallel_calls)
 
@@ -65,7 +67,12 @@ async def add_latex(pages: list[ConvertedPage], folder: Path) -> list[ConvertedP
                 return page
         return replace_blocks(page, {int(key[1:]): text for key, text in latex.items()})
 
-    tasks = [asyncio.create_task(correct(page)) for page in pages]
+    async def prepare(page: ConvertedPage) -> ConvertedPage:
+        result = await correct(page)
+        states[page.page_number - 1] = PageState.PREPARED
+        return result
+
+    tasks = [asyncio.create_task(prepare(page)) for page in pages]
     try:
         return [await task for task in tasks]
     finally:

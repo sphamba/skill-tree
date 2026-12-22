@@ -39,6 +39,11 @@
       />
       <p class="text-body2 text-secondary q-mt-sm">{{ stage.note }}</p>
     </template>
+    <page-progress
+      v-if="ingestion.step === 'reading' && progress?.pages"
+      :pages="progress.pages"
+      class="q-mt-sm"
+    />
   </section>
 </template>
 
@@ -47,10 +52,14 @@ import {
   symRoundedPause,
   symRoundedPlayArrow
 } from "@quasar/extras/material-symbols-rounded";
-import { computed } from "vue";
+import { computed, watch } from "vue";
 
-import type { Schemas } from "@/api/client";
+import { api, type Schemas } from "@/api/client";
+import { useLoad } from "@/composables/load";
+import { usePolling } from "@/composables/polling";
 import { ingestionStage, isPaused, isWorking } from "@/ingestion";
+
+import PageProgress from "./PageProgress.vue";
 
 /** What the app does in an ingestion, with the progress. */
 const { ingestion } = defineProps<{
@@ -60,5 +69,22 @@ const { ingestion } = defineProps<{
 const emit = defineEmits<{ resume: [] }>();
 
 const paused = computed(() => isPaused(ingestion));
-const stage = computed(() => ingestionStage(ingestion));
+const {
+  data: progress,
+  load,
+  refresh
+} = useLoad(() =>
+  api("get", "/api/ingestions/{ingestion_id}/progress", {
+    path: { ingestion_id: ingestion.id }
+  })
+);
+const stage = computed(() => ingestionStage(ingestion, progress.value));
+usePolling(refresh, () => ingestion.step === "reading" && !paused.value);
+watch(
+  () => ingestion.step === "reading" && paused.value,
+  stopped => {
+    if (stopped) void load();
+  },
+  { immediate: true }
+);
 </script>

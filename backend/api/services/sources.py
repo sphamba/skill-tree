@@ -3,6 +3,8 @@ import hashlib
 import logging
 import shutil
 import tempfile
+from dataclasses import dataclass, field
+from enum import StrEnum
 from pathlib import Path, PurePath
 from typing import BinaryIO
 from uuid import uuid4
@@ -17,7 +19,7 @@ from api.db import get_engine
 from api.models import Ingestion, Source, SourceImage, SourcePart
 from api.models.ingestion import OPEN_STEPS
 from api.models.source import SourceKind
-from api.services.conversion import PAGES, ConvertedPage, convert
+from api.services.conversion import PAGES, ConvertedPage, PageState, convert
 from api.services.embeddings import embed
 from api.services.formulas import add_latex
 
@@ -30,6 +32,25 @@ PAGES_FILE = "converted.json"
 
 # The models of docling need some gigabytes of memory for each conversion.
 _one_conversion = asyncio.Lock()
+
+
+class Activity(StrEnum):
+    QUEUED = "queued"
+    CONVERTING = "converting"
+    FORMULAS = "formulas"
+    SAVING = "saving"
+    READING = "reading"
+
+
+@dataclass
+class Preparation:
+    """The progress of a document that has no pages in the database yet."""
+
+    activity: Activity = Activity.CONVERTING
+    pages: list[PageState] = field(default_factory=list)
+
+
+_preparations: dict[int, Preparation] = {}
 
 
 class SourceNotFoundError(LookupError):
@@ -145,6 +166,13 @@ def _move(upload: Path, path: Path, *, replace: bool = True) -> None:
         upload.replace(path)
 
 
+def preparation(source_id: int) -> Preparation:
+    if source_id in _preparations:
+        return _preparations[source_id]
+    queued = _one_conversion.locked()
+    return Preparation(Activity.QUEUED if queued else Activity.CONVERTING)
+
+
 async def ensure_parts(source_id: int) -> None:
     """Convert the source and save its pages, if it has no pages."""
     async with _one_conversion:
@@ -155,20 +183,36 @@ async def ensure_parts(source_id: int) -> None:
             if await _used_folder(session, source_id):
                 return
 
-        storage = get_settings().storage_dir
-        path = storage / source.file_path
-        output, pages = await _convert(path)
-        pages = await add_latex(pages, output)
-        vectors = iter(await embed([page.text for page in pages if page.text]))
-        embeddings = [next(vectors) if page.text else None for page in pages]
-        folder = output.relative_to(storage)
-        if await _save_parts(source_id, folder, pages, embeddings) == folder:
-            await asyncio.to_thread((output / PAGES_FILE).unlink, missing_ok=True)
-        else:
-            await _delete_folder(output)
+        progress = _preparations[source_id] = Preparation()
+        try:
+            await _prepare(source_id, source.file_path, progress)
+        finally:
+            del _preparations[source_id]
 
 
-async def _convert(path: Path) -> tuple[Path, list[ConvertedPage]]:
+async def _prepare(source_id: int, file_path: str, progress: Preparation) -> None:
+    storage = get_settings().storage_dir
+    output, pages = await _convert(storage / file_path, progress.pages)
+    # A kept conversion has no states yet, and docling can skip a page.
+    count = max(len(progress.pages), pages[-1].page_number)
+    progress.pages = [PageState.FAILED] * count
+    for page in pages:
+        progress.pages[page.page_number - 1] = PageState.CONVERTED
+    progress.activity = Activity.FORMULAS
+    pages = await add_latex(pages, output, progress.pages)
+    progress.activity = Activity.SAVING
+    vectors = iter(await embed([page.text for page in pages if page.text]))
+    embeddings = [next(vectors) if page.text else None for page in pages]
+    folder = output.relative_to(storage)
+    if await _save_parts(source_id, folder, pages, embeddings) == folder:
+        await asyncio.to_thread((output / PAGES_FILE).unlink, missing_ok=True)
+    else:
+        await _delete_folder(output)
+
+
+async def _convert(
+    path: Path, states: list[PageState]
+) -> tuple[Path, list[ConvertedPage]]:
     """Return the folder and the pages of a kept conversion or of a new one."""
 
     def find() -> Path | None:
@@ -180,7 +224,7 @@ async def _convert(path: Path) -> tuple[Path, list[ConvertedPage]]:
     output = path.parent / f"pages-{uuid4().hex}"
     await asyncio.to_thread(output.mkdir)
     try:
-        pages = await convert(path, output)
+        pages = await convert(path, output, states)
         # The rename makes the file visible only when it is complete.
         file = output / "converted.tmp"
         await asyncio.to_thread(file.write_bytes, PAGES.dump_json(pages))

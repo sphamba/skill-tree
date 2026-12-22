@@ -108,7 +108,8 @@ async function mockIngestion(page: Page, changes: object = {}) {
     draft: draft as object,
     failed_pages: [] as object[],
     tree: tree as object,
-    detailRequests: 0
+    detailRequests: 0,
+    progress: { activity: "converting", pages: "" }
   };
   const action = (change: object) => (route: Route) => {
     Object.assign(state.summary, change);
@@ -158,6 +159,8 @@ async function mockIngestion(page: Page, changes: object = {}) {
         }
       });
     },
+    "GET /api/ingestions/7/progress": (route: Route) =>
+      route.fulfill({ json: state.progress }),
     "GET /api/subjects/1/tree": (route: Route) =>
       route.fulfill({ json: state.tree }),
     "GET /api/concepts/2": {
@@ -242,6 +245,48 @@ test("the tree grows while the app reads, and the draft loads only after a chang
   await page.clock.runFor(3000);
   await expect(page.getByRole("status")).toHaveText("Examine the draft");
   await expect(page.getByRole("button", { name: "Approve" })).toBeVisible();
+});
+
+test("each page has a dot, and the legend has the numbers", async ({
+  page
+}) => {
+  const state = await mockIngestion(page, {
+    step: "reading",
+    pages: 0,
+    pages_done: 0
+  });
+  await page.clock.install();
+  await page.goto(url);
+  await expect(page.getByText("is not known yet")).toBeVisible();
+  const section = page.getByRole("button", { name: "Progress of each page" });
+  await expect(section).toBeHidden();
+
+  state.progress.pages = `${"c".repeat(10)}${"w".repeat(990)}`;
+  await page.clock.runFor(3000);
+  await expect(page.getByText("Pages: 10 of 1000")).toBeVisible();
+  await expect(
+    page.getByRole("progressbar", { name: "The app prepares the document" })
+  ).toHaveAttribute("aria-valuenow", "0.01");
+  await section.click();
+  await expect(page.getByText("Text found: 10")).toBeVisible();
+  await expect(page.getByText("Waits: 990")).toBeVisible();
+  const dots = page.getByRole("img", { name: "each of the 1000 pages" });
+  await dots.locator("[data-page='951']").hover();
+  await expect(page.getByText("Page 951: Waits")).toBeVisible();
+
+  Object.assign(state.summary, { pages: 1000, pages_done: 500 });
+  state.progress = {
+    activity: "reading",
+    pages: `${"d".repeat(499)}f${"p".repeat(450)}${"r".repeat(50)}`
+  };
+  await page.clock.runFor(3000);
+  await expect(page.getByText("In the draft: 499")).toBeVisible();
+  await expect(page.getByText("Page 951: Read")).toBeVisible();
+
+  state.summary.error = "The service does not answer.";
+  await page.clock.runFor(3000);
+  await expect(page.getByRole("button", { name: "Resume" })).toBeVisible();
+  await expect(page.getByText("In the draft: 499")).toBeVisible();
 });
 
 test("an answer that needs more time than the interval is shown", async ({

@@ -258,6 +258,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ingestions/{ingestion_id}/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Progress
+         * @description The progress of the first step: the preparation and the reading.
+         */
+        get: operations["read_progress_api_ingestions__ingestion_id__progress_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ingestions/{ingestion_id}/condense": {
         parameters: {
             query?: never;
@@ -339,6 +359,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * Activity
+         * @enum {string}
+         */
+        Activity: "queued" | "converting" | "formulas" | "saving" | "reading";
         /**
          * AttemptInput
          * @description Selected choices, "I don't know", or a text and/or a drawing.
@@ -716,6 +741,12 @@ export interface components {
             subject_id: number;
             /** Source Id */
             source_id: number;
+        };
+        /** IngestionProgress */
+        IngestionProgress: {
+            activity: components["schemas"]["Activity"];
+            /** Pages */
+            pages: string;
         };
         /**
          * IngestionStep
@@ -1600,6 +1631,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IngestionDetails"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_progress_api_ingestions__ingestion_id__progress_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ingestion_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngestionProgress"];
                 };
             };
             /** @description Validation Error */

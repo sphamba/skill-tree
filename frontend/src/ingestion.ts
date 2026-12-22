@@ -2,6 +2,18 @@ import type { Schemas } from "@/api/client";
 import { plural } from "@/text";
 
 type Ingestion = Schemas["IngestionSummary"];
+type Progress = Schemas["IngestionProgress"];
+
+/** The letters are from the API. The sequence is that of the work. */
+export const PAGE_STATES = {
+  w: "Waits",
+  c: "Text found",
+  p: "Prepared",
+  r: "Read",
+  d: "In the draft",
+  f: "Failed"
+};
+export type PageState = keyof typeof PAGE_STATES;
 
 /** An open ingestion blocks other ingestions of the same subject. */
 export const isOpen = ({ step }: Ingestion) =>
@@ -65,8 +77,44 @@ export interface Stage {
 
 const LEAVE = "You can leave this page. The work continues.";
 
-/** The texts of the ingestion page. */
-export function ingestionStage(ingestion: Ingestion): Stage {
+/** What the app does before it reads the first page. */
+function preparation({
+  activity,
+  pages
+}: Progress): Pick<Stage, "text" | "value"> {
+  const part = (waiting: RegExp) => {
+    const done = pages.replace(waiting, "").length;
+    return {
+      done: `Pages: ${done} of ${pages.length}`,
+      ...(done && { value: done / pages.length })
+    };
+  };
+  switch (activity) {
+    case "queued":
+      return { text: "It waits for the preparation of a different document." };
+    case "converting": {
+      if (!pages) {
+        return {
+          text: "It opens the document. The number of pages is not known yet."
+        };
+      }
+      const { done, ...value } = part(/w/g);
+      return { text: `It finds the text and images. ${done}`, ...value };
+    }
+    case "formulas": {
+      const { done, ...value } = part(/[wc]/g);
+      return { text: `It examines the equations. ${done}`, ...value };
+    }
+    default:
+      return { text: "It saves the pages." };
+  }
+}
+
+/** The texts of the ingestion page. The progress is only for the first step. */
+export function ingestionStage(
+  ingestion: Ingestion,
+  progress?: Progress
+): Stage {
   const { pages, pages_done, concepts, concepts_ready } = ingestion;
   const ready = `${concepts_ready} of ${plural(concepts, "concept")} of the subject`;
   switch (ingestion.step) {
@@ -77,7 +125,8 @@ export function ingestionStage(ingestion: Ingestion): Stage {
         return {
           step: 1,
           title: "The app prepares the document",
-          text: "It finds the text, equations and images. The number of pages is not known yet.",
+          text: "It finds the text, equations and images.",
+          ...(progress && preparation(progress)),
           note
         };
       }

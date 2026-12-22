@@ -81,6 +81,7 @@ flowchart LR
 ### Execution
 
 - The list of the ingestions contains the number of pages and concepts that are ready. Thus, the frontend can show the progress without the draft.
+- During the first step, `GET /api/ingestions/{id}/progress` gives the present activity and one letter for the state of each page. Thus, the answer for 1000 pages is approximately 1 kB. The states come from the memory during the preparation, and from the database after it.
 - An ingestion is a task in the backend process. It continues after a restart, because each page result is in the database. A PostgreSQL advisory lock prevents two runs of the same ingestion.
 - If the answer for a group of pages or a batch of results stays invalid, the code divides it into two halves and tries again. A single page with an invalid answer is skipped and reported. The user can read it again.
 - After 10 failed pages without a result, the ingestion pauses, because the cause is probably the configuration.
@@ -90,6 +91,7 @@ flowchart LR
 
 - One page follows an ingestion from the first page of the document to the last lesson. It shows the draft in the [skill tree](0018-skill-tree-display.md), with a badge on each new or changed concept.
 - The page polls the list of the ingestions. It loads the draft again only if the step, the error or a number of the ingestion changed, because a draft can have several hundred kB.
+- During the first step, a closed section contains one dot for each page: waits, text found, prepared, read, in the draft, or failed. The states differ in shape and color, and a legend shows the number of pages in each state. The page numbers are at intervals of 50.
 - `src/draft.ts` joins the draft and the tree of the subject. The source viewer calculates the boxes of a draft passage from the text boxes of the page, because the draft contains only the positions in the text.
 - After the approval, the page shows the number of concepts that are ready, not the tree. The learner can open the skill tree and start.
 

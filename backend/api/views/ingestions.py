@@ -3,7 +3,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Body, HTTPException, status
 from pydantic import BaseModel, PositiveInt
-from sqlmodel import col, func, select
+from sqlmodel import and_, col, func, select
 
 from api.db import SessionDep
 from api.models import (
@@ -18,6 +18,8 @@ from api.models import (
 )
 from api.models.ingestion import Draft, DraftConcept, IngestionStep
 from api.services import ingestion as service
+from api.services import sources
+from api.services.conversion import PageState
 
 router = APIRouter(prefix="/ingestions", tags=["ingestions"])
 
@@ -53,6 +55,14 @@ class IngestionDetails(IngestionSummary):
     draft: Draft
     approved: dict[str, DraftConcept]
     """The current values of the approved concepts that the draft changes."""
+
+
+class IngestionProgress(BaseModel):
+    activity: sources.Activity
+    pages: str
+    """The state of each page, in the sequence of the pages: w (waits), c (converted),
+    p (prepared), r (read), d (in the draft) or f (failed). It is empty if the number
+    of pages is not known."""
 
 
 async def summaries(
@@ -168,6 +178,52 @@ async def read_ingestion(session: SessionDep, ingestion_id: int) -> IngestionDet
             for key in ingestion.draft.edits
             if key in tree.approved
         },
+    )
+
+
+@router.get("/{ingestion_id}/progress")
+async def read_progress(session: SessionDep, ingestion_id: int) -> IngestionProgress:
+    """The progress of the first step: the preparation and the reading."""
+    await require(session, Ingestion, ingestion_id)
+    ingestion = await session.get_one(Ingestion, ingestion_id)
+    preparation = sources.preparation(ingestion.source_id)
+    rows = (
+        await session.exec(
+            select(
+                SourcePart.page_number,
+                IngestionPage.error,
+                IngestionPage.in_draft,
+                col(IngestionPage.result).is_not(None),
+            )
+            .outerjoin(
+                IngestionPage,
+                and_(
+                    col(IngestionPage.source_part_id) == col(SourcePart.id),
+                    col(IngestionPage.ingestion_id) == ingestion_id,
+                ),
+            )
+            .where(SourcePart.source_id == ingestion.source_id)
+        )
+    ).all()
+    if not rows:
+        return IngestionProgress(
+            activity=preparation.activity, pages="".join(preparation.pages)
+        )
+    # The conversion can skip a page.
+    pages = [PageState.FAILED] * max(number for number, *_ in rows)
+    for number, error, in_draft, has_result in rows:
+        if not error:
+            pages[number - 1] = (
+                PageState.IN_DRAFT
+                if in_draft
+                else PageState.READ
+                if has_result
+                else PageState.PREPARED
+            )
+    started = any(in_draft is not None for _, _, in_draft, _ in rows)
+    return IngestionProgress(
+        activity=sources.Activity.READING if started else preparation.activity,
+        pages="".join(pages),
     )
 
 

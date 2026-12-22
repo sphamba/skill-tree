@@ -55,6 +55,25 @@ test("the progress is unknown until the first page is in the draft", () => {
   ).toBe(0.25);
 });
 
+test("the preparation shows its activity and the number of finished pages", () => {
+  const stage = (
+    activity: "queued" | "converting" | "formulas" | "saving",
+    pages: string
+  ) => {
+    const { text, value } = ingestionStage(ingestion(), { activity, pages });
+    return [text, value];
+  };
+  expect(stage("queued", "")[0]).toContain("a different document");
+  expect(stage("converting", "")[0]).toContain("is not known yet");
+  expect(stage("converting", "wwww")[1]).toBeUndefined();
+  expect(stage("converting", "wcwc")).toEqual([
+    "It finds the text and images. Pages: 2 of 4",
+    0.5
+  ]);
+  expect(stage("formulas", "pccf")[1]).toBe(0.5);
+  expect(stage("saving", "pppf")[1]).toBeUndefined();
+});
+
 test("the open ingestion comes before the one that writes lessons", () => {
   const exercises = ingestion({ id: 2, step: "exercises" });
   const review = ingestion({ id: 1, step: "review" });
