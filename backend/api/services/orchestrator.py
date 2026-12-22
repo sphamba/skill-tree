@@ -365,6 +365,8 @@ class Editor:
 
     def remove(self, key: str) -> None:
         """The concepts that require the removed one get its requirements."""
+        if key in self.merged:
+            return
         found = self.find(key)
         if not found:
             return
@@ -373,10 +375,13 @@ class Editor:
             return
         removed = self.concepts.pop(found)
         for other in [*self.concepts, *self.edits]:
-            requires = self.item(other).requires
+            requires = [self.current(link) for link in self.item(other).requires]
             if found in requires:
                 links = (
-                    removed.requires if link == found else (link,) for link in requires
+                    [x for x in removed.requires if self.current(x) != found]
+                    if link == found
+                    else (link,)
+                    for link in requires
                 )
                 self.change(other, requires=unique(*links))
         self.exercises = [
@@ -413,6 +418,12 @@ class Editor:
             first = titles.setdefault(concept.title.casefold(), key)
             if first != key and not {first, key} <= self.tree.approved.keys():
                 self.problems.append(f"{first} and {key} have the same title.")
+        self.problems += [
+            f"{key} requires {link}, which does not exist."
+            for key, concept in concepts.items()
+            for link in concept.requires
+            if link not in concepts
+        ]
         for exercise in draft.exercises:
             if not concepts[exercise.concept].from_sources:
                 self.problems.append(

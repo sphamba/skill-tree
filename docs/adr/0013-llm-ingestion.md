@@ -40,7 +40,7 @@ flowchart LR
 - The orchestrator gets the best number of new concepts for its pages: one for 8,000 characters, and 20 or more for the full document. This is a text of 5 to 15 minutes for each concept. Without this number, a long document gave twice as many concepts.
 - Embeddings of "title: description" find the similar concepts.
 - The orchestrator has no access to the database. It gets text, and returns JSON.
-- The orchestrator returns only changes: new concepts, updates, merges, and the use of each page result. The code applies them to a copy of the draft. It checks the keys, cycles, titles, and that no page result is forgotten.
+- The orchestrator returns only changes: new concepts, updates, merges, and the use of each page result. The code applies them to a copy of the draft. It checks the keys, cycles, titles, that each requirement exists, and that no page result is forgotten.
 - A call gets a list of the problems in its answer, and can correct it two times.
 - After the last page, one more call improves the full structure. It also merges small concepts if the draft has many more than the best number.
 - Then a short call makes the final themes. It gets only the titles, and returns each theme with the keys of its concepts. The code checks that each new concept has one theme, that approved concepts do not move, and that a new theme has four or more concepts (not for a document with eight or fewer new concepts). Without this step, the sections of a long document gave several small themes about the same topic. If the answer stays invalid, the draft keeps its themes.

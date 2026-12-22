@@ -299,6 +299,29 @@ def test_removal_keeps_the_path() -> None:
         apply_revision(tree, revision(), max_concepts=1)
 
 
+def test_removal_after_a_merge() -> None:
+    tree = make_tree(
+        nc1=concept("A", "nc2"), nc2=concept("B", "c2"), nc3=concept("C", "nc1")
+    )
+    merge = ConceptMerge(into="nc2", merged=["nc1"])
+    draft = apply_revision(
+        tree, revision(merges=[merge], removed=["nc1"]), max_concepts=2
+    )
+    assert list(draft.concepts) == ["nc2", "nc3"]
+    assert draft.concepts["nc3"].requires == ("nc2",)
+
+    draft = apply_revision(
+        tree, revision(merges=[merge], removed=["nc2"]), max_concepts=1
+    )
+    assert draft.concepts["nc3"].requires == ("c2",)
+
+
+def test_requirement_must_exist() -> None:
+    tree = make_tree(nc1=concept("A", "nc7"))
+    with pytest.raises(ValueError, match="nc1 requires nc7, which does not exist"):
+        apply_revision(tree, revision())
+
+
 def test_only_unchanged_concepts_stay_written() -> None:
     tree = make_tree(
         nc1=concept("A"), nc2=concept("B"), nc3=concept("C", page=2), nc4=concept("D")

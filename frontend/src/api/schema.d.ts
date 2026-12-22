@@ -1507,7 +1507,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description References use the source. */
+            /** @description References or an open ingestion use the source. */
             409: {
                 headers: {
                     [name: string]: unknown;
