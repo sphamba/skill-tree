@@ -35,7 +35,7 @@ flowchart LR
 
 ### Requests
 
-- `concept.content_request` contains the work that is not done: a new lesson with an optional instruction, or only the missing exercises. `concept.content_error` contains the reason of a failure.
+- `concept.content_request` contains the work that is not done: a new lesson with an optional instruction, a correction of the lesson with the report of the learner, or only the missing exercises. `concept.content_error` contains the reason of a failure.
 
   | State | Request | Error | Lesson |
   | --- | --- | --- | --- |
@@ -44,7 +44,7 @@ flowchart LR
   | `failed` | Yes | Yes | The old one, if it exists |
   | `ready` | No | No | Yes |
 
-- The request and the lesson change in the same transaction. After a restart, the app continues the requests without an error. If the database is not available, the work waits and continues. A new request after a failure does only the missing part, and keeps the instruction.
+- The request and the lesson change in the same transaction. After a restart, the app continues the requests without an error. If the database is not available, the work waits and continues. A new request after a failure does only the missing part, and keeps the instruction or the report.
 - The API refuses a request for a concept in the state `writing`, or while a task writes its content.
 - After the approval of a draft, the step `exercises` of the [ingestion](0013-llm-ingestion.md) makes requests for all concepts that the sources explain and that have no lesson or fewer than five exercises.
 - The basic concepts come first: the work on a concept starts after the start of the work on its parents and prerequisites. A concept is ready immediately after its own lesson, so that the learner can start before the end of the work.
@@ -61,10 +61,20 @@ flowchart LR
 
 - Each concept needed approximately 16,000 output tokens: 59 % for the text of the lesson, 19 % for the exercises, and 22 % for the drawings. The writer had the effort `low`, and the drawer had `none`. Without reasoning, the writer made errors in examples and in the correct choices of exercises.
 
+### Reports of errors
+
+- The learner can report an error in a lesson or in one exercise. A report has a maximum of 500 characters. It is data, as the wish of the learner. For an exercise, the text is optional.
+- A report can be wrong. The writer gets the present content, the report and the passages, and first writes a finding. If it finds no error, the content does not change, and the app tells the learner. The backend logs the finding.
+- The correction of a lesson contains only the pages with the error. The other pages keep their ids and their diagrams. An unchanged illustration description keeps the diagram. The report contains the page that the learner read. The API refuses it if the lesson changed after that.
+- `concept.new_information` stays, because a correction does not use the new passages for the full lesson.
+- The correction of an exercise keeps the difficulty and the answer type. The corrected exercise is a new row, and the deletion of the old row deletes its attempts, because their scores are for a different question.
+- `exercise.report` contains the report until the work is done, and `exercise.report_error` the reason of a failure. A failure keeps the old exercise. After a restart, the app continues the open reports. The API refuses a second report during the work.
+
 ### Replacement
 
 - The new pages replace the old pages in one transaction. The lesson keeps its id, so that its completions stay. The diagrams are in the pages, so no old data or files stay.
 - A reader locks the lesson for the short time of the query, so that it never gets a mixture of two lessons.
+- The deletion of a subject stops the work for its concepts and exercises first. A task that finds no concept or exercise at the end of its work saves nothing and ends.
 
 ### New information
 
@@ -80,7 +90,8 @@ flowchart LR
 - The app shows one page at a time: the illustration, the text and the sources of the page. The page number is in the URL, so that the Back button and a reload work.
 - The learner goes to a different page with the buttons, the page numbers or the arrow keys. There is no swipe, because wide equations and tables scroll to the side.
 - A link to a concept shows its description above the lesson. The app asks before it opens the skill tree, because this closes the lesson.
-- During the work of the writer, the app polls the lesson. When the lesson is replaced, the app shows the first page of the new one.
+- During the work of the writer, the app polls the lesson. When the lesson is replaced, the app shows the first page of the new one. After a correction, the learner stays on the same page.
+- A reported exercise leaves the session. The learner continues with the others, and the corrected exercise comes at the end of the session. If the session is complete, it comes in the next one.
 - A lesson without a source shows on each page that the model used its general knowledge. The mark also stays in the panel of the concept.
 
 ## Consequences

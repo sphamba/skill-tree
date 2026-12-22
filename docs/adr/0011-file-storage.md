@@ -20,5 +20,5 @@ The app stores uploaded documents, page images, extracted pictures, icons and dr
 
 - The folder can move without a change in the database.
 - A backup must include the database and the folder.
-- A new attempt of an exercise deletes the older drawing. Except for sources, the deletion of a row does not delete its file.
+- A new attempt of an exercise deletes the older drawing. The deletion of a source deletes its folder, and the deletion of a subject deletes the icons that no other row uses. The deletion of other rows does not delete their files, for example the drawings in the answers of a deleted exercise.
 - More than one server needs a shared folder or a different storage.

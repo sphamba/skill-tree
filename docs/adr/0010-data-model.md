@@ -54,6 +54,7 @@ erDiagram
 - A reference links a concept, a lesson page or an exercise to a text range or an image of a source page.
 - A text range is a start and a length in the text of a source part. Text on two pages needs two references.
 - The database refuses the deletion of a source that has references. The API also refuses it while an open [ingestion](0013-llm-ingestion.md) uses the source.
+- The deletion of a subject deletes its themes, concepts, lessons, exercises, completions and ingestions. `api/services/subjects.py` stops their work before the deletion. The sources stay in the library.
 
 ### Completions
 

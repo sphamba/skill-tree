@@ -41,8 +41,9 @@ The app generates custom lessons and exercises from the documents of the user, f
 ## Lessons
 
 - [x] Generate a lesson for each concept, with short pages for a phone screen
-- [x] Write a lesson again, with an instruction of the learner
-- [x] Pages in the app to read a lesson, request it and write it again
+- [x] Rewrite a lesson, with an instruction of the learner
+- [x] Pages in the app to read a lesson, request it and rewrite it
+- [x] Correct a lesson after a report of the learner
 - [x] Show one illustration on each page: image, diagram or equation
 - [x] Decide on the format of the diagram source text: [SVG](docs/adr/0014-drawings.md)
 - [x] Generate the diagrams of the lesson pages
@@ -62,6 +63,7 @@ The app generates custom lessons and exercises from the documents of the user, f
 - [x] Confidence slider, with 100% as the default
 - [x] Exercise page with one question at a time, repeats at the end, and results
 - [x] Drawings and handwritten equations as answers to open questions, read by a multimodal LLM
+- [x] Correct an exercise after a report of the learner
 - [ ] First quiz, to find what the learner knows
 - [ ] Partial score for multiple-choice questions with several correct choices
 
@@ -74,6 +76,6 @@ The app generates custom lessons and exercises from the documents of the user, f
 ## Application
 
 - [x] Pages for the subjects and their references
-- [ ] Change and delete a subject
+- [x] Change and delete a subject
 - [x] Phone interface
 - [ ] Teacher and student users
