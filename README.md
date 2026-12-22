@@ -35,13 +35,20 @@ Change the ports in `.env`. Run `make` to see all commands.
 
 ## Ingest a document
 
-Set the LLM and embedding variables in `.env`. The LLM must accept images. Each LLM role, for example the page reader or the writer, can use a different service. Then run:
+Set the `LLM_` and `EMBEDDING_` variables in `.env`, and start the app again. The LLM must accept images. Each LLM role, for example the page reader or the writer, can use a different service. The text and the page images go to the configured LLM service.
+
+1. In the app, select "New subject". Write a name, add a document (PDF, PNG, JPEG or WebP), and start to read.
+2. The app reads the document and shows a draft of themes and concepts. The first document also downloads the docling models (about 1.1 GB).
+3. Examine the draft. You can condense, approve or reject it.
+4. After the approval, the app writes the lessons and exercises. This can take one hour or more for a large document, but you can start with the first concepts after some minutes.
+
+To add a document to a subject, open its references.
+
+You can also ingest a document from the command line:
 
 ```sh
 make ingest file=book.pdf subject="Linear algebra"
 ```
-
-The command shows a draft of themes and concepts. You can condense, approve or reject it. After the approval, the command writes the lessons and exercises, which can need some hours for a large document. The text and the page images go to the configured LLM service. The first run downloads the docling models (about 1.1 GB).
 
 ## Documents
 

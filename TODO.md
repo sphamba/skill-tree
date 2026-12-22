@@ -16,7 +16,7 @@ The app generates custom lessons and exercises from the documents of the user, f
 - [x] Drop documents (PDF and images) in the app
 - [x] Install docling
 - [x] Ingest documents with docling: page image, text, text boxes, embedding
-- [ ] Extract diagrams, images and equations from the documents
+- [x] Extract diagrams, images and equations from the documents
 - [ ] Find sources on the web, or generate content with an LLM
 - [ ] Video and audio sources, with extraction of videos for lessons
 
@@ -73,5 +73,5 @@ The app generates custom lessons and exercises from the documents of the user, f
 
 - [x] Pages for the subjects and their references
 - [ ] Change and delete a subject
-- [ ] Phone interface
+- [x] Phone interface
 - [ ] Teacher and student users

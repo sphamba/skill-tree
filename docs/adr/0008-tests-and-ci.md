@@ -7,8 +7,8 @@ The tests must find errors in migrations and vector queries, and in the connecti
 ## Decision
 
 - pytest for the backend. The tests create a separate database in the same PostgreSQL server, apply the real migrations, and delete the database at the end.
-- Vitest for frontend stores and components.
-- Playwright with Chromium for tests of the full application.
+- Vitest for the logic and the components of the frontend.
+- Playwright with Chromium for tests of the pages. The tests supply the answers of the API, so that they need no model service and do not change the database. One test reads the data of the backend.
 - GitHub Actions runs the checks, all tests and the frontend build on pull requests, and on pushes to `main` and `dev`. It uses the same `make` commands as contributors.
 - CI does not check commit messages.
 

@@ -44,7 +44,7 @@ flowchart LR
 - A call gets a list of the problems in its answer, and can correct it two times.
 - After the last page, one more call improves the full structure. It also merges small concepts if the draft has many more than the best number.
 - Then a short call makes the final themes. It gets only the titles, and returns each theme with the keys of its concepts. The code checks that each new concept has one theme, that approved concepts do not move, and that a new theme has four or more concepts (not for a document with eight or fewer new concepts). Without this step, the sections of a long document gave several small themes about the same topic. If the answer stays invalid, the draft keeps its themes.
-- The code removes the marks of the outline, such as "[nc1]", from the titles of an answer.
+- The code removes the marks of the outline, such as "[nc1]", from the titles of an answer. If the title of a theme is only a key, the code uses the title of the theme with this key, or refuses the answer.
 - The orchestrator is a separate [LLM role](0005-model-services.md), so that it can use a stronger model or more reasoning than the page calls. In a test, reasoning in a page call gave the same main concepts and was six times slower. An orchestrator without reasoning kept 71 concepts from 36 pages, with many duplicates.
 
 ### Concept descriptions
@@ -61,6 +61,7 @@ flowchart LR
 - A draft can add concepts, and can add to or edit approved concepts. It cannot move, merge or remove approved concepts, so that the progress of the learner stays valid.
 - The user approves or rejects the full draft, or condenses it to a maximum number of new concepts. The orchestrator then merges related concepts, and the references and links move to the merged concept.
 - The approval writes all tables in one transaction.
+- The subject keeps the link to a rejected document only if a different ingestion of the document was not rejected.
 - The source of an open ingestion cannot be deleted.
 - A subject has a maximum of one open ingestion, so that two drafts cannot propose the same concepts.
 
