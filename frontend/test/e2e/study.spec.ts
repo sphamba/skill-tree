@@ -46,6 +46,7 @@ const ingestion = {
   error: null,
   pages: 24,
   pages_done: 8,
+  pages_failed: 0,
   concepts: 0,
   concepts_ready: 0,
   concepts_failed: 0
@@ -101,6 +102,55 @@ test("the status of an ingestion follows the server and opens its page", async (
   });
   await page.getByText("A draft is ready for review").click();
   await expect(page).toHaveURL("/subjects/1/ingestions/5");
+});
+
+test("the steps of a new subject are in the browser history", async ({
+  page
+}) => {
+  await mockApi(page, {
+    ...answers,
+    "POST /api/subjects": { id: 1 },
+    "POST /api/ingestions": ingestion
+  });
+  await page.goto("/subjects");
+  await page.getByRole("link", { name: "New subject" }).click();
+  const name = page.getByLabel("Name");
+  const next = page.getByRole("button", { name: "Next" });
+  const heading = (text: string) => page.getByRole("heading", { name: text });
+  await name.fill("Optics");
+  await next.click();
+  await expect(heading("Select the first document")).toBeFocused();
+  await page.getByRole("radio", { name: "Lecture notes" }).click();
+  await next.click();
+  await expect(heading("Start to read")).toBeFocused();
+  await expect(page.getByText("writes the lessons")).toBeVisible();
+
+  await page.goBack();
+  await expect(page.getByRole("radio", { checked: true })).toHaveCount(1);
+  await page.goBack();
+  await expect(name).toHaveValue("Optics");
+  await page.goForward();
+  await page.goForward();
+  await expect(page.getByText("“Optics”")).toBeVisible();
+
+  await page.getByRole("button", { name: "Start to read" }).click();
+  await expect(page).toHaveURL("/subjects/1/ingestions/5");
+  await page.goBack();
+  await expect(page).toHaveURL("/subjects");
+});
+
+test("a new subject starts with the first step after a reload", async ({
+  page
+}) => {
+  await mockApi(page, answers);
+  await page.goto("/subjects/new?step=2");
+  await page.getByLabel("Name").fill("Optics");
+  await expect(page).toHaveURL("/subjects/new");
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page).toHaveURL("/subjects/new?step=2");
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(page).toHaveURL("/subjects/new");
+  await expect(page.getByLabel("Name")).toHaveValue("Optics");
 });
 
 test.describe("on a phone", () => {
