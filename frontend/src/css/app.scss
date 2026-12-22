@@ -1,0 +1,456 @@
+// $
+
+/* Colors that change with the mode */
+:root {
+  --on-primary: #e8ecef;
+  --page: #e8ecef;
+  --surface: #fff;
+  --raised: #eff3f5;
+  --outline: #77808b;
+  --line: #{$separator-color};
+  --track: color-mix(in srgb, var(--outline) 45%, transparent);
+  --highlight: #ffe27a;
+  --display-font:
+    "URW Gothic", "Avenir Next", Avenir, "Century Gothic", Futura, Montserrat,
+    system-ui, sans-serif;
+  --header-height: #{$toolbar-min-height};
+}
+
+body {
+  color: var(--q-primary);
+  background: var(--page);
+}
+
+.body--light {
+  color-scheme: light;
+}
+
+body.body--dark {
+  color-scheme: dark;
+  --q-primary: #f6f1f7;
+  --q-secondary: #b9aebe;
+  --q-accent: #7dbdff;
+  --q-positive: #3df292;
+  --q-negative: #ff9d6e;
+  --q-info: #7dbdff;
+  --q-warning: #f9d73c;
+  --on-primary: #171217;
+  --page: var(--q-dark-page);
+  --surface: var(--q-dark);
+  --raised: #302733;
+  --outline: #747690;
+  --line: #{$separator-dark-color};
+  color: var(--q-primary);
+}
+
+/* Colors of the themes: --theme fills shapes, --theme-text is for text on the
+   page, and --on-theme is for text on --theme. */
+$themes: (
+  1: (
+    #0a8546,
+    #076b37,
+    #fff,
+    #19ee7a,
+    #3df292
+  ),
+  2: (
+    #b67600,
+    #7a4e00,
+    #1c1821,
+    #f7cf12,
+    #f9d73c
+  ),
+  3: (
+    #1f62d8,
+    #184fb4,
+    #fff,
+    #55a8ff,
+    #7dbdff
+  ),
+  4: (
+    #d1222f,
+    #b01624,
+    #fff,
+    #ff4552,
+    #ff7d86
+  ),
+  5: (
+    #7d3fd0,
+    #6428b4,
+    #fff,
+    #c490ff,
+    #d0a8ff
+  )
+);
+
+@each $number, $colors in $themes {
+  .theme-#{$number} {
+    --theme: #{nth($colors, 1)};
+    --theme-text: #{nth($colors, 2)};
+    --on-theme: #{nth($colors, 3)};
+  }
+
+  .body--dark .theme-#{$number} {
+    --theme: #{nth($colors, 4)};
+    --theme-text: #{nth($colors, 5)};
+    --on-theme: #14101a;
+  }
+}
+
+.text-underline {
+  text-decoration: underline;
+  text-decoration-thickness: 3px;
+  text-underline-offset: 8px;
+}
+
+.text-theme {
+  color: var(--theme-text);
+}
+
+/* Text */
+h1,
+h2,
+h3,
+.text-h4,
+.text-h5,
+.text-h6,
+.q-toolbar__title,
+.q-dialog__title {
+  margin: 0;
+  font-family: var(--display-font);
+}
+
+.q-toolbar__title {
+  line-height: 1.35;
+}
+
+p:last-child {
+  margin-bottom: 0;
+}
+
+:focus-visible {
+  outline: 3px solid var(--q-primary);
+  outline-offset: 2px;
+}
+
+/* Quasar removes the outline with !important. */
+.q-btn:focus-visible,
+.q-radio:focus-visible,
+.q-item:focus-visible {
+  outline: 3px solid var(--q-primary) !important;
+}
+
+.q-item:focus-visible {
+  outline-offset: -3px;
+}
+
+[tabindex="-1"]:focus-visible {
+  outline: 0;
+}
+
+/* Quasar components */
+.q-header,
+.q-footer {
+  color: inherit;
+  background: var(--page);
+}
+
+.q-footer {
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+
+.text-on-primary,
+.bg-primary,
+.bg-primary.text-white {
+  color: var(--on-primary) !important;
+}
+
+.q-btn {
+  min-height: 46px;
+  text-transform: none;
+
+  .q-icon {
+    font-size: 1.375em;
+  }
+
+  &--round {
+    min-width: 46px;
+  }
+
+  &--outline {
+    background: var(--surface) !important;
+
+    &::before {
+      border: 2px solid var(--outline);
+    }
+
+    &:hover::before {
+      border-color: currentColor;
+    }
+  }
+
+  &.disabled {
+    color: var(--q-secondary) !important;
+    background: var(--raised) !important;
+    opacity: 1 !important;
+  }
+}
+
+.q-field {
+  .q-field__marginal,
+  .q-field__bottom,
+  .q-field__label {
+    color: var(--q-secondary);
+  }
+
+  .q-field__native::placeholder {
+    color: var(--q-secondary);
+    opacity: 1;
+  }
+
+  &--outlined .q-field__control {
+    background: var(--surface);
+
+    &::before {
+      border: 2px solid var(--outline);
+    }
+  }
+}
+
+.q-item {
+  &__label--caption:not(.text-positive),
+  &__label--header,
+  &__section--side:not(.q-item__section--avatar) {
+    color: var(--q-secondary) !important;
+  }
+
+  &__section--avatar {
+    min-width: 52px;
+    padding-right: 12px;
+  }
+}
+
+.q-avatar {
+  color: var(--on-theme, var(--q-primary));
+  background: var(--theme, var(--raised));
+
+  &--outlined {
+    background: var(--surface);
+    box-shadow: inset 0 0 0 3px var(--theme);
+  }
+
+  &--file {
+    border-radius: 9px;
+    font-size: 40px;
+  }
+}
+
+.q-radio {
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.q-linear-progress {
+  height: 8px;
+  border-radius: 4px;
+  color: var(--theme, var(--q-primary));
+
+  &__track {
+    background: var(--track);
+    opacity: 1;
+  }
+}
+
+.q-dialog {
+  .q-card {
+    background: var(--surface);
+  }
+
+  &__title {
+    font-weight: 600;
+  }
+
+  .q-card__actions .q-btn:not(.q-btn--round) {
+    padding: 4px 20px;
+  }
+}
+
+.q-stepper {
+  background: none;
+
+  &__tab {
+    color: var(--q-secondary);
+  }
+
+  &__dot span {
+    color: var(--on-primary);
+  }
+
+  &--horizontal > .q-stepper__nav,
+  &__step-inner--horizontal,
+  &__tab--horizontal {
+    padding-right: 4px;
+    padding-left: 4px;
+  }
+}
+
+.q-uploader {
+  width: auto;
+  max-height: none;
+  background: none;
+  box-shadow: none;
+
+  &__header {
+    color: inherit;
+    background: none;
+    border: 3px dashed var(--outline);
+    border-radius: 18px;
+  }
+
+  &--dnd &__header {
+    background: var(--raised);
+    border-color: currentColor;
+    border-style: solid;
+  }
+
+  &__dnd {
+    background: none;
+    outline: 0;
+  }
+
+  &__list {
+    min-height: 0;
+    padding: 0;
+  }
+}
+
+/* Page parts */
+.side-panel {
+  min-height: calc(100dvh - var(--header-height));
+  background: var(--surface);
+
+  @media (min-width: $breakpoint-md-min) {
+    position: sticky;
+    top: var(--header-height);
+    width: 380px;
+    height: calc(100dvh - var(--header-height));
+    overflow-y: auto;
+    border-right: 1px solid var(--line);
+  }
+}
+
+.selectable-item {
+  min-height: 68px;
+  border-left: 6px solid transparent;
+
+  &--selected {
+    background: var(--raised);
+    border-left-color: var(--q-primary);
+  }
+}
+
+/* Quasar has no classes for the gap. */
+.gap-md {
+  gap: 12px;
+}
+
+.gap-lg {
+  gap: 28px;
+}
+
+.break-word {
+  overflow-wrap: anywhere;
+}
+
+.markdown {
+  a {
+    color: var(--q-accent);
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    margin: 1em 0 0.4em;
+    font-size: 1.125rem;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+
+  pre,
+  table,
+  .katex-display {
+    overflow: auto hidden;
+  }
+
+  pre {
+    padding: 8px 12px;
+    background: var(--raised);
+  }
+
+  table {
+    display: block;
+    border-collapse: collapse;
+  }
+
+  th,
+  td {
+    padding: 6px 12px;
+    border: 1px solid var(--line);
+  }
+
+  > :first-child {
+    margin-top: 0;
+  }
+
+  > :last-child {
+    margin-bottom: 0;
+  }
+}
+
+/* Colors of the drawings from the API */
+.drawing {
+  --drawing-text: var(--q-primary);
+  --drawing-line: var(--q-secondary);
+  --drawing-background: var(--surface);
+  --drawing-theme: var(--theme, #1f62d8);
+  --drawing-accent: var(--q-negative);
+
+  svg {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+}
+
+.body--dark .drawing {
+  --drawing-theme: var(--theme, #55a8ff);
+}
+
+@media (max-width: $breakpoint-sm-max) {
+  :root {
+    --header-height: 58px;
+  }
+
+  .q-toolbar {
+    min-height: 58px !important;
+    padding: 0 10px;
+
+    &__title {
+      font-size: 19px;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
