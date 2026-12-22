@@ -266,6 +266,19 @@ def test_themes_get_the_new_concepts() -> None:
     ]
 
 
+@pytest.mark.parametrize("name", ["nt1", "[nt1]", "[nt1] New theme"])
+def test_key_of_a_draft_theme_gives_its_title(name: str) -> None:
+    tree = make_tree(nc1=concept("A"))
+    answer = Themes(themes=[ThemeGroup(title=name, concepts=["nc1"])])
+    assert [*apply_themes(tree, answer).themes.values()] == ["New theme"]
+
+
+def test_unknown_theme_key_is_not_a_title() -> None:
+    tree = make_tree(nc1=concept("A"))
+    with pytest.raises(ValueError, match="The theme nt8 is not in the outline"):
+        apply_revision(tree, revision(updates=[update("nc1", theme="nt8")]))
+
+
 def test_titles_have_no_marks_of_the_outline() -> None:
     tree = make_tree(nc1=concept("A"))
     changes = update("nc1", title="[nc1] Sets (outside)", theme="[nt9] New")

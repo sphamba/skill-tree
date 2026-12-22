@@ -106,6 +106,7 @@ topics.
 
 # A copy of the marks of the outline is not a part of a title.
 OUTLINE_MARKS = re.compile(r"^\[(?:t|c|nt|nc)\d+\]\s*|\s*\(outside\)$")
+THEME_KEY = re.compile(r"n?t\d+")
 
 
 def remove_marks(title: str) -> str:
@@ -285,7 +286,11 @@ class Editor:
         key = value.strip().removeprefix("[").partition("]")[0]
         if key in themes:
             return key
-        value = remove_marks(value)
+        value = remove_marks(value) or key
+        # The final themes replace the draft themes, but an answer can use their keys.
+        value = self.tree.draft.themes.get(value, value)
+        if THEME_KEY.fullmatch(value):
+            self.problems.append(f"The theme {value} is not in the outline.")
         for key, title in themes.items():
             if title.casefold() == value.casefold():
                 return key
