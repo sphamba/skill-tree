@@ -213,6 +213,79 @@ test("the model writes the content of a concept without a source", async ({
   await expect(page.getByText("1 of 5 concepts completed")).toBeVisible();
 });
 
+test("the browser history shows the tree of the other subject", async ({
+  page
+}) => {
+  await mockApi(page, {
+    ...answers,
+    "GET /api/subjects": [
+      answers["GET /api/subjects"][0]!,
+      { ...answers["GET /api/subjects"][0]!, id: 2, title: "Biology" }
+    ],
+    "GET /api/subjects/2/tree": {
+      themes: [{ id: 5, title: "Life" }],
+      concepts: [concept(51, 5, "Cell")]
+    }
+  });
+  await page.goto("/subjects/1/tree");
+  await expect(node(page, "Vector")).toBeVisible();
+  await page.getByRole("link", { name: "Back to the subjects" }).click();
+  await page.getByRole("link", { name: /Biology/ }).click();
+  await page.getByRole("link", { name: "Skill tree" }).last().click();
+  await expect(node(page, "Cell")).toBeVisible();
+  await page.evaluate(() => history.go(-3));
+  await expect(page).toHaveURL("/subjects/1/tree");
+  await expect(node(page, "Vector")).toBeVisible();
+  await expect(node(page, "Cell")).toBeHidden();
+});
+
+test("a concept without its content has a mark, and a poll loads only the tree", async ({
+  page
+}) => {
+  await mockApi(page, {
+    ...answers,
+    "GET /api/subjects/1/tree": {
+      ...tree,
+      concepts: tree.concepts
+        .with(0, { ...tree.concepts[0]!, content_state: "failed" })
+        .with(1, { ...tree.concepts[1]!, content_state: "writing" })
+    }
+  });
+  const requests: string[] = [];
+  page.on("request", request => requests.push(new URL(request.url()).pathname));
+  await page.clock.install();
+  await page.goto("/subjects/1/tree/4");
+  await expect(node(page, "Vector")).toHaveAccessibleName(
+    "Vector. Completed. Content not complete. 5 of 5 exercises passed"
+  );
+  await expect(page.getByLabel("Legend")).toContainText("Content not complete");
+  await expect(page.getByText("This concept has no lesson yet")).toBeVisible();
+  const count = (path: string) =>
+    requests.filter(request => request === path).length;
+  const before = count("/api/subjects/1/tree");
+  await page.clock.runFor(3000);
+  await expect
+    .poll(() => count("/api/subjects/1/tree"))
+    .toBeGreaterThan(before);
+  expect(count("/api/concepts/4/lesson")).toBe(1);
+});
+
+test("a page whose code does not load has a message and an action", async ({
+  page
+}) => {
+  await mockApi(page, answers);
+  await page.goto("/subjects/1");
+  const link = page.getByRole("link", { name: "Skill tree" }).last();
+  await expect(link).toBeVisible();
+  await page.route(/TreePage/, route => route.abort());
+  await link.click();
+  await expect(page.getByRole("alert")).toContainText("cannot open this page");
+  await page.unroute(/TreePage/);
+  await page.getByRole("button", { name: "Load again" }).click();
+  await expect(page).toHaveURL("/subjects/1/tree");
+  await expect(node(page, "Vector")).toBeVisible();
+});
+
 test("the mouse moves the tree and does not open a concept", async ({
   page
 }) => {
@@ -266,6 +339,18 @@ test.describe("on a phone", () => {
 
     await page.goBack();
     await expect(vectors).toHaveAttribute("aria-selected", "true");
+  });
+
+  test("an unknown theme in the URL shows the default theme", async ({
+    page
+  }) => {
+    await mockApi(page, answers);
+    await page.goto("/subjects/1/tree?theme=99");
+    await expect(node(page, "Vector")).toBeVisible();
+    await expect(page.getByRole("tab", { name: /Vectors/ })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
   });
 
   test("the drawer closes with the Back button and keeps the theme", async ({

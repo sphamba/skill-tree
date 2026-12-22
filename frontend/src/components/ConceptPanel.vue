@@ -60,7 +60,7 @@
     </concept-summary>
 
     <load-state :ready="!!data" :error @retry="load">
-      <q-list v-if="data" class="q-mt-md">
+      <q-list v-if="data" role="none" class="q-mt-md">
         <template
           v-if="concept.from_sources || concept.content_state !== 'none'"
         >
@@ -205,7 +205,7 @@ const { data, error, load } = useLoad(async () => {
   ]);
   return { details, exercises, lesson };
 });
-watch(() => [concept.content_state, concept.exercises], load, {
+watch([() => concept.content_state, () => concept.exercises], load, {
   immediate: true
 });
 

@@ -4,7 +4,8 @@ import {
   symRoundedEdit,
   symRoundedLock,
   symRoundedPlayArrow,
-  symRoundedQuestionMark
+  symRoundedQuestionMark,
+  symRoundedWarning
 } from "@quasar/extras/material-symbols-rounded";
 
 import type { Schemas } from "@/api/client";
@@ -32,6 +33,8 @@ export interface TreeConcept {
   /** The number of exercises. Without it, the tree shows no progress. */
   exercises?: number;
   passed?: number;
+  /** The app could not write the lesson or the exercises. */
+  failed?: boolean;
 }
 
 /** The first four are for learning, and the last three are for a draft. */
@@ -59,6 +62,12 @@ export const STATUS: Record<
     icon: symRoundedQuestionMark,
     badge: true
   }
+};
+
+/** The mark of a concept that failed. The concept also has a status. */
+export const FAILED = {
+  label: "Content not complete",
+  icon: symRoundedWarning
 };
 
 export const isFilled = (status: ConceptStatus) =>
@@ -91,7 +100,8 @@ export function progressTree(tree: Schemas["SubjectTree"]) {
     requires: [...concept.parent_ids, ...concept.prerequisite_ids],
     status: statuses.get(concept.id)!,
     exercises: concept.exercises,
-    passed: concept.exercises_passed
+    passed: concept.exercises_passed,
+    failed: concept.content_state === "failed"
   }));
   return { themes, concepts };
 }

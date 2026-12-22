@@ -18,11 +18,14 @@
         <q-btn
           v-if="next"
           color="primary"
+          no-wrap
           class="q-mr-sm"
+          style="max-width: 360px"
           :icon="symRoundedMyLocation"
-          :label="`Next: ${next.title}`"
           @click="skillTree?.goTo(next.id)"
-        />
+        >
+          <span class="ellipsis q-ml-sm">Next: {{ next.title }}</span>
+        </q-btn>
       </template>
     </app-header>
 

@@ -55,6 +55,15 @@
         />
         {{ STATUS[status].label }}
       </li>
+      <li v-if="concepts.some(({ failed }) => failed)" class="row items-center">
+        <q-icon
+          :name="FAILED.icon"
+          size="18px"
+          color="negative"
+          class="q-mr-xs"
+        />
+        {{ FAILED.label }}
+      </li>
       <li class="row items-center">
         <span class="q-mr-sm legend-line" />Parent, same theme
       </li>
@@ -72,6 +81,7 @@ import { computed, ref, useTemplateRef, watch } from "vue";
 
 import { themeClass } from "@/learning";
 import {
+  FAILED,
   isFilled,
   STATUS,
   type Key,
@@ -120,7 +130,11 @@ const statuses = computed(() =>
 const themeOf = (id: Key | undefined) =>
   concepts.find(concept => concept.id === id)?.theme;
 const shownTheme = computed(
-  () => themeOf(selected) ?? theme.value ?? themeOf(next) ?? themes[0]?.id
+  () =>
+    themeOf(selected) ??
+    themes.find(({ id }) => id === theme.value)?.id ??
+    themeOf(next) ??
+    themes[0]?.id
 );
 /** The user went to this concept, but did not open it. */
 const visited = ref<Key>();

@@ -68,6 +68,12 @@
                 >
                   <q-icon :name="STATUS[node.concept.status].icon" />
                 </span>
+                <span
+                  v-if="node.concept.failed"
+                  class="absolute flex flex-center badge badge--failed"
+                >
+                  <q-icon :name="FAILED.icon" />
+                </span>
                 <span v-if="exerciseCount(node.concept)" class="absolute count">
                   {{ exerciseCount(node.concept) }}
                 </span>
@@ -117,6 +123,7 @@ import { computed, nextTick, useTemplateRef, watch } from "vue";
 import {
   conceptBox,
   exerciseCount,
+  FAILED,
   isFilled,
   isReached,
   measureText,
@@ -344,12 +351,13 @@ const lines = computed(() => {
 });
 
 function describe(concept: TreeConcept) {
-  const { title, status, exercises, passed = 0, requires } = concept;
+  const { title, status, exercises, passed = 0, failed, requires } = concept;
   const needed = requires.flatMap(id => byId.value.get(id)?.title ?? []);
   return [
     title,
     concept.id === next && "Next concept",
     STATUS[status].label,
+    failed && FAILED.label,
     exercises && `${passed} of ${exercises} exercises passed`,
     needed.length && `Needs ${needed.join(", ")}`
   ]
@@ -568,13 +576,11 @@ path {
   stroke: var(--outline);
   stroke-width: 2px;
   stroke-dasharray: 1 8;
-  opacity: 0.7;
 
   &.line--hot {
     stroke: var(--theme);
     stroke-width: 4px;
     stroke-dasharray: 2 9;
-    opacity: 1;
   }
 }
 
@@ -705,6 +711,12 @@ button {
   background: var(--q-secondary);
   border: 2px solid var(--page);
   border-radius: 50%;
+
+  &--failed {
+    top: -3px;
+    bottom: auto;
+    background: var(--q-negative);
+  }
 }
 
 .count {
