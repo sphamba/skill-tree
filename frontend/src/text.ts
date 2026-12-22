@@ -7,3 +7,6 @@ const plain = (text: string) =>
 /** Compares without accents and without upper case. */
 export const matches = (text: string, search: string) =>
   plain(text).includes(plain(search.trim()));
+
+export const plural = (count: number, noun: string) =>
+  `${count} ${noun}${count === 1 ? "" : "s"}`;

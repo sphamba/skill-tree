@@ -43,7 +43,12 @@ const ingestion = {
   subject_id: 1,
   source_id: 1,
   step: "reading",
-  error: null
+  error: null,
+  pages: 24,
+  pages_done: 8,
+  concepts: 0,
+  concepts_ready: 0,
+  concepts_failed: 0
 };
 
 const answers = {
@@ -54,7 +59,6 @@ const answers = {
   ],
   "GET /api/sources": [source],
   "GET /api/ingestions": [ingestion],
-  "GET /api/ingestions/5": { ...ingestion, pages: 24, pages_done: 8 },
   "GET /api/subjects/2/tree": {
     themes: [{ id: 1, title: "Theme 1" }],
     concepts: [concept(1, true, []), concept(2, false, [1])]
@@ -90,11 +94,10 @@ test("the status of an ingestion follows the server and opens its page", async (
   await page.goto("/subjects/1");
   await expect(page.getByText("Reading page 9 of 24")).toBeVisible();
 
-  const review = { ...ingestion, step: "review" };
+  const review = { ...ingestion, step: "review", pages_done: 24 };
   await mockApi(page, {
     ...answers,
-    "GET /api/ingestions": [review],
-    "GET /api/ingestions/5": { ...review, pages: 24, pages_done: 24 }
+    "GET /api/ingestions": [review]
   });
   await page.getByText("A draft is ready for review").click();
   await expect(page).toHaveURL("/subjects/1/ingestions/5");

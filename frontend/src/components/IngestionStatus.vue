@@ -18,7 +18,7 @@
         :name="icon"
         :color="isPaused(current) ? 'negative' : undefined"
       />
-      <span class="q-mx-sm text-left break-word" role="status">
+      <span class="q-mx-sm text-left break-word">
         {{ ingestionText(current) }}
       </span>
       <q-icon :name="symRoundedChevronRight" />
@@ -45,13 +45,9 @@ import { useLibraryStore } from "@/stores/library";
 const { ingestion } = defineProps<{ ingestion: Schemas["IngestionSummary"] }>();
 
 const library = useLibraryStore();
-const { data, load } = useLoad(() =>
-  api("get", "/api/ingestions/{ingestion_id}", {
-    path: { ingestion_id: ingestion.id }
-  })
-);
-const current = computed(() =>
-  data.value?.id === ingestion.id ? data.value : ingestion
+const { data, load } = useLoad(() => api("get", "/api/ingestions"));
+const current = computed(
+  () => data.value?.find(({ id }) => id === ingestion.id) ?? ingestion
 );
 usePolling(load, () => isWorking(current.value));
 watch(
