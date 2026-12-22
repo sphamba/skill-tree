@@ -104,6 +104,8 @@ async def main() -> None:
             if not await review(ingestion_id):
                 break
             await service.run(ingestion_id)
+    except service.IngestionStateError as error:
+        parser.exit(1, f"{error}\n")
     finally:
         await get_engine().dispose()
 

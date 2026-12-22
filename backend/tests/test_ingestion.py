@@ -365,7 +365,7 @@ async def test_second_document_changes_approved_concepts(
 async def test_condense_and_reject(model: FakeModel, ids: tuple[int, int]) -> None:
     ingestion_id = await ingest(ids)
     async with new_session() as session:
-        with pytest.raises(IngestionStateError, match="open ingestion"):
+        with pytest.raises(IngestionStateError, match="already has this document"):
             await ingestion.create_ingestion(session, *ids)
         model.calls.clear()
         await ingestion.condense(session, ingestion_id, 1)
@@ -385,20 +385,27 @@ async def test_condense_and_reject(model: FakeModel, ids: tuple[int, int]) -> No
     assert await ingest(ids) != ingestion_id
 
 
-async def test_rejected_source_stays_only_with_an_approved_ingestion(
+async def test_only_a_rejected_document_can_be_read_again(
     model: FakeModel, ids: tuple[int, int]
 ) -> None:
-    async def reject() -> int:
-        ingestion_id = await ingest(ids)
-        async with new_session() as session:
-            await ingestion.reject(session, ingestion_id)
-            return await count(session, SubjectSource)
-
-    assert await reject() == 0
+    ingestion_id = await ingest(ids)
+    async with new_session() as session:
+        assert await count(session, SubjectSource) == 1
+        await ingestion.reject(session, ingestion_id)
+        assert await count(session, SubjectSource) == 0
     ingestion_id = await ingest(ids)
     async with new_session() as session:
         await ingestion.approve(session, ingestion_id)
-    assert await reject() == 1
+        with pytest.raises(IngestionStateError, match="already has this document"):
+            await ingestion.create_ingestion(session, *ids)
+        other = Subject(title="Physics")
+        session.add(other)
+        await session.flush()
+        assert other.id
+        row = await ingestion.create_ingestion(session, other.id, ids[1])
+        assert row.id
+        await session.delete(other)
+        await session.commit()
 
 
 async def test_progress_of_each_page(model: FakeModel, ids: tuple[int, int]) -> None:

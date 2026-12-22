@@ -123,6 +123,37 @@ test("the user starts to read a document", async ({ page }) => {
   await expect(page).toHaveURL("/subjects/1/ingestions/7");
 });
 
+test("only a document that is not in the subject can be read", async ({
+  page
+}) => {
+  await mockApi(page, {
+    ...answers,
+    "GET /api/sources": [
+      source(1, "Lecture notes", [1]),
+      source(2, "Problem set", [2]),
+      source(3, "Old notes")
+    ],
+    "GET /api/ingestions": [
+      { id: 5, subject_id: 1, source_id: 3, step: "rejected", error: null },
+      { id: 4, subject_id: 1, source_id: 1, step: "done", error: null }
+    ],
+    "POST /api/sources": source(1, "Lecture notes")
+  });
+  await page.goto("/subjects/1/references");
+  await expect(page.getByRole("radio", { name: "Problem set" })).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Old notes" })).toBeVisible();
+  await expect(page.getByRole("radio")).toHaveCount(2);
+  await expect(
+    page.getByText("In this subject", { exact: true })
+  ).toBeVisible();
+
+  await upload(page, pdf("copy.pdf"));
+  await expect(page.getByText("already has this document")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Read this document" })
+  ).toBeDisabled();
+});
+
 test("the user changes the name of a document", async ({ page }) => {
   const sources = [source(1, "Lecture notes", [1])];
   await mockApi(page, {

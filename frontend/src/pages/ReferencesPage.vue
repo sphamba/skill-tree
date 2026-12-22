@@ -14,7 +14,7 @@
         @retry="library.load"
       >
         <p v-if="subjectId && !subject">This subject does not exist.</p>
-        <source-uploader class="q-mb-lg" @uploaded="select($event.id)" />
+        <source-uploader class="q-mb-lg" @uploaded="selected = $event.id" />
 
         <h2 class="text-h5 q-mb-xs">Your library</h2>
         <p class="text-secondary">
@@ -24,14 +24,10 @@
               ? "To read a document, open the references of a subject."
               : open
                 ? ""
-                : "Select the document that the app must read for this subject."
+                : "Select a document that is not in this subject. The app reads it and adds its concepts."
           }}
         </p>
-        <source-list
-          v-model="selected"
-          :sources
-          :selectable="!!subject && !open"
-        >
+        <source-list v-model="selected" :sources :is-selectable="isSelectable">
           <template #caption="{ source }">
             <template v-if="source.subject_ids.length">
               - Used in {{ subjectTitles(source) }}
@@ -181,19 +177,22 @@ const subjectTitles = ({ subject_ids }: Source) =>
     .join(", ");
 
 const selected = ref<number>();
+const isSelectable = (source: Source) =>
+  !!subject.value &&
+  !open.value &&
+  ["absent", "rejected"].includes(status(source));
 const selectedSource = computed(() =>
-  library.sources.find(({ id }) => id === selected.value)
+  library.sources.find(
+    source => source.id === selected.value && isSelectable(source)
+  )
 );
-function select(id: number) {
-  if (!open.value) selected.value = id;
-}
 
 const starting = ref(false);
 async function start() {
   starting.value = true;
   try {
     const { id } = await api("post", "/api/ingestions", {
-      body: { subject_id: subjectId!, source_id: selected.value! }
+      body: { subject_id: subjectId!, source_id: selectedSource.value!.id }
     });
     await router.push({
       name: "ingestion",

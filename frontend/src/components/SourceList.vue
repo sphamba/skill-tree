@@ -25,16 +25,18 @@
       :style="{ borderColor: 'var(--line)' }"
     >
       <q-item
-        :tag="selectable ? 'label' : 'div'"
+        :tag="isSelectable(source) ? 'label' : 'div'"
         :tabindex="-1"
         class="col q-px-none q-py-sm"
       >
-        <q-item-section v-if="selectable" side class="q-pr-xs">
+        <q-item-section v-if="hasRadios" side class="q-pr-xs">
           <q-radio
+            v-if="isSelectable(source)"
             v-model="selected"
             :val="source.id"
             :aria-label="source.title"
           />
+          <div v-else style="width: 44px" />
         </q-item-section>
         <q-item-section avatar>
           <q-avatar class="q-avatar--file" :icon="kindIcon(source)" />
@@ -67,10 +69,10 @@ import { matches } from "@/text";
 
 type Source = Schemas["SourceSummary"];
 
-/** Documents with a search field. The user can select one. */
-const { sources, selectable = true } = defineProps<{
+/** Documents with a search field. The user can select one that is selectable. */
+const { sources, isSelectable = () => true } = defineProps<{
   sources: Source[];
-  selectable?: boolean;
+  isSelectable?: (source: Source) => boolean;
 }>();
 const selected = defineModel<number | undefined>();
 
@@ -78,6 +80,8 @@ const search = ref("");
 const found = computed(() =>
   sources.filter(({ title }) => matches(title, search.value))
 );
+
+const hasRadios = computed(() => sources.some(isSelectable));
 
 const kindIcon = ({ kind }: Source) =>
   kind === "image" ? symRoundedImage : symRoundedDescription;

@@ -63,6 +63,7 @@ flowchart LR
 - The approval writes all tables in one transaction.
 - The subject keeps the link to a rejected document only if a different ingestion of the document was not rejected.
 - The source of an open ingestion cannot be deleted.
+- A subject can get a document only one time. The API refuses a second ingestion with the status 409, but a document with a rejected draft can be read again.
 - A subject has a maximum of one open ingestion, so that two drafts cannot propose the same concepts.
 
 ### Outside concepts
