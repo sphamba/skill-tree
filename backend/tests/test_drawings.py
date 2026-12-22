@@ -1,4 +1,5 @@
 import json
+import re
 from collections.abc import Iterable
 from typing import Any
 
@@ -7,7 +8,15 @@ from openai import OpenAIError
 from openai.types.chat import ChatCompletionMessageParam
 
 from api.services import drawings, llm
-from api.services.drawings import COLORS, Kind, draw, render, sanitize
+from api.services.drawings import (
+    COLORS,
+    Kind,
+    center,
+    draw,
+    place_labels,
+    render,
+    sanitize,
+)
 from api.services.llm import InvalidAnswerError
 
 START = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">'
@@ -53,22 +62,15 @@ def test_each_drawing_has_its_own_arrow_ids() -> None:
         '<animate attributeName="href" to="javascript:alert(1)"/>',
         '<filter id="a"/>',
         '<linearGradient id="a"/>',
-        '<rect onload="alert(1)"/>',
-        '<rect style="fill: red"/>',
-        '<rect class="q-btn"/>',
-        '<rect id="app"/>',
-        '<rect xmlns:x="http://www.w3.org/1999/xlink" x:href="#a"/>',
         '<rect fill="url(https://example.com)"/>',
         '<rect fill="red"/>',
         '<rect width="100%"/>',
-        '<rect stroke-width="9"/>',
         '<path d="M0 0" stroke="line" marker-end="url(#a)"/>',
-        '<path d="M0 0" marker-end="arrow"/>',
         '<g transform="matrix(1 0 0 1 0 0)"/>',
     ],
 )
 def test_sanitize_rejects_content(content: str) -> None:
-    with pytest.raises(ValueError, match="not permitted|incorrect value|has an arrow"):
+    with pytest.raises(ValueError, match="not permitted|incorrect value"):
         sanitize("diagram", diagram(BOX + content))
 
 
@@ -83,7 +85,6 @@ def test_sanitize_rejects_content(content: str) -> None:
         (diagram(""), "empty"),
         ("<p/>", "root"),
         (diagram(BOX).replace("400 300", "9 9"), "root"),
-        (diagram(BOX).replace("<svg", '<svg onload="alert(1)"'), "root"),
         (diagram(BOX * 150), "elements"),
         (diagram(" " * 20_000), "characters"),
     ],
@@ -91,6 +92,89 @@ def test_sanitize_rejects_content(content: str) -> None:
 def test_sanitize_rejects_document(svg: str, problem: str) -> None:
     with pytest.raises(ValueError, match=problem):
         sanitize("diagram", svg)
+
+
+@pytest.mark.parametrize(
+    "attribute",
+    [
+        'onload="alert(1)"',
+        'style="fill: red"',
+        'class="q-btn"',
+        'id="app"',
+        'xmlns:x="http://www.w3.org/1999/xlink" x:href="#a"',
+        'stroke-width="9"',
+        'marker-end="arrow"',
+    ],
+)
+def test_sanitize_removes_attributes(attribute: str) -> None:
+    box = BOX.replace("<rect", f"<rect {attribute}")
+    root = diagram(box).replace("<svg", f"<svg {attribute}", 1)
+    assert sanitize("diagram", root) == sanitize("diagram", diagram(BOX))
+
+
+def test_an_arrow_has_a_visible_line() -> None:
+    line = LINE.replace('stroke="theme"', "")
+    expected = LINE.replace("theme", "line")
+    assert 'stroke="var(--drawing-line)"' in sanitize("diagram", diagram(line))
+    assert render("diagram", sanitize("diagram", diagram(line))) == render(
+        "diagram", sanitize("diagram", diagram(expected))
+    )
+
+
+def label(text: str, x: int, y: int, fill: str = "text") -> str:
+    return f'<text x="{x}" y="{y}" text-anchor="middle" fill="{fill}">{text}</text>'
+
+
+def place(content: str) -> tuple[str, list[str]]:
+    return place_labels("diagram", sanitize("diagram", diagram(content)))
+
+
+def test_a_good_label_does_not_move() -> None:
+    svg, problems = place(BOX + label("Good", 80, 51))
+    assert not problems
+    assert "translate" not in svg
+
+
+@pytest.mark.parametrize(
+    "labels",
+    [label("On a line", 200, 73), label("One", 300, 100) + label("Two", 304, 104)],
+)
+def test_a_label_moves_to_a_free_position(labels: str) -> None:
+    svg, problems = place(BOX.replace("120", "300") + labels)
+    assert not problems
+    assert 'transform="translate(' in svg
+
+
+def test_a_label_without_a_free_position_is_a_problem() -> None:
+    _, problems = place(BOX.replace("120", "40") + label("Much too wide", 40, 50))
+    assert len(problems) == 1
+    assert problems[0].startswith('The label "Much too wide" (x ')
+
+
+@pytest.mark.parametrize(
+    ("area", "first", "expected"),
+    [
+        ('fill="theme"', "text", "background"),
+        ('fill="theme" fill-opacity="0.15"', "background", "text"),
+    ],
+)
+def test_a_label_gets_a_visible_color(area: str, first: str, expected: str) -> None:
+    box = BOX.replace("<rect", f"<rect {area}")
+    svg, problems = place(box + label("Text", 80, 51, first))
+    assert not problems
+    assert re.search(rf'<text [^>]*fill="var\(--drawing-{expected}\)"', svg)
+
+
+def test_an_invisible_label_is_a_problem() -> None:
+    _, problems = place(BOX + label("Text", 80, 51, "background"))
+    assert problems == ['The label "Text" is not visible.']
+
+
+def test_center_moves_the_content() -> None:
+    svg = center("diagram", sanitize("diagram", diagram(BOX)))
+    assert '<g transform="translate(120 105)">' in svg
+    with pytest.raises(ValueError, match="not visible"):
+        center("diagram", sanitize("diagram", diagram('<g><path d="M0 0"/></g>')))
 
 
 def test_icon_has_no_text() -> None:
@@ -137,7 +221,7 @@ class FakeModel:
     async def complete(
         self, messages: Iterable[ChatCompletionMessageParam], *, role: str, **_: Any
     ) -> str:
-        assert role == "writer"
+        assert role == "drawer"
         self.conversation = list(messages)
         self.calls += 1
         answer = self.answers.pop(0)
@@ -145,6 +229,10 @@ class FakeModel:
             raise answer
         problems, svg = answer
         return json.dumps({"problems": problems, "svg": svg})
+
+
+def drawn(content: str) -> str:
+    return center("diagram", place(content)[0])
 
 
 async def draw_with(monkeypatch: pytest.MonkeyPatch, model: FakeModel) -> str:
@@ -155,7 +243,7 @@ async def draw_with(monkeypatch: pytest.MonkeyPatch, model: FakeModel) -> str:
 @pytest.mark.anyio
 async def test_llm_accepts_the_image(monkeypatch: pytest.MonkeyPatch) -> None:
     model = FakeModel(([], diagram(BOX)), ([], ""))
-    assert await draw_with(monkeypatch, model) == sanitize("diagram", diagram(BOX))
+    assert await draw_with(monkeypatch, model) == drawn(BOX)
     image = model.conversation[-1]["content"][1]["image_url"]["url"]
     assert image.startswith("data:image/png;base64,")
 
@@ -166,19 +254,16 @@ async def test_llm_corrects_the_drawing(monkeypatch: pytest.MonkeyPatch) -> None
         ([], diagram("<image/>")),
         # The first valid drawing is an answer to a message without an image.
         ([], diagram(BOX)),
-        (["No arrow"], diagram("<script/>")),
-        ([], diagram(BOX + LINE)),
-        ([], ""),
+        (["No arrow"], diagram(BOX + LINE)),
     )
-    svg = await draw_with(monkeypatch, model)
-    assert svg == sanitize("diagram", diagram(BOX + LINE))
+    assert await draw_with(monkeypatch, model) == drawn(BOX + LINE)
     problems = [
         message["content"][0]["text"]
         for message in model.conversation
         if message["role"] == "user" and isinstance(message["content"], list)
     ]
     assert "<image> is not permitted" in problems[0]
-    assert "<script> is not permitted" in problems[2]
+    assert problems[1] == "This is the rendered image. Is it good?"
 
 
 @pytest.mark.anyio
@@ -187,8 +272,7 @@ async def test_limit_keeps_the_last_valid_drawing(
 ) -> None:
     invalid = (["Bad"], "<p/>")
     model = FakeModel(([], diagram(BOX)), (["Bad"], diagram(LINE)), *[invalid] * 5)
-    svg = await draw_with(monkeypatch, model)
-    assert svg == sanitize("diagram", diagram(LINE))
+    assert await draw_with(monkeypatch, model) == drawn(LINE)
     assert model.calls == 1 + drawings.MAX_CORRECTIONS
 
     model = FakeModel(*[invalid] * 7)
@@ -202,9 +286,31 @@ async def test_service_error_keeps_the_valid_drawing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     model = FakeModel(([], diagram(BOX)), OpenAIError("Timeout"))
-    assert await draw_with(monkeypatch, model) == sanitize("diagram", diagram(BOX))
+    assert await draw_with(monkeypatch, model) == drawn(BOX)
     with pytest.raises(OpenAIError):
         await draw_with(monkeypatch, FakeModel(OpenAIError("Timeout")))
+
+
+@pytest.mark.anyio
+async def test_unreadable_label_is_not_accepted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    unreadable = diagram(BOX.replace("120", "40") + label("Much too wide", 40, 50))
+    model = FakeModel(([], unreadable), ([], ""), ([], unreadable))
+    with pytest.raises(InvalidAnswerError, match='The label "Much too wide"'):
+        await draw_with(monkeypatch, model)
+
+    model = FakeModel(([], unreadable), ([], diagram(BOX)), ([], ""))
+    assert await draw_with(monkeypatch, model) == drawn(BOX)
+
+
+@pytest.mark.anyio
+async def test_tabs_in_the_svg_need_no_correction(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    model = FakeModel(([], diagram(f"\n\t{BOX}\n")), ([], ""))
+    assert await draw_with(monkeypatch, model) == drawn(BOX)
+    assert model.calls == 2
 
 
 @pytest.mark.parametrize("kind", ["diagram", "icon"])

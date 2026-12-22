@@ -8,13 +8,14 @@ The application must work with different model providers, hosted or local.
 
 - Each of the three services has its own endpoint, model and API key variables. The LLM also has an effort variable.
 - The LLM service uses the Chat Completions API through the `openai` library, because most compatible servers support this API. It sends `reasoning_effort` only when an effort is set.
-- Each LLM call has one of five roles:
+- Each LLM call has one of six roles:
 
   | Role | Function | Variables |
   | --- | --- | --- |
   | Reader | Reads the pages and formulas of a document | `READER_*` |
   | Orchestrator | Builds the skill tree from the page results | `ORCHESTRATOR_*` |
-  | Writer | Writes concept descriptions, [lessons](0017-lessons.md), exercises and [drawings](0014-drawings.md) | `WRITER_*` |
+  | Writer | Writes concept descriptions, [lessons](0017-lessons.md) and exercises | `WRITER_*` |
+  | Drawer | Makes the [drawings](0014-drawings.md) | `DRAWER_*` |
   | Recipe | Makes questions from exercise recipes. No code uses it yet. | `RECIPE_*` |
   | Scorer | Scores the texts and drawings of a learner | `SCORER_*` |
 
@@ -24,7 +25,7 @@ The application must work with different model providers, hosted or local.
 - Structured answers use the `json_schema` response format. The code also validates them, because not all servers enforce the schema.
 - A call waits and tries again for approximately 45 seconds after a connection error, a timeout, or the status 5xx. After the status 429 (busy), it tries again for up to approximately 10 minutes. The scorer tries again only two times, because the learner waits.
 - If a stream stops before its end or has an invalid event, the application makes the full call again, for a maximum of three calls. The scorer does not do this.
-- `ask()` refuses control characters and tabs in the texts of an answer, and line breaks in the name of a LaTeX command. They show that the LLM wrote a backslash of LaTeX only one time in JSON, for example `\frac` as a form feed and `rac`. PostgreSQL also refuses U+0000. The LLM gets the problem and corrects its answer.
+- `ask()` refuses control characters and tabs in the texts of an answer, and line breaks in the name of a LaTeX command. They show that the LLM wrote a backslash of LaTeX only one time in JSON, for example `\frac` as a form feed and `rac`. PostgreSQL also refuses U+0000. This check is not for drawings, because an SVG has no LaTeX and can contain tabs. The LLM gets the problem and corrects its answer.
 - The embedding service uses the `openai` library. The texts go in batches of 32, and some batches run at the same time. It rejects vectors that do not have 4096 dimensions.
 - The reranker service sends an HTTP request in the Cohere and Jina format, because the `openai` library has no rerank function.
 - All variables are optional. A call to a service without configuration raises an error.
@@ -35,6 +36,6 @@ The application must work with different model providers, hosted or local.
 - The LLM server must support streams.
 - At the start of a line in a block equation, the code cannot see the difference between a damaged `\nu`, `\ne` or `\ni` and a variable. It accepts the text.
 - The embedding model must return 4096 dimensions. A different size needs a code change and a migration.
-- The reader, the writer and the scorer need an LLM that accepts images.
+- The reader, the writer, the drawer and the scorer need an LLM that accepts images.
 - If `LLM_EFFORT` has a value, a role cannot omit the effort. It can only use a different value.
 - A reranker with a different format, such as Hugging Face TEI, needs a code change.

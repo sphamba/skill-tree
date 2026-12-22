@@ -22,7 +22,7 @@ BUSY_ROUNDS = 15
 # The library does not repeat a call that stops after the start of its stream.
 STREAM_ATTEMPTS = 3
 
-type Role = Literal["reader", "orchestrator", "writer", "recipe", "scorer"]
+type Role = Literal["reader", "orchestrator", "writer", "drawer", "recipe", "scorer"]
 
 
 class InvalidAnswerError(ValueError):
@@ -167,6 +167,7 @@ async def ask[T: BaseModel, R](
     accept: Callable[[T], R],
     *,
     role: Role,
+    has_formulas: bool = True,
 ) -> R:
     """Get a JSON answer and convert it with accept.
 
@@ -188,7 +189,8 @@ async def ask[T: BaseModel, R](
         text = await complete(conversation, role=role, response_format=response_format)
         try:
             answer = answer_type.model_validate_json(text)
-            check_texts(json.loads(text))
+            if has_formulas:
+                check_texts(json.loads(text))
             return accept(answer)
         except ValueError as error:
             problem = str(error)

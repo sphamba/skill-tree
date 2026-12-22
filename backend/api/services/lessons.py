@@ -7,7 +7,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from openai import BadRequestError, OpenAIError, UnprocessableEntityError
+from openai import OpenAIError
 from openai.types.chat import ChatCompletionContentPartParam
 from sqlmodel import col, delete, select
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -56,12 +56,13 @@ equation again. A list of symbols or words is not an equation.
   - "diagram": in all other cases. Describe it in `diagram` for a person who draws it \
 and who does not know the lesson. It shows ONE idea with a maximum of 6 simple shapes \
 and 6 short labels. Name each shape, its position, its label, and what the arrows \
-connect. Good diagrams are a small flow, a cycle, a comparison of two sides, a small \
-grid, or a simple graph of a curve. If the diagram shows exact data, for example the \
-filled cells of a grid, give each value or position, and only if you are sure that it \
-is correct. Labels are words that a learner understands immediately, not codes of one \
-letter. Do not ask for photos, detailed objects, many \
-small parts or long texts.
+connect. Use a maximum of 3 arrows, only between shapes that are next to each other. \
+A line never crosses a shape, a label or a different line. Good diagrams are a small \
+flow, a cycle, a comparison of two sides, a small grid, or a simple graph of a curve. \
+If the diagram shows exact data, for example the filled cells of a grid, give each \
+value or position, and only if you are sure that it is correct. Labels are words that \
+a learner understands immediately, not codes of one letter. Do not ask for photos, \
+detailed objects, many small parts or long texts.
 - Set the fields of the other kinds to null.
 - `alt` describes what the illustration shows, for a person who cannot see it. Write \
 one or two sentences."""
@@ -281,7 +282,7 @@ def convert(
     for number, page in enumerate(answer.pages, 1):
         try:
             illustration = _convert_illustration(page.illustration, pictures)
-            if any(illustration == other.illustration for other in pages):
+            if _is_used(illustration, pages):
                 raise ValueError("The illustration is already on a different page.")
             if not all(0 <= item < passages for item in page.passages):
                 raise ValueError("`passages` has a number that does not exist.")
@@ -300,12 +301,25 @@ def convert(
     return pages
 
 
+def _is_used(illustration: Illustration | Diagram, pages: list[Page]) -> bool:
+    """The description of the same illustration can be different on each page."""
+    if isinstance(illustration, ImageIllustration):
+        return any(
+            isinstance(page.illustration, ImageIllustration)
+            and page.illustration.source_image_id == illustration.source_image_id
+            for page in pages
+        )
+    return any(illustration == page.illustration for page in pages)
+
+
 def _convert_text(text: str, concept_ids: Collection[int | None]) -> str:
     text = _convert_links(text.strip(), concept_ids)
     if not text:
         raise ValueError("The text is empty.")
     if (words := len(text.split())) > MAX_WORDS:
         raise ValueError(f"The text has {words} words. The maximum is 120.")
+    if "![" in text:
+        raise ValueError("Give the picture only in `illustration`, not in `text`.")
     if OTHER_LINK.search(text):
         raise ValueError("Write links only as [words](concept:key).")
     return text
@@ -368,7 +382,7 @@ async def _illustrate(
 
     def accept(answer: NewIllustration) -> Illustration | Diagram:
         illustration = _convert_illustration(answer, pictures)
-        if any(illustration == other.illustration for other in pages):
+        if _is_used(illustration, pages):
             raise ValueError("The illustration is already on a different page.")
         page.illustration = illustration
         return illustration
@@ -398,7 +412,7 @@ async def _illustrate(
         if isinstance(illustration, Diagram):
             return await _draw(context, page, illustration)
         return illustration
-    except (InvalidAnswerError, BadRequestError, UnprocessableEntityError) as error:
+    except (InvalidAnswerError, OpenAIError) as error:
         logger.warning("%s shows only its heading: %s", page.heading, error)
         return _heading_card(page.heading)
 

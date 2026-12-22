@@ -173,7 +173,7 @@ ROLES = {
     "ConceptDescription": "writer",
     "ExerciseAnswer": "writer",
     "LessonAnswer": "writer",
-    "DrawingAnswer": "writer",
+    "DrawingAnswer": "drawer",
 }
 
 
@@ -745,7 +745,8 @@ async def test_icons_are_added_only_where_they_are_missing(
     assert paths["Map"] is None
     assert paths["Set"] and paths["Outside"]
     svg = (tmp_path / paths["Set"]).read_text()
-    assert svg == drawings.sanitize("icon", ICON)
+    icon, _ = drawings.place_labels("icon", drawings.sanitize("icon", ICON))
+    assert svg == drawings.center("icon", icon)
     # Two calls for each of the theme, Set and Outside.
     assert len(drawn) == 6
 

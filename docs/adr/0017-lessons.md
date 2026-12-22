@@ -30,7 +30,8 @@ flowchart LR
 - The LLM sees a maximum of six pictures from the source pages of the passages, because a caption does not show if a picture is clear on a phone. It selects a picture, an equation or a diagram for each page.
 - A picture is stored as the ids of its source and its image. The page also has a reference to it. Thus, the source cannot be deleted while a lesson shows the picture.
 - [`draw()`](0014-drawings.md) makes the diagrams from a description in the lesson answer.
-- If a diagram fails, a new call selects a different illustration for the page, or a simpler diagram. If this also fails, the page shows its heading as an equation with only text. The lesson does not fail.
+- A diagram has a maximum of six shapes, six labels and three arrows, because the drawer often makes errors with many arrows.
+- If a diagram fails, a new call selects a different illustration for the page, or a simpler diagram. If this also fails, the page shows its heading as an equation with only text. The lesson does not fail, also if the service does not answer.
 
 ### Requests
 

@@ -53,6 +53,11 @@ class Settings(BaseSettings):
     writer_model: OptionalStr = None
     writer_effort: OptionalStr = None
 
+    drawer_endpoint: OptionalStr = None
+    drawer_api_key: OptionalSecret = None
+    drawer_model: OptionalStr = None
+    drawer_effort: OptionalStr = None
+
     recipe_endpoint: OptionalStr = None
     recipe_api_key: OptionalSecret = None
     recipe_model: OptionalStr = None

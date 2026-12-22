@@ -93,8 +93,8 @@ class FakeModel:
         response_format: Any,
         role: llm.Role,
     ) -> str:
-        assert role == "writer"
         kind = response_format["json_schema"]["name"]
+        assert role == ("drawer" if kind == "DrawingAnswer" else "writer")
         prompt = str(list(messages)[1:])
         self.calls.append(kind)
         self.prompts.append(prompt)
@@ -285,6 +285,7 @@ async def test_lesson_with_each_illustration(
 
 
 GOOD = illustration("equation", "1 + 1")
+PICTURE = illustration("picture", 0)
 
 
 @pytest.mark.parametrize(
@@ -296,6 +297,8 @@ GOOD = illustration("equation", "1 + 1")
         ([page(" ", GOOD)], "text is empty"),
         ([page("Text", GOOD, 1)], "number that does not exist"),
         ([page("Text", GOOD), page("Text", GOOD)], "Page 2: The illustration is"),
+        ([page("Text", PICTURE), page("Text", {**PICTURE, "alt": "B"})], "Page 2: The"),
+        ([page("![Picture](picture:0)", GOOD)], "only in `illustration`"),
         ([page("[a](https://a.test)", GOOD)], "Write links only"),
         ([page("[$x[0]$](concept:c1)", GOOD)], "Write links only"),
         ([page("Text", illustration("picture", 1))], "picture does not exist"),
@@ -323,13 +326,14 @@ def test_invalid_lesson_is_refused(pages: list[dict[str, Any]], problem: str) ->
         (illustration("picture", 0), "image"),
         (illustration("diagram", "A simple circle"), "diagram"),
         ({}, "equation"),
+        (SERVICE_ERROR, "equation"),
     ],
 )
 async def test_failed_diagram_gets_a_replacement(
     model: FakeModel,
     data: Data,
     http: httpx2.AsyncClient,
-    replacement: dict[str, Any],
+    replacement: dict[str, Any] | Exception,
     kind: str,
 ) -> None:
     pages = [page("One", illustration("diagram", "A scene")), page("Two", GOOD)]
@@ -343,7 +347,7 @@ async def test_failed_diagram_gets_a_replacement(
     [first, second] = (await read(http, data.concept))["pages"]
     assert first["illustration"]["type"] == kind
     assert second["illustration"]["latex"] == "1 + 1"
-    if not replacement:
+    if not replacement or replacement is SERVICE_ERROR:
         assert r"\text{Heading}" in first["illustration"]["latex"]
 
 
