@@ -38,20 +38,18 @@
               @load="showBoxes('auto')"
               @error="error = 'The image of the page is not available.'"
             />
-            <template v-if="onReference">
-              <div
-                v-for="(box, index) in reference.boxes"
-                :key="index"
-                ref="boxElements"
-                class="absolute source-viewer__box"
-                :style="{
-                  left: `${box.left * 100}%`,
-                  top: `${box.top * 100}%`,
-                  width: `${(box.right - box.left) * 100}%`,
-                  height: `${(box.bottom - box.top) * 100}%`
-                }"
-              />
-            </template>
+            <div
+              v-for="(box, index) in boxes"
+              :key="index"
+              ref="boxElements"
+              class="absolute source-viewer__box"
+              :style="{
+                left: `${box.left * 100}%`,
+                top: `${box.top * 100}%`,
+                width: `${(box.right - box.left) * 100}%`,
+                height: `${(box.bottom - box.top) * 100}%`
+              }"
+            />
           </div>
         </load-state>
       </div>
@@ -66,7 +64,7 @@
           @click="move(-1)"
         />
         <q-btn
-          v-if="reference.boxes.length"
+          v-if="reference.boxes.length || reference.passages?.length"
           outline
           label="Go to the referenced text"
           @click="goToText"
@@ -94,7 +92,7 @@ import { computed, ref, useTemplateRef, watch } from "vue";
 
 import { api } from "@/api/client";
 import { useLoad } from "@/composables/load";
-import type { PageReference } from "@/references";
+import { passageBoxes, type PageReference } from "@/references";
 
 import LoadState from "./LoadState.vue";
 
@@ -116,6 +114,13 @@ const {
   })
 );
 const pages = computed(() => details.value?.pages ?? 0);
+const boxes = computed(() => {
+  if (!onReference.value) return [];
+  const { boxes: known, passages = [] } = reference;
+  return details.value?.page_number === page.value
+    ? [...known, ...passageBoxes(details.value, passages)]
+    : known;
+});
 watch([page, () => reference.source_id], load, { immediate: true });
 
 function move(step: number) {
@@ -126,6 +131,8 @@ function move(step: number) {
 function showBoxes(behavior: ScrollBehavior) {
   boxElements.value?.[0]?.scrollIntoView({ behavior, block: "center" });
 }
+
+watch(boxes, () => showBoxes("auto"), { flush: "post" });
 
 function goToText() {
   if (onReference.value) showBoxes("smooth");
