@@ -33,8 +33,31 @@ class OpenQuestion(Content):
     reference_answer: Text
 
 
+AnswerForm = Literal["any", "expanded", "factored", "simplified"]
+
+
+class CalculationQuestion(Content):
+    """The answer is one number or formula. Only a script makes this question."""
+
+    answer_type: Literal["calculation"] = "calculation"
+    text: Text
+    solution: Text
+    """In the notation of the learner, for example `3/4` or `2x^2`."""
+    solution_latex: Text
+    tolerance: Annotated[float, ContentField(ge=0, le=0.1)]
+    """The accepted error as a part of the solution. An exact solution has 0."""
+    unit: Annotated[str, ContentField(max_length=50)]
+    """Markdown, or an empty text."""
+    symbols: tuple[str, ...]
+    """The names that a formula can contain. A number has none."""
+    form: AnswerForm
+    explanation: Text
+    """The steps to the solution."""
+
+
 Question = Annotated[
-    MultipleChoiceQuestion | OpenQuestion, ContentField(discriminator="answer_type")
+    MultipleChoiceQuestion | OpenQuestion | CalculationQuestion,
+    ContentField(discriminator="answer_type"),
 ]
 
 

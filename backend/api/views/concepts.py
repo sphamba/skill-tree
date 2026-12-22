@@ -7,9 +7,10 @@ from sqlmodel import col, select
 
 from api.db import SessionDep
 from api.models import Concept, Exercise, Lesson, LessonPage
-from api.models.exercise import MultipleChoiceQuestion
+from api.models.exercise import CalculationQuestion, MultipleChoiceQuestion
 from api.models.lesson import Illustration
 from api.services import content
+from api.services.answer_parser import symbol_latex
 from api.services.completions import exercise_progress
 from api.services.content import ContentState, content_state
 from api.services.references import Reference, load_references
@@ -65,15 +66,25 @@ class LessonReport(BaseModel):
     """What is wrong."""
 
 
+class SymbolRead(BaseModel):
+    name: str
+    """What the learner writes."""
+    latex: str
+
+
 class ExerciseRead(BaseModel):
     """An exercise without its solution."""
 
     id: int
     difficulty: int
-    answer_type: Literal["multiple_choice", "open"]
+    answer_type: Literal["multiple_choice", "open", "calculation"]
     text: str
     choices: list[str]
     """The texts of the choices. An attempt uses their indexes in this list."""
+    unit: str
+    """Markdown. The learner does not write the unit of a calculation."""
+    symbols: list[SymbolRead]
+    """The symbols that the learner can use in a formula."""
     variant: int
     """The number of this variant of the exercise. It changes when the text changes."""
     attempts: int
@@ -214,6 +225,7 @@ async def list_exercises(session: SessionDep, concept_id: int) -> list[ExerciseR
         choices = (
             question.choices if isinstance(question, MultipleChoiceQuestion) else ()
         )
+        calculation = question if isinstance(question, CalculationQuestion) else None
         result.append(
             ExerciseRead(
                 id=exercise.id,  # ty: ignore[invalid-argument-type]
@@ -221,6 +233,11 @@ async def list_exercises(session: SessionDep, concept_id: int) -> list[ExerciseR
                 answer_type=question.answer_type,
                 text=question.text,
                 choices=[choice.text for choice in choices],
+                unit=calculation.unit if calculation else "",
+                symbols=[
+                    SymbolRead(name=name, latex=symbol_latex(name))
+                    for name in (calculation.symbols if calculation else ())
+                ],
                 variant=exercise.variant_number,
                 attempts=attempts or 0,
                 passed=bool(passed),

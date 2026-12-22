@@ -109,6 +109,20 @@
           "
           :disable="busy"
         />
+        <calculation-answer
+          v-else-if="exercise.answer_type === 'calculation'"
+          :key="tryKey"
+          v-model:text="answer.text"
+          v-model:strokes="answer.strokes"
+          :exercise
+          :solution="
+            result?.solution.answer_type === 'calculation'
+              ? result.solution
+              : undefined
+          "
+          :solved="!!result && isPassed(result.score)"
+          :disable="busy"
+        />
         <open-answer
           v-else
           :key="tryKey"
@@ -144,7 +158,7 @@
           {{ sendError }}
         </div>
         <div v-if="!result" class="relative-position">
-          <div :class="{ invisible: reading }">
+          <div :class="{ invisible: waiting }">
             <div class="row justify-between text-subtitle1 non-selectable">
               <span>How sure are you?</span>
               <span aria-hidden="true">{{ answer.confidence }}%</span>
@@ -184,9 +198,9 @@
             role="status"
             class="absolute-full row flex-center no-pointer-events"
           >
-            <template v-if="reading">
+            <template v-if="waiting">
               <q-spinner size="28px" class="q-mr-md" />
-              The model reads your answer
+              {{ waiting }}
             </template>
           </div>
         </div>
@@ -234,6 +248,7 @@ import {
 } from "@/api/client";
 import { themeColor } from "@/colors";
 import AppHeader from "@/components/AppHeader.vue";
+import CalculationAnswer from "@/components/CalculationAnswer.vue";
 import DifficultyDots from "@/components/DifficultyDots.vue";
 import ExerciseChoices from "@/components/ExerciseChoices.vue";
 import ExerciseFeedback from "@/components/ExerciseFeedback.vue";
@@ -343,11 +358,17 @@ const emptyAnswer = () => ({
   confidence: 100
 });
 const answer = ref(emptyAnswer());
-const hasAnswer = computed(
+const isStarted = computed(
   () =>
     !!answer.value.selected.length ||
     !!answer.value.text.trim() ||
     !!answer.value.strokes.length
+);
+/** A drawing of a calculation counts only after the learner confirms its text. */
+const hasAnswer = computed(() =>
+  exercise.value?.answer_type === "calculation"
+    ? !!answer.value.text.trim()
+    : isStarted.value
 );
 
 const result = shallowRef<Schemas["AttemptResult"]>();
@@ -362,9 +383,14 @@ const states = computed(() => {
 });
 const dontKnow = ref(false);
 const busy = ref(false);
-const reading = computed(
-  () => busy.value && !dontKnow.value && exercise.value?.answer_type === "open"
-);
+const waiting = computed(() => {
+  if (!busy.value || dontKnow.value || result.value) return undefined;
+  return {
+    open: "The model reads your answer",
+    calculation: "The app checks your answer",
+    multiple_choice: undefined
+  }[exercise.value!.answer_type];
+});
 const sendError = ref<string>();
 let closed = false;
 /** Changes for each try, so that the answer components start again. */
@@ -412,7 +438,10 @@ async function send(unknown: boolean) {
       ? { selected_choices: selected }
       : {
           text: text.trim() || null,
-          drawing: strokes.length ? drawingImage(strokes) : null
+          drawing:
+            strokes.length && asked.answer_type === "open"
+              ? drawingImage(strokes)
+              : null
         };
     const seen = { variant: asked.variant, attempts: asked.attempts };
     result.value = await api("post", "/api/exercises/{exercise_id}/attempts", {
@@ -587,7 +616,7 @@ async function next(event: Event) {
 }
 
 const $q = useQuasar();
-const isUnchecked = () => !!exercise.value && hasAnswer.value && !result.value;
+const isUnchecked = () => !!exercise.value && isStarted.value && !result.value;
 
 /** The answer to the open dialog. A second navigation waits for the same answer. */
 let leaving: Promise<boolean> | undefined;

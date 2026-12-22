@@ -4,6 +4,12 @@ type Subject = Schemas["SubjectProgress"];
 type Tree = Schemas["SubjectTree"];
 type Concept = Schemas["ConceptNode"];
 
+export const ANSWER_TYPES = {
+  multiple_choice: "Multiple choice",
+  open: "Open question",
+  calculation: "Number or formula"
+};
+
 export function subjectProgress({ themes }: Pick<Subject, "themes">) {
   let concepts = 0;
   let completed = 0;

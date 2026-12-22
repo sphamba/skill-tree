@@ -672,3 +672,212 @@ test.describe("on a phone", () => {
     await expect.poll(inside).toBe(true);
   });
 });
+
+const calculation = {
+  id: 14,
+  ...seen,
+  difficulty: 2,
+  answer_type: "calculation",
+  text: "Expand $\\omega(\\omega + 1)$.",
+  choices: [],
+  unit: "$\\mathrm{m^2}$",
+  symbols: [{ name: "omega", latex: "\\omega" }],
+  passed: false,
+  last_attempt_at: null
+};
+const latex: Record<string, string> = {
+  "omega^2": "\\omega^{2}",
+  "omega^2+omega": "\\omega^{2} + \\omega"
+};
+
+/** The keys are the texts that the app can read. The preview of a text can wait. */
+async function openCalculation(
+  page: Page,
+  {
+    readings = [] as string[],
+    gates = {} as Record<string, Promise<void>>
+  } = {}
+) {
+  const attempts: Attempt[] = [];
+  const drawings: string[] = [];
+  const problem = "A parenthesis is not closed.";
+  await mockApi(page, {
+    "GET /api/concepts/5/exercises": [calculation],
+    "GET /api/subjects/2/tree": {
+      themes: [{ id: 1, title: "Matrices" }],
+      to_strengthen: [],
+      concepts: [concept(5, "Linear map", [])]
+    },
+    "POST /api/exercises/14/preview": async route => {
+      const { text } = route.request().postDataJSON();
+      await gates[text];
+      return route.fulfill({
+        json: latex[text]
+          ? { latex: latex[text], problem: null }
+          : { latex: null, problem }
+      });
+    },
+    "POST /api/exercises/14/reading": route => {
+      drawings.push(route.request().postDataJSON().drawing);
+      const text = readings.shift();
+      return text
+        ? route.fulfill({ json: { text } })
+        : route.fulfill({
+            status: 422,
+            json: { detail: "The model cannot read the drawing." }
+          });
+    },
+    "POST /api/exercises/14/attempts": route => {
+      const attempt: Attempt = route.request().postDataJSON();
+      if (attempt.text && !latex[attempt.text]) {
+        return route.fulfill({ status: 422, json: { detail: problem } });
+      }
+      attempts.push(attempt);
+      return route.fulfill({
+        status: 201,
+        json: {
+          score: attempt.text === "omega^2+omega" ? 1 : 0,
+          feedback: null,
+          solution: {
+            answer_type: "calculation",
+            text: calculation.text,
+            solution: "omega^2 + omega",
+            solution_latex: latex["omega^2+omega"],
+            tolerance: 0,
+            unit: calculation.unit,
+            symbols: ["omega"],
+            form: "expanded",
+            explanation: "Multiply each term."
+          },
+          references
+        }
+      });
+    }
+  });
+  await page.goto("/subjects/2/concepts/5/exercises");
+  return { attempts, drawings };
+}
+
+const line: [number, number][] = [
+  [0.2, 0.2],
+  [0.7, 0.8]
+];
+
+test("a typed formula has a preview, and an unreadable text is not an attempt", async ({
+  page
+}) => {
+  let release = () => {};
+  const gate = new Promise<void>(resolve => (release = resolve));
+  const { attempts } = await openCalculation(page, {
+    gates: { "omega^2": gate }
+  });
+  const field = page.getByRole("textbox", { name: "Your answer" });
+  await expect(field).toHaveAttribute("autocapitalize", "off");
+  await expect(field).toHaveAccessibleDescription(/^m.*type omega/);
+  await expect(button(page, "Check the answer")).toBeDisabled();
+  const preview = page.getByRole("status").filter({ hasText: "app" });
+  const height = (await preview.boundingBox())!.height;
+
+  await field.fill("omega^(2");
+  const message = page.getByText("A parenthesis is not closed.");
+  await expect(message).toHaveCount(1);
+  await expect(field).toHaveAttribute("aria-invalid", "true");
+  await button(page, "Check the answer").click();
+  await expect(page.getByRole("alert")).toContainText("parenthesis");
+  expect(attempts).toEqual([]);
+
+  // The response to the older text comes last.
+  const old = page.waitForRequest(request =>
+    (request.postData() ?? "").includes('"omega^2"')
+  );
+  await field.fill("omega^2");
+  await old;
+  await field.fill("omega^2+omega");
+  const formula = page.locator(".preview math");
+  await expect(formula).toContainText("+");
+  const late = page.waitForResponse(response =>
+    (response.request().postData() ?? "").includes('"omega^2"')
+  );
+  release();
+  await late;
+  await expect(formula).toContainText("+");
+  await expect(field).toHaveAttribute("aria-invalid", "false");
+  expect((await page.locator(".preview").boundingBox())!.height).toBe(height);
+
+  await button(page, "Check the answer").click();
+  await expect(page.getByText("Correct", { exact: true })).toBeVisible();
+  await expect(page.getByText("Multiply each term.")).toBeVisible();
+  await expect(page.locator(".result--correct math")).toHaveCount(2);
+  expect(attempts).toEqual([
+    expect.objectContaining({ text: "omega^2+omega", drawing: null })
+  ]);
+});
+
+test("the learner confirms or corrects what the model reads in a drawing", async ({
+  page
+}) => {
+  const { attempts, drawings } = await openCalculation(page, {
+    readings: ["", "omega^2", "omega^2"]
+  });
+  await page.getByRole("tab", { name: "Drawing" }).click();
+  const field = page.getByRole("textbox", { name: "Your answer" });
+  await expect(field).toHaveCount(0);
+  const pad = page.getByRole("img", { name: "Your drawing" });
+  await draw(page, pad, line);
+  await expect(button(page, "Check the answer")).toBeDisabled();
+  await button(page, "Read the drawing").click();
+  await expect(page.getByRole("alert")).toContainText("cannot read");
+
+  await button(page, "Read the drawing").click();
+  await expect(field).toHaveValue("omega^2");
+  await expect(page.locator(".preview math")).toBeVisible();
+  // A changed drawing needs a new reading.
+  await button(page, "Change the drawing").click();
+  await expect(field).toHaveCount(0);
+  await draw(page, pad, line);
+  await expect(button(page, "Check the answer")).toBeDisabled();
+  await button(page, "Read the drawing").click();
+  await field.fill("omega^2+omega");
+  await button(page, "Check the answer").click();
+  await expect(page.getByText("Correct", { exact: true })).toBeVisible();
+  expect(drawings).toHaveLength(3);
+  expect(attempts).toEqual([
+    expect.objectContaining({ text: "omega^2+omega", drawing: null })
+  ]);
+
+  // The last choice stays on the device.
+  await page.reload();
+  await expect(page.getByRole("tab", { name: "Drawing" })).toHaveAttribute(
+    "aria-selected",
+    "true"
+  );
+});
+
+test("a calculation without an answer shows the solution", async ({ page }) => {
+  await openCalculation(page);
+  await button(page, "I don’t know").click();
+  await expect(page.getByText("Here is the solution")).toBeVisible();
+  await expect(page.getByText("Multiply each term.")).toBeVisible();
+  await expect(page.getByText("Your answer", { exact: true })).toHaveCount(0);
+});
+
+test.describe("on a touch screen", () => {
+  test.use({
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 360, height: 740 }
+  });
+
+  test("the drawing area comes first, and the field has keys", async ({
+    page
+  }) => {
+    await openCalculation(page);
+    await expect(page.getByText("Draw your answer here")).toBeVisible();
+    await page.getByRole("tab", { name: "Text" }).tap();
+    const field = page.getByRole("textbox", { name: "Your answer" });
+    await field.fill("2");
+    await button(page, "Square root").tap();
+    await expect(field).toHaveValue("2√(");
+    await expect(field).toBeFocused();
+  });
+});

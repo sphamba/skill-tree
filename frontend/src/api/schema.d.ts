@@ -164,6 +164,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/exercises/{exercise_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Answer
+         * @description Show how the app reads a number or a formula.
+         */
+        post: operations["preview_answer_api_exercises__exercise_id__preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/exercises/{exercise_id}/reading": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read Answer Drawing
+         * @description Read a drawing of a number or a formula. This is not an attempt.
+         */
+        post: operations["read_answer_drawing_api_exercises__exercise_id__reading_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/exercises/{exercise_id}/attempts": {
         parameters: {
             query?: never;
@@ -458,6 +498,16 @@ export interface components {
          */
         Activity: "queued" | "converting" | "formulas" | "saving" | "reading";
         /**
+         * AnswerPreview
+         * @description How the app reads an answer. It does not tell if the answer is correct.
+         */
+        AnswerPreview: {
+            /** Latex */
+            latex: string | null;
+            /** Problem */
+            problem: string | null;
+        };
+        /**
          * AttemptInput
          * @description Selected choices, "I don't know", or a text and/or a drawing.
          */
@@ -470,10 +520,7 @@ export interface components {
             selected_choices?: number[] | null;
             /** Text */
             text?: string | null;
-            /**
-             * Drawing
-             * @description A WebP or PNG image in base64, without a `data:` prefix. Each side has a maximum of 1024 pixels. Draw dark lines, also in dark mode: the scorer sees the drawing on a white background. An empty drawing does not count as an answer.
-             */
+            /** Drawing */
             drawing?: string | null;
             /**
              * Dont Know
@@ -493,7 +540,7 @@ export interface components {
             /** Feedback */
             feedback: string | null;
             /** Solution */
-            solution: components["schemas"]["MultipleChoiceQuestion"] | components["schemas"]["OpenQuestion"];
+            solution: components["schemas"]["MultipleChoiceQuestion"] | components["schemas"]["OpenQuestion"] | components["schemas"]["CalculationQuestion"];
             /** References */
             references: components["schemas"]["Reference"][];
         };
@@ -528,6 +575,36 @@ export interface components {
             right: number;
             /** Bottom */
             bottom: number;
+        };
+        /**
+         * CalculationQuestion
+         * @description The answer is one number or formula. Only a script makes this question.
+         */
+        CalculationQuestion: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            answer_type: "calculation";
+            /** Text */
+            text: string;
+            /** Solution */
+            solution: string;
+            /** Solution Latex */
+            solution_latex: string;
+            /** Tolerance */
+            tolerance: number;
+            /** Unit */
+            unit: string;
+            /** Symbols */
+            symbols: string[];
+            /**
+             * Form
+             * @enum {string}
+             */
+            form: "any" | "expanded" | "factored" | "simplified";
+            /** Explanation */
+            explanation: string;
         };
         /** Choice */
         Choice: {
@@ -725,7 +802,7 @@ export interface components {
             /** Difficulty */
             difficulty: number;
             /** Question */
-            question: components["schemas"]["MultipleChoiceQuestion"] | components["schemas"]["OpenQuestion"];
+            question: components["schemas"]["MultipleChoiceQuestion"] | components["schemas"]["OpenQuestion"] | components["schemas"]["CalculationQuestion"];
             /** References */
             references: components["schemas"]["DraftReference"][];
         };
@@ -744,6 +821,22 @@ export interface components {
             length?: number | null;
             /** Source Image Id */
             source_image_id?: number | null;
+        };
+        /** DrawingInput */
+        DrawingInput: {
+            /** Variant */
+            variant: number;
+            /**
+             * Drawing
+             * Format: base64
+             * @description A WebP or PNG image in base64, without a `data:` prefix. Each side has a maximum of 1024 pixels. Draw dark lines, also in dark mode: the model sees the drawing on a white background. An empty drawing does not count as an answer.
+             */
+            drawing: string;
+        };
+        /** DrawingReading */
+        DrawingReading: {
+            /** Text */
+            text: string;
         };
         /** EquationIllustration */
         EquationIllustration: {
@@ -770,11 +863,15 @@ export interface components {
              * Answer Type
              * @enum {string}
              */
-            answer_type: "multiple_choice" | "open";
+            answer_type: "multiple_choice" | "open" | "calculation";
             /** Text */
             text: string;
             /** Choices */
             choices: string[];
+            /** Unit */
+            unit: string;
+            /** Symbols */
+            symbols: components["schemas"]["SymbolRead"][];
             /** Variant */
             variant: number;
             /** Attempts */
@@ -985,6 +1082,13 @@ export interface components {
             /** Caption */
             caption: string | null;
         };
+        /** PreviewInput */
+        PreviewInput: {
+            /** Variant */
+            variant: number;
+            /** Text */
+            text: string;
+        };
         /**
          * Reference
          * @description A passage or an image of a source page, with the boxes to highlight.
@@ -1108,6 +1212,13 @@ export interface components {
             concepts: components["schemas"]["ConceptNode"][];
             /** To Strengthen */
             to_strengthen: number[];
+        };
+        /** SymbolRead */
+        SymbolRead: {
+            /** Name */
+            name: string;
+            /** Latex */
+            latex: string;
         };
         /**
          * TextBox
@@ -1542,6 +1653,125 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    preview_answer_api_exercises__exercise_id__preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                exercise_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnswerPreview"];
+                };
+            };
+            /** @description The exercise does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The variant is too old. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_answer_drawing_api_exercises__exercise_id__reading_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                exercise_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DrawingInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DrawingReading"];
+                };
+            };
+            /** @description The exercise does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The variant is too old. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is larger than 1 MiB. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The LLM gave no valid text. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The LLM is not available. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

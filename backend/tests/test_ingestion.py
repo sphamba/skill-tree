@@ -149,7 +149,8 @@ def answer(kind: str, prompt: str) -> dict[str, Any]:
     if kind == "ExerciseAnswer":
         count = int(prompt.partition("Number of exercises: ")[2][0])
         items = [question(number) for number in range(1, count + 1)]
-        return {"exercises": [item | {"calculated": False} for item in items]}
+        plan = {"calculated": False, "typed": False}
+        return {"exercises": [item | plan for item in items]}
     if kind == "LessonAnswer":
         equation = {
             "kind": "equation",

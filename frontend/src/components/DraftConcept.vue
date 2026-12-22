@@ -99,11 +99,7 @@
         >
           <markdown-text :text="exercise.question.text" />
           <div class="text-body2 text-secondary">
-            {{
-              exercise.question.answer_type === "open"
-                ? "Open question"
-                : "Multiple choice"
-            }}
+            {{ ANSWER_TYPES[exercise.question.answer_type] }}
             <difficulty-dots :level="exercise.difficulty" class="q-ml-sm" />
           </div>
           <reference-list
@@ -146,6 +142,7 @@ import {
 import { api } from "@/api/client";
 import { useLoad } from "@/composables/load";
 import { draftReferences, type DraftConceptDetails } from "@/draft";
+import { ANSWER_TYPES } from "@/learning";
 import { STATUS, type Key } from "@/tree";
 
 import AppIcon from "./AppIcon.vue";

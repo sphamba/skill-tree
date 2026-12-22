@@ -11,6 +11,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from api.config import Settings, get_settings
 from api.db import get_engine
 from api.main import app
+from api.services.answer_check import check_limit
 from api.services.calls import call_limit
 from api.services.sandbox import script_limit
 
@@ -35,6 +36,7 @@ def clear_caches() -> Iterator[None]:
     get_settings.cache_clear()
     get_engine.cache_clear()
     call_limit.cache_clear()
+    check_limit.cache_clear()
     script_limit.cache_clear()
 
 

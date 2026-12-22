@@ -34,11 +34,13 @@ CONCEPT_RULES = """\
 A concept is one idea that a learner can study in 5 to 15 minutes. Its title is short \
 and clear without the document. Its description has one or two sentences and says what \
 the idea is, not what the document does."""
-QUESTION_RULES = """\
+LEARNER_RULES = """\
 - The learner sees only the exercise, and never sees the document, its passages or its \
 images. The question, choices, explanations and answer must be complete and clear \
 without them. State each fact directly. Never write "the passage", "the document", \
-"the text", "the author", "the figure" or "as described".
+"the text", "the author", "the figure" or "as described"."""
+QUESTION_RULES = f"""\
+{LEARNER_RULES}
 - For a multiple-choice question, give 3 to 5 choices. One or more choices are \
 correct. Give each choice a short explanation, and set `answer` to an empty string. \
 The app shows which choices are correct, so do not start an explanation with "Correct" \

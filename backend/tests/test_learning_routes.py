@@ -33,6 +33,7 @@ from api.models import (
     Theme,
 )
 from api.models.exercise import (
+    CalculationQuestion,
     Choice,
     MultipleChoiceQuestion,
     OpenQuestion,
@@ -41,7 +42,7 @@ from api.models.exercise import (
 from api.models.lesson import EquationIllustration
 from api.models.source import SourceKind, TextBox
 from api.models.types import Box
-from api.services import content, llm
+from api.services import answer_check, content, llm
 from api.services.answer_drawings import MAX_SIDE
 from api.services.completions import record_attempt, record_dont_know
 from api.services.concepts import add_requirement
@@ -57,6 +58,16 @@ CHOICE = MultipleChoiceQuestion(
         Choice(text="3", correct=False, explanation="3 is odd"),
         Choice(text="4", correct=True, explanation="4 = 2 * 2"),
     ),
+)
+CALCULATION = CalculationQuestion(
+    text="Expand $\\omega(\\omega + 1)$.",
+    solution="omega^2 + omega",
+    solution_latex=r"\omega^{2} + \omega",
+    tolerance=0,
+    unit="m",
+    symbols=("omega",),
+    form="expanded",
+    explanation="Multiply.",
 )
 TEXT = "First.\n\nSecond.\n\nThird."
 BOXES = [Box(left=0.1, top=top, right=0.9, bottom=top + 0.1) for top in (0.1, 0.3, 0.5)]
@@ -415,6 +426,8 @@ async def test_exercises_hide_solutions(
             "answer_type": "multiple_choice",
             "text": CHOICE.text,
             "choices": ["2", "3", "4"],
+            "unit": "",
+            "symbols": [],
             "variant": 0,
             "attempts": 2,
             "passed": True,
@@ -428,6 +441,8 @@ async def test_exercises_hide_solutions(
             "answer_type": "open",
             "text": OPEN.text,
             "choices": [],
+            "unit": "",
+            "symbols": [],
             "variant": 1,
             "attempts": 0,
             "passed": False,
@@ -554,6 +569,101 @@ async def test_drawing_attempt(
         assert (image.mode, image.size) == ("RGB", (200, 100))
         assert image.getpixel((0, 0)) == (255, 255, 255)
         assert image.getpixel((50, 50)) == (0, 0, 0)
+
+
+async def test_calculation(
+    http: httpx2.AsyncClient,
+    session: AsyncSession,
+    concept: Concept,
+    model: FakeModel,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    exercise_id = await add_exercise(session, concept, CALCULATION)
+    path = f"/exercises/{exercise_id}"
+    [shown] = (await http.get(f"/concepts/{concept.id}/exercises")).json()
+    assert (shown["answer_type"], shown["unit"]) == ("calculation", "m")
+    assert shown["symbols"] == [{"name": "omega", "latex": r"\omega"}]
+    assert "Multiply" not in str(shown)
+
+    async def preview(text: str) -> Any:
+        body = {"variant": 0, "text": text}
+        response = await http.post(f"{path}/preview", json=body)
+        assert response.status_code == 200
+        return response.json()
+
+    # A wrong answer has a preview as a correct one.
+    assert await preview("ω²") == {"latex": r"\omega^{2}", "problem": None}
+    assert (await preview("x"))["latex"] is None
+    assert "does not know “x”" in (await preview("x"))["problem"]
+
+    async def attempt(attempts: int, **answer: Any) -> httpx2.Response:
+        body = {"variant": 0, "attempts": attempts} | answer
+        return await http.post(f"{path}/attempts", json=body)
+
+    # The learner can correct a text that the app cannot read or compare.
+    response = await attempt(0, text="x")
+    assert response.status_code == 422 and "does not know" in response.json()["detail"]
+    assert (await attempt(0, text="1/0")).status_code == 422
+    with monkeypatch.context() as patch:
+        patch.setattr(answer_check, "TIMEOUT", 0)
+        response = await attempt(0, text="omega")
+    assert response.status_code == 422 and "cannot compare" in response.json()["detail"]
+    for answer in ({"selected_choices": [0]}, {"drawing": base64(picture())}):
+        assert (await attempt(0, **answer)).status_code == 422
+        assert (await attempt(0, text="1", **answer)).status_code == 422
+    assert (await session.exec(select(Completion))).all() == []
+
+    response = await attempt(0, text="omega + omega^2")
+    assert response.status_code == 201
+    result = response.json()
+    assert (result["score"], result["feedback"]) == (1, None)
+    assert result["solution"]["solution_latex"] == CALCULATION.solution_latex
+    result = (await attempt(1, text="ω(1+ω)")).json()
+    assert result["score"] == 0 and "The value is correct" in result["feedback"]
+    result = (await attempt(2, text="omega", confidence=0.5)).json()
+    assert (result["score"], result["feedback"]) == (0, None)
+    assert (await attempt(3, dont_know=True)).status_code == 201
+    assert model.calls == []
+
+
+async def test_reading_of_a_drawing(
+    http: httpx2.AsyncClient,
+    session: AsyncSession,
+    concept: Concept,
+    model: FakeModel,
+) -> None:
+    exercise_id = await add_exercise(session, concept, CALCULATION)
+    path = f"/exercises/{exercise_id}/reading"
+    body = {"variant": 0, "drawing": base64(picture())}
+    model.answer = {"text": " omega^2 "}
+    response = await http.post(path, json=body)
+    assert (response.status_code, response.json()) == (200, {"text": "omega^2"})
+    # The model must not know the question or the solution.
+    [[_, user]] = model.calls
+    assert user["content"][0]["text"] == "Letters: omega"
+    assert "image/png" in user["content"][1]["image_url"]["url"]
+
+    for text in ("", "1" * 1000):
+        model.answer = {"text": text}
+        response = await http.post(path, json=body)
+        assert response.status_code == 422
+        assert "Draw it again" in response.json()["detail"]
+    count = len(model.calls)
+    empty = body | {"drawing": base64(picture(line=None))}
+    assert (await http.post(path, json=empty)).status_code == 422
+    assert (await http.post(path, json=body | {"variant": 5})).status_code == 409
+    big = body | {"drawing": "a" * MAX_BODY_SIZE}
+    assert (await http.post(path, json=big)).status_code == 413
+    open_id = await add_exercise(session, concept, OPEN)
+    for route in ("reading", "preview"):
+        response = await http.post(
+            f"/exercises/{open_id}/{route}", json=body | {"text": "1"}
+        )
+        assert response.status_code == 422
+        response = await http.post(f"/exercises/0/{route}", json=body | {"text": "1"})
+        assert response.status_code == 404
+    assert len(model.calls) == count
+    assert (await session.exec(select(Completion))).all() == []
 
 
 async def test_empty_drawing_with_text_is_a_text_attempt(

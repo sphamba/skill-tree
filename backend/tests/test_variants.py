@@ -283,9 +283,12 @@ async def test_script_variants_skip_bad_seeds(
     assert (await load(exercise_id)).model_dump() == row.model_dump()
 
 
-def planned(number: int, *, calculated: bool = False) -> dict[str, Any]:
+def planned(
+    number: int, *, calculated: bool = False, typed: bool = False
+) -> dict[str, Any]:
     changes = {"choices": [], "answer": "Two"} if number > 2 else {}
     fields = {"difficulty": number, "passages": [], "calculated": calculated}
+    fields["typed"] = typed
     return output(number, **changes) | fields
 
 
@@ -319,6 +322,66 @@ async def test_exercise_without_a_script(
     await exercises.add_exercises(concept_id)
     assert len(model.answers) == (0 if works else 3)
     assert [row.script for row in await load_all(concept_id)] == [None] * 5
+
+
+def calculation(number: int, **changes: Any) -> dict[str, Any]:
+    solution = {"solution": f"{number + 1}", "tolerance": 0, "unit": "m"}
+    rules = {"symbols": [], "form": "simplified", "explanation": "Add 1."}
+    return {"question": f"What is ${number} + 1$?"} | solution | rules | changes
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("works", [True, False])
+async def test_calculation_needs_a_tested_script(
+    model: Model,
+    add: Add,
+    http: httpx2.AsyncClient,
+    run: Callable[..., None],
+    *,
+    works: bool,
+) -> None:
+    """Without a sandbox, the exercise is an open question."""
+    concept_id = (await load(await add())).concept_id
+    bad = iter(
+        [
+            calculation(1, solution="x"),
+            *(calculation(number, tolerance=0.01) for number in range(10)),
+        ]
+    )
+    run(lambda seed: next(bad, calculation(seed % 1000)), works=works)
+    items = [planned(number) for number in range(1, 4)]
+    items.append(planned(4, calculated=True, typed=True))
+    only_typed = [item | {"typed": True} for item in items]
+    model.answers = [
+        {"exercises": only_typed},
+        {"exercises": items},
+        *[{"script": f"script {number}"} for number in range(3 if works else 0)],
+    ]
+    await exercises.add_exercises(concept_id)
+    assert "must have `typed` false" in model.prompts[1]
+    assert model.answers == []
+    row = (await load_all(concept_id))[-1]
+    if not works:
+        assert (row.answer_type, row.script) == ("open", None)
+        return
+    for prompt, problem in zip(
+        model.prompts[3:],
+        ["does not know", "All solutions have few digits"],
+        strict=False,
+    ):
+        assert problem in prompt
+    assert (row.answer_type, row.script) == ("calculation", "script 2")
+
+    # A correction keeps the type.
+    correction = {
+        "finding": "The unit is wrong.",
+        "error": "original",
+        "exercise": output(5, choices=[], answer="6 km")
+        | {"difficulty": 4, "passages": []},
+    }
+    model.answers = []
+    row = await correct(model, http, row.id or 0, correction, {"script": "new"})
+    assert (row.answer_type, row.script, row.report) == ("calculation", "new", None)
 
 
 @pytest.mark.anyio

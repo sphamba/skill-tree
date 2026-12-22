@@ -127,7 +127,7 @@ class FakeModel:
             count = int(prompt.partition("Number of exercises: ")[2][0])
             passages = [] if "Passages: (none)" in prompt else [0]
             items = [
-                question(number, passages) | {"calculated": False}
+                question(number, passages) | {"calculated": False, "typed": False}
                 for number in range(1, count + 1)
             ]
             return json.dumps({"exercises": items})

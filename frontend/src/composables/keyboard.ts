@@ -18,7 +18,7 @@ export function useKeyboardHeight() {
           viewport.offsetTop
       )
     );
-    if (document.activeElement?.matches("textarea")) {
+    if (document.activeElement?.matches("textarea, input")) {
       document.activeElement.scrollIntoView({ block: "nearest" });
     }
   }

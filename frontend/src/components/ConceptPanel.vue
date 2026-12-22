@@ -121,11 +121,7 @@
               <q-item v-for="exercise in data.exercises" :key="exercise.id">
                 <q-item-section>
                   <q-item-label>
-                    {{
-                      exercise.answer_type === "open"
-                        ? "Open question"
-                        : "Multiple choice"
-                    }}
+                    {{ ANSWER_TYPES[exercise.answer_type] }}
                   </q-item-label>
                   <q-item-label caption>
                     <difficulty-dots :level="exercise.difficulty" />
@@ -177,6 +173,7 @@ import { computed, ref, watch } from "vue";
 import { api, notifyError, type Schemas } from "@/api/client";
 import type { ThemeColor } from "@/colors";
 import { useLoad } from "@/composables/load";
+import { ANSWER_TYPES } from "@/learning";
 import { STRENGTHEN, type ConceptStatus } from "@/tree";
 
 import ConceptSummary from "./ConceptSummary.vue";

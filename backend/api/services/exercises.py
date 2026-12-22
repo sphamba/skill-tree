@@ -16,6 +16,7 @@ from api.models import (
     SourcePart,
     SourceReference,
 )
+from api.models.exercise import CalculationQuestion
 from api.models.types import Content
 from api.services.extraction import AnswerQuestion
 from api.services.llm import InvalidAnswerError, ask
@@ -55,6 +56,14 @@ numbers or symbols, and new values give a new solution that the program can calc
 The values can also be in the choices. If possible, use multiple choice for these. \
 Set it to false if the question is about meaning, reasons or statements, or if the \
 reference answer needs an explanation that changes with the values.
+- Set `typed` to true for an open question with `calculated` true if the calculation \
+is the skill, and the full answer is one number or one formula in one line. The \
+learner then types only this result, and the app compares it with the calculated \
+solution. If the concept teaches a calculation, write one or two of these questions. \
+Never do this for a definition, a reason, a sketch or a derivation. If a result has \
+more than one value, for example two roots, a matrix or a range, make a \
+multiple-choice question.
+- One or more open questions have `typed` false.
 {NEW_RULES}"""
 
 CORRECTION_PROMPT = f"""\
@@ -85,6 +94,7 @@ class NewExercise(AnswerQuestion):
 
 class PlannedExercise(NewExercise):
     calculated: bool
+    typed: bool
 
 
 class ExerciseAnswer(Content):
@@ -117,7 +127,7 @@ async def add_exercises(concept_id: int) -> None:
         ]
     )
 
-    best: list[tuple[Exercise, list[int], bool]] = []
+    best: list[tuple[Exercise, list[int], PlannedExercise]] = []
 
     def accept(answer: ExerciseAnswer) -> None:
         nonlocal best
@@ -126,7 +136,7 @@ async def add_exercises(concept_id: int) -> None:
         for number, item in enumerate(answer.exercises, 1):
             try:
                 exercise, numbers = _convert(item, concept_id, len(passages))
-                valid.append((exercise, numbers, item.calculated))
+                valid.append((exercise, numbers, item))
             except ValueError as error:
                 problems.append(f"Exercise {number}: {error}")
         if len(valid) >= len(best):
@@ -138,6 +148,10 @@ async def add_exercises(concept_id: int) -> None:
             problems.append(
                 f"Write {min_choices} to {max_choices} multiple-choice questions."
             )
+        if "open" not in old_types and not any(
+            not item.choices and not item.typed for item in answer.exercises
+        ):
+            problems.append("One or more open questions must have `typed` false.")
         if problems:
             raise ValueError("\n".join(problems))
 
@@ -157,9 +171,11 @@ async def add_exercises(concept_id: int) -> None:
     if await can_run_scripts():
         await asyncio.gather(
             *(
-                _add_script(context, exercise)
-                for exercise, _, calculated in best
-                if calculated
+                _add_script(
+                    context, exercise, is_calculation=item.typed and not item.choices
+                )
+                for exercise, _, item in best
+                if item.calculated
             )
         )
     await _save(concept_id, [item[:2] for item in best], passages)
@@ -167,11 +183,17 @@ async def add_exercises(concept_id: int) -> None:
         raise failure
 
 
-async def _add_script(context: ConceptContext, exercise: Exercise) -> None:
-    """Without a script that works, an LLM makes the variants."""
+async def _add_script(
+    context: ConceptContext, exercise: Exercise, *, is_calculation: bool
+) -> None:
+    """Without a script that works, an LLM makes the variants. Then a calculation stays
+    an open question."""
     try:
         exercise.script, exercise.question = await write_script(
-            context, exercise.question, exercise.difficulty
+            context,
+            exercise.question,
+            exercise.difficulty,
+            is_calculation=is_calculation,
         )
     except (InvalidAnswerError, OpenAIError) as error:
         logger.warning("No script for an exercise: %s", error)
@@ -271,6 +293,13 @@ async def correct_exercise(exercise_id: int) -> bool:
             "The reported variant is the first one. If there is an error, set `error` "
             'to "original" and give the corrected exercise in `exercise`.'
         )
+    is_calculation = isinstance(old.question, CalculationQuestion)
+    if is_calculation:
+        content.append(
+            "The learner types the answer as a number or a formula, and the app "
+            "compares it with `solution`. In `exercise`, set `choices` to an empty "
+            "list, and give the corrected solution with its steps in `answer`."
+        )
     report = json.dumps(old.report, ensure_ascii=False)
 
     def accept(
@@ -289,7 +318,9 @@ async def correct_exercise(exercise_id: int) -> bool:
         if answer.exercise is None:
             raise ValueError("Give the corrected exercise.")
         new, numbers = _convert(answer.exercise, old.concept_id, len(context.passages))
-        if new.question.answer_type != old.question.answer_type:
+        # Only the new script makes a calculation from the corrected question.
+        expected = "open" if is_calculation else old.question.answer_type
+        if new.question.answer_type != expected:
             raise ValueError("Keep the answer type of the exercise.")
         return answer.finding, (new, numbers)
 
@@ -313,6 +344,7 @@ async def correct_exercise(exercise_id: int) -> bool:
             old.difficulty,
             f"This script has an error. Correct it:\n{old.script}",
             f"The error: {finding}",
+            is_calculation=is_calculation,
         )
     async with AsyncSession(get_engine()) as session:
         exercise = await session.get_one(Exercise, exercise_id, with_for_update=True)

@@ -154,17 +154,18 @@ async def _run(script: str, seed: int, sandbox: Sandbox, seconds: int) -> str:
                 pass_fds=[calls],
                 start_new_session=True,
             )
-            return await _output(process, script, seconds)
+            return await read_output(process, script, seconds)
     finally:
         os.close(calls)
 
 
-async def _output(
-    process: asyncio.subprocess.Process, script: str, seconds: int
+async def read_output(
+    process: asyncio.subprocess.Process, text: str, seconds: int
 ) -> str:
+    """Send the text to the process and return its output. Then stop the process."""
     assert process.stdin and process.stdout and process.stderr  # noqa: S101
     try:
-        process.stdin.write(script.encode(errors="replace"))
+        process.stdin.write(text.encode(errors="replace"))
         process.stdin.close()
         async with asyncio.timeout(seconds):
             output, errors, code = await asyncio.gather(
