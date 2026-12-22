@@ -638,6 +638,14 @@ button {
 .concept--filled .circle {
   color: var(--on-theme);
   background: var(--theme);
+
+  :deep(.drawing) {
+    --drawing-text: var(--on-theme);
+    --drawing-line: var(--on-theme);
+    --drawing-theme: var(--on-theme);
+    --drawing-accent: var(--on-theme);
+    --drawing-background: var(--theme);
+  }
 }
 
 .concept--new .circle {
@@ -652,6 +660,13 @@ button {
   .circle {
     color: var(--q-secondary);
     box-shadow: inset 0 0 0 3px var(--outline);
+  }
+
+  .circle :deep(.drawing) {
+    --drawing-text: var(--q-secondary);
+    --drawing-theme: var(--q-secondary);
+    --drawing-accent: var(--q-secondary);
+    --drawing-background: var(--node);
   }
 }
 

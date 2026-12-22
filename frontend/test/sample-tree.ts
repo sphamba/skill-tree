@@ -41,7 +41,8 @@ export function sampleTree(
   };
   const themes = Array.from({ length: themeCount }, (_, index) => ({
     id: index + 1,
-    title: topics[index % topics.length]!
+    title: topics[index % topics.length]!,
+    icon: null
   }));
   const concepts: Schemas["ConceptNode"][] = [];
   for (let index = 0; index < conceptCount; index++) {
@@ -72,6 +73,7 @@ export function sampleTree(
       theme_id,
       title: `${parts[random(parts.length)]} ${index + 1}`,
       description: "A short description with $A x = b$.",
+      icon: null,
       from_sources,
       parent_ids: [...parents],
       prerequisite_ids: [...prerequisites],

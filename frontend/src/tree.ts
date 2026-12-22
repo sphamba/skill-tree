@@ -87,6 +87,7 @@ export function progressTree(tree: Schemas["SubjectTree"]) {
     id: concept.id,
     theme: concept.theme_id,
     title: concept.title,
+    icon: concept.icon,
     requires: [...concept.parent_ids, ...concept.prerequisite_ids],
     status: statuses.get(concept.id)!,
     exercises: concept.exercises,
