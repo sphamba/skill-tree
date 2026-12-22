@@ -1,13 +1,23 @@
 import { defineRouter } from "#q-app";
 import { createRouter, createWebHistory } from "vue-router";
 
+import { ApiError, notifyError } from "@/api/client";
+
 import routes from "./routes";
 
-export default defineRouter(() =>
-  createRouter({
+export default defineRouter(() => {
+  const router = createRouter({
     history: createWebHistory(import.meta.env.QUASAR_VUE_ROUTER_BASE),
     routes,
     scrollBehavior: (to, from, savedPosition) =>
       savedPosition ?? (to.name === from.name ? undefined : { top: 0 })
-  })
-);
+  });
+  router.onError((error, to) => {
+    console.error(error);
+    notifyError(new ApiError("The app cannot open this page. Load it again."), {
+      label: "Load again",
+      handler: () => window.location.assign(router.resolve(to).href)
+    });
+  });
+  return router;
+});

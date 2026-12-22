@@ -107,12 +107,16 @@ export const errorMessage = (error: unknown) =>
     ? error.message
     : "The app has an internal error. Load the page again.";
 
-export function notifyError(error: unknown) {
+/** The action replaces the Close button. */
+export function notifyError(
+  error: unknown,
+  action: { label: string; handler?: () => void } = { label: "Close" }
+) {
   if (!(error instanceof ApiError)) console.error(error);
   Notify.create({
     message: errorMessage(error),
     timeout: 10_000,
-    actions: [{ label: "Close", color: "on-primary" }],
+    actions: [{ ...action, color: "on-primary" }],
     attrs: { role: "alert" }
   });
 }
