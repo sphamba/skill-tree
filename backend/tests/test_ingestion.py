@@ -30,13 +30,26 @@ from api.models.exercise import FixedExercise
 from api.models.ingestion import IngestionStep
 from api.models.source import SourceKind, TextBox
 from api.models.types import EMBEDDING_DIMENSIONS, Box
-from api.services import exercises, extraction, ingestion, llm, writer
+from api.services import (
+    drawings,
+    exercises,
+    extraction,
+    icons,
+    ingestion,
+    llm,
+    writer,
+)
 from api.services.ingestion import IngestionStateError, new_session
 
 pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("database")]
 
 BOX = Box(left=0.1, top=0.1, right=0.9, bottom=0.2)
 PAGES = ["## Sets\n\nA set is a group.", "", "A map needs sets.", "A map is a rule."]
+
+ICON = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">'
+    '<circle cx="24" cy="24" r="18" stroke="line"/></svg>'
+)
 
 type Answer = Callable[[str, str], dict[str, Any]]
 
@@ -130,6 +143,8 @@ def answer(kind: str, prompt: str) -> dict[str, Any]:
     if kind == "ConceptDescription":
         title = prompt.partition("Concept: ")[2].partition("\\n")[0]
         return {"description": f"Final {title}."}
+    if kind == "DrawingAnswer":
+        return {"problems": [], "svg": ICON}
     raise AssertionError(kind)
 
 
@@ -139,6 +154,7 @@ ROLES = {
     "Revision": "orchestrator",
     "ConceptDescription": "writer",
     "ExerciseAnswer": "writer",
+    "DrawingAnswer": "writer",
 }
 
 
@@ -480,6 +496,57 @@ async def test_invalid_exercise_does_not_remove_the_others(
     ]
     # The exercise of the document keeps its order. The others are mixed.
     assert first_correct == [True, *[False] * 5]
+
+
+async def test_icons_are_added_only_where_they_are_missing(
+    model: FakeModel, ids: tuple[int, int], tmp_path: Path
+) -> None:
+    drawn: list[str] = []
+
+    def fail_on_map(kind: str, prompt: str) -> dict[str, Any]:
+        if kind == "DrawingAnswer":
+            if "Concept: Map" in prompt:
+                raise APIConnectionError(
+                    request=httpx2.Request("POST", "http://llm.test")
+                )
+            drawn.append(prompt)
+        return answer(kind, prompt)
+
+    model.answer = fail_on_map
+    ingestion_id = await ingest(ids)
+    async with new_session() as session:
+        (await session.get_one(Subject, ids[0])).icon_path = "icons/mine.svg"
+        await session.commit()
+        await ingestion.approve(session, ingestion_id)
+        session.add(
+            Concept(
+                theme_id=(await session.exec(select(Theme.id))).one() or 0,
+                title="Outside",
+                description="",
+                from_sources=False,
+            )
+        )
+        await session.commit()
+    await ingestion.run(ingestion_id)
+    row = await load(ingestion_id)
+    assert (row.step, row.error) == (IngestionStep.DONE, None)
+    async with new_session() as session:
+        assert await count(session, Exercise) == 10
+        assert (await session.get_one(Subject, ids[0])).icon_path == "icons/mine.svg"
+        paths = dict(
+            (await session.exec(select(Concept.title, Concept.icon_path))).all()
+        )
+    assert paths["Map"] is None
+    assert paths["Set"] and paths["Outside"]
+    svg = (tmp_path / paths["Set"]).read_text()
+    assert svg == drawings.sanitize("icon", ICON)
+    # Two calls for each of the theme, Set and Outside.
+    assert len(drawn) == 6
+
+    model.answer = answer
+    model.calls.clear()
+    await icons.add_missing_icons(ids[0])
+    assert model.calls == ["DrawingAnswer"] * 2
 
 
 def test_question_without_choices_and_answer() -> None:

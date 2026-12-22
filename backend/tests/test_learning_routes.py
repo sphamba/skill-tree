@@ -199,10 +199,19 @@ async def attempts(session: AsyncSession) -> int:
 
 
 async def test_progress_counts(
-    http: httpx2.AsyncClient, session: AsyncSession, subject: Subject, page: Page
+    http: httpx2.AsyncClient,
+    session: AsyncSession,
+    subject: Subject,
+    page: Page,
+    storage: Path,
 ) -> None:
+    (storage / "icon.svg").write_text("<svg/>")
+    subject.icon_path = "icon.svg"
     second = await save(
-        session, Theme(subject_id=key(subject), title="Second", position=2)
+        session,
+        Theme(
+            subject_id=key(subject), title="Second", position=2, icon_path="icon.svg"
+        ),
     )
     first = await save(
         session, Theme(subject_id=key(subject), title="First", position=1)
@@ -214,7 +223,10 @@ async def test_progress_counts(
     completed, failed, partial, none = [
         await add_concept(session, first) for _ in range(4)
     ]
-    outside = await add_concept(session, second, from_sources=False)
+    outside = await add_concept(
+        session, second, from_sources=False, icon_path="icon.svg"
+    )
+    completed.icon_path = "missing.svg"
     await add_requirement(session, key(failed), key(completed))
     await add_requirement(session, key(outside), key(completed))
 
@@ -238,18 +250,20 @@ async def test_progress_counts(
         "title": "Numbers",
         "description": "",
         "language": "French",
-        "icon_path": None,
+        "icon": "<svg/>",
         "source_ids": [page.source.id],
         "themes": [
             {
                 "id": first.id,
                 "title": "First",
+                "icon": None,
                 "concepts": 4,
                 "concepts_completed": 1,
             },
             {
                 "id": second.id,
                 "title": "Second",
+                "icon": "<svg/>",
                 "concepts": 0,
                 "concepts_completed": 0,
             },
@@ -260,7 +274,10 @@ async def test_progress_counts(
 
     tree = (await http.get(f"/subjects/{subject.id}/tree")).json()
     assert [theme["title"] for theme in tree["themes"]] == ["First", "Second"]
+    assert [theme["icon"] for theme in tree["themes"]] == [None, "<svg/>"]
     nodes = {node["id"]: node for node in tree["concepts"]}
+    icons = [nodes[key(row)]["icon"] for row in (completed, failed, outside)]
+    assert icons == [None, None, "<svg/>"]
     counts = {
         concept_id: (node["exercises"], node["exercises_passed"], node["completed"])
         for concept_id, node in nodes.items()

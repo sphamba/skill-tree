@@ -454,6 +454,8 @@ export interface components {
             title: string;
             /** Description */
             description: string;
+            /** Icon */
+            icon: string | null;
             /** From Sources */
             from_sources: boolean;
             /** Parent Ids */
@@ -852,8 +854,8 @@ export interface components {
             description: string;
             /** Language */
             language: string;
-            /** Icon Path */
-            icon_path: string | null;
+            /** Icon */
+            icon: string | null;
             /** Source Ids */
             source_ids: number[];
             /** Themes */
@@ -883,6 +885,8 @@ export interface components {
             id: number;
             /** Title */
             title: string;
+            /** Icon */
+            icon: string | null;
             /** Concepts */
             concepts: number;
             /** Concepts Completed */
@@ -894,6 +898,8 @@ export interface components {
             id: number;
             /** Title */
             title: string;
+            /** Icon */
+            icon: string | null;
         };
         /** ValidationError */
         ValidationError: {

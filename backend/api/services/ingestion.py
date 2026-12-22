@@ -38,6 +38,7 @@ from api.services.conversion import ConversionError
 from api.services.embeddings import embed
 from api.services.exercises import add_missing_exercises
 from api.services.extraction import Page, extract, make_pages
+from api.services.icons import add_missing_icons
 from api.services.llm import InvalidAnswerError
 from api.services.orchestrator import Tree, add_page, revise
 from api.services.sources import ensure_parts
@@ -204,6 +205,7 @@ async def _run_steps(ingestion_id: int) -> None:
         elif ingestion.step == IngestionStep.EXERCISES:
             failed = await add_missing_exercises(ingestion.subject_id)
             error = f"Missing exercises for: {', '.join(failed)}" if failed else None
+            await add_missing_icons(ingestion.subject_id)
             await _change(
                 ingestion_id, ingestion.step, step=IngestionStep.DONE, error=error
             )

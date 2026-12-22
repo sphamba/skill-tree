@@ -7,7 +7,7 @@ const subject = (id: number, title: string, concepts: [number, number][]) => ({
   title,
   description: "",
   language: "English",
-  icon_path: null,
+  icon: null,
   source_ids: [1],
   themes: concepts.map(([all, completed], index) => ({
     id: index + 1,
@@ -22,7 +22,7 @@ const concept = (id: number, completed: boolean, parent_ids: number[]) => ({
   theme_id: 1,
   title: `Concept ${id}`,
   description: "",
-  icon_path: null,
+  icon: null,
   from_sources: true,
   completed,
   parent_ids,

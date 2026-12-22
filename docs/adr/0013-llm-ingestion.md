@@ -18,6 +18,7 @@ flowchart LR
     review -- approve --> tables[(Subject tables)]
     review -- reject --> rejected[Rejected]
     tables --> exercises[Missing exercises]
+    exercises --> icons[Missing icons]
 ```
 
 ### Page calls
@@ -62,6 +63,7 @@ flowchart LR
 - The draft contains only the exercises that are in the document.
 - After the approval, one LLM call for each concept adds exercises until the concept has five, with multiple-choice and open questions. The call gets the passages that the concept references.
 - If an answer stays invalid, its valid exercises are saved, and the ingestion reports the concept.
+- The missing [icons](0014-drawings.md) follow the exercises. An icon that fails does not change the result of the ingestion.
 - The code mixes the order of the choices, because the LLM frequently puts the correct choice first. Exercises from the document keep their order.
 
 ### Execution

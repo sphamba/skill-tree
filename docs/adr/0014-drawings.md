@@ -45,9 +45,18 @@ The LLM uses only the color names and `none`. The stored SVG contains CSS variab
 - The LLM cannot set an id. The code adds the arrow heads, which are the only elements with an id. The id contains a hash of the drawing, so that many drawings can be in one page.
 - Only the checked SVG is stored and sent.
 
+### Icons
+
+- After the approval of an [ingestion](0013-llm-ingestion.md), the background step adds the missing icons after the exercises. Outside concepts also get an icon.
+- An icon that fails stays missing, and the log gives the reason. The ingestion continues. The next ingestion of the subject tries again.
+- An icon is the file `icons/<sha256>.svg` in the [storage folder](0011-file-storage.md).
+- The subject list and the tree contain the text of the icons, because the frontend needs all of them inline at the same time. Separate routes would need one request for each icon.
+
 ## Consequences
 
 - The writer model must accept images.
 - A new color name needs a change in `drawings.py` and in `app.scss`.
 - If a page shows the same drawing two times, the arrow heads of both copies use the colors of the first copy. The frontend must change the ids of a copy that has different colors.
+- Each icon increases the size of the tree response by approximately 0.5 kB.
 - The font of the page can be different from the font of the rendering. DejaVu Sans is wide, so labels usually need less space in the page.
+- The step `exercises` of an ingestion continues until the icons are complete.

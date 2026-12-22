@@ -17,7 +17,7 @@ const subjects = [
     title: "Linear algebra",
     description: "",
     language: "English",
-    icon_path: null,
+    icon: null,
     source_ids: [1],
     themes: []
   }

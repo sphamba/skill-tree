@@ -17,6 +17,7 @@ from api.models import (
 )
 from api.models.types import Text
 from api.services.completions import concept_progress
+from api.services.icons import read_icon
 from api.views.ingestions import require
 
 router = APIRouter(prefix="/subjects", tags=["subjects"])
@@ -31,6 +32,8 @@ class SubjectInput(SQLModel):
 class ThemeRead(BaseModel):
     id: int
     title: str
+    icon: str | None
+    """A safe SVG. Its colors are CSS variables, for example --drawing-line."""
 
 
 class ThemeProgress(ThemeRead):
@@ -44,7 +47,7 @@ class SubjectProgress(BaseModel):
     title: str
     description: str
     language: str
-    icon_path: str | None
+    icon: str | None
     source_ids: list[int]
     themes: list[ThemeProgress]
 
@@ -54,6 +57,7 @@ class ConceptNode(BaseModel):
     theme_id: int
     title: str
     description: str
+    icon: str | None
     from_sources: bool
     parent_ids: list[int]
     """The required concepts in the same theme."""
@@ -106,13 +110,15 @@ async def list_subjects(session: SessionDep) -> list[SubjectProgress]:
             ThemeProgress(
                 id=theme.id,  # ty: ignore[invalid-argument-type]
                 title=theme.title,
+                icon=await read_icon(theme.icon_path),
                 concepts=concepts,
                 concepts_completed=completed,
             )
         )
     return [
         SubjectProgress(
-            **subject.model_dump(),
+            **subject.model_dump(exclude={"icon_path"}),
+            icon=await read_icon(subject.icon_path),
             source_ids=source_ids[subject.id],
             themes=themes[subject.id],
         )
@@ -155,7 +161,12 @@ async def read_tree(session: SessionDep, subject_id: int) -> SubjectTree:
     )
     return SubjectTree(
         themes=[
-            ThemeRead.model_validate(theme, from_attributes=True) for theme in themes
+            ThemeRead(
+                id=theme.id,  # ty: ignore[invalid-argument-type]
+                title=theme.title,
+                icon=await read_icon(theme.icon_path),
+            )
+            for theme in themes
         ],
         concepts=[
             ConceptNode(
@@ -163,6 +174,7 @@ async def read_tree(session: SessionDep, subject_id: int) -> SubjectTree:
                 theme_id=concept.theme_id,
                 title=concept.title,
                 description=concept.description,
+                icon=await read_icon(concept.icon_path),
                 from_sources=concept.from_sources,
                 parent_ids=parent_ids[concept.id],
                 prerequisite_ids=prerequisite_ids[concept.id],
