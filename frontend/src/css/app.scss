@@ -116,8 +116,12 @@ h3,
 .text-h6,
 .q-toolbar__title,
 .q-dialog__title {
-  margin: 0;
   font-family: var(--display-font);
+}
+
+/* Without specificity, so that the margin classes of Quasar work on a heading. */
+:where(h1, h2, h3) {
+  margin: 0;
 }
 
 .q-toolbar__title {
@@ -441,6 +445,16 @@ p:last-child {
   }
 }
 
+.note {
+  padding: 12px 16px;
+  background: var(--raised);
+  border-radius: $generic-border-radius;
+
+  a {
+    color: var(--q-accent);
+  }
+}
+
 /* Quasar has no classes for the gap. */
 .gap-md {
   gap: 12px;
@@ -452,6 +466,11 @@ p:last-child {
 
 .break-word {
   overflow-wrap: anywhere;
+}
+
+/* Keeps the line breaks of an error message. */
+.lines {
+  white-space: pre-line;
 }
 
 .markdown {

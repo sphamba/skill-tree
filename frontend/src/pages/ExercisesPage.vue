@@ -43,16 +43,12 @@
           "
           :present="session!.exercises.indexOf(exercise)"
         />
-        <p v-if="missing.length && isFirst" class="note q-pa-md">
-          It is easier to learn first:
-          <template v-for="({ id, title }, index) in missing" :key="id">
-            <template v-if="index">, </template>
-            <router-link
-              :to="{ name: 'lesson', params: { subjectId, conceptId: id } }"
-              >{{ title }}</router-link
-            >
-          </template>
-        </p>
+        <missing-concepts
+          v-if="missing.length && isFirst"
+          class="q-mb-md"
+          :subject-id
+          :concepts="missing"
+        />
         <div class="row items-center q-mb-sm text-secondary text-body2">
           <span
             v-for="level in 5"
@@ -200,6 +196,7 @@ import ExerciseResults from "@/components/ExerciseResults.vue";
 import ExerciseSteps from "@/components/ExerciseSteps.vue";
 import LoadState from "@/components/LoadState.vue";
 import MarkdownText from "@/components/MarkdownText.vue";
+import MissingConcepts from "@/components/MissingConcepts.vue";
 import OpenAnswer from "@/components/OpenAnswer.vue";
 import { useKeyboardHeight } from "@/composables/keyboard";
 import { useLoad } from "@/composables/load";
@@ -411,15 +408,6 @@ onBeforeUnmount(() =>
   margin: 0 auto;
   padding-right: 16px;
   padding-left: 16px;
-}
-
-.note {
-  background: var(--raised);
-  border-radius: 10px;
-
-  a {
-    color: var(--q-accent);
-  }
 }
 
 .level {
