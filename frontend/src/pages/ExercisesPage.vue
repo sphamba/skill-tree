@@ -49,6 +49,7 @@
           :subject-id
           :concept-id
           :session="session!"
+          :strengthen
           @restart="start"
         />
       </div>
@@ -253,12 +254,19 @@ import {
   recordScore,
   removeExercise,
   startSession,
+  startStrengthening,
   type Session
 } from "@/session";
 
-const { subjectId, conceptId } = defineProps<{
+const {
+  subjectId,
+  conceptId,
+  strengthen = false
+} = defineProps<{
   subjectId: number;
   conceptId: number;
+  /** A short session, to repeat a completed concept. */
+  strengthen?: boolean;
 }>();
 
 const { data, error, load, refresh } = useLoad(async () => {
@@ -352,7 +360,9 @@ async function start() {
   reset();
   await load();
   if (data.value && !error.value) {
-    session.value = startSession(data.value.exercises);
+    session.value = (strengthen ? startStrengthening : startSession)(
+      data.value.exercises
+    );
   }
 }
 void start();

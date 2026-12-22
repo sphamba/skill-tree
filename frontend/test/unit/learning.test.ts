@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 
 import {
   availableConcepts,
+  conceptsToStrengthen,
   conceptStatuses,
   missingConcepts,
   nextConcept,
@@ -129,6 +130,11 @@ test("the next concept follows the order of the themes", () => {
   );
   expect(nextConcept(tree(concept(1, { completed: true })))).toBeUndefined();
   expect(nextConcept(tree())).toBeUndefined();
+});
+
+test("the concepts to strengthen keep the order of the server", () => {
+  const all = { ...tree(concept(1), concept(2)), to_strengthen: [2, 1] };
+  expect(conceptsToStrengthen(all).map(({ id }) => id)).toEqual([2, 1]);
 });
 
 test("the progress of a subject is the sum of its themes", () => {

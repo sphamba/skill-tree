@@ -918,7 +918,7 @@ async def test_report_replaces_one_exercise(
     kept = {row.id or 0 for row in others}
     assert {key: after[key] for key in kept} == {key: before[key] for key in kept}
     [new] = [item for key, item in after.items() if key not in kept]
-    assert (new["text"], new["difficulty"], new["last_score"]) == ("New?", 1, None)
+    assert (new["text"], new["difficulty"], new["passed"]) == ("New?", 1, False)
     assert new["id"] != old.id and not new["correcting"]
     attempt = await http.post(f"/exercises/{old.id}/attempts", json={"dont_know": True})
     assert attempt.status_code == 404

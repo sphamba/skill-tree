@@ -78,6 +78,7 @@ async function openLesson(page: Page, path = "", first: object = ready) {
   await mockApi(page, {
     "GET /api/subjects/2/tree": {
       themes: [{ id: 1, title: "Matrices", icon: null }],
+      to_strengthen: [],
       concepts: [
         concept(4, "Vector"),
         concept(5, "Linear map", { parent_ids: [4] }),

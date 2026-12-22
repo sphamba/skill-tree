@@ -42,7 +42,13 @@
         >
           <template v-if="concept?.completed">
             <q-icon :name="symRoundedCheck" size="sm" />
-            You completed the concept “{{ concept.title }}”.
+            {{
+              !strengthen
+                ? `You completed the concept “${concept.title}”.`
+                : results.exercises.some(({ state }) => state === "failed")
+                  ? `The concept “${concept.title}” stays completed, but it comes back sooner.`
+                  : `You strengthened the concept “${concept.title}”.`
+            }}
           </template>
           <template v-else>
             To complete this concept, give a correct answer to each exercise.
@@ -61,9 +67,16 @@
             class="break-word"
             :outline="!concept?.completed"
             :color="concept?.completed ? 'primary' : undefined"
-            :icon="symRoundedPlayArrow"
-            :label="`Next concept: ${next.title}`"
-            :to="{ name: 'lesson', params: { subjectId, conceptId: next.id } }"
+            :icon="next.icon"
+            :label="next.label"
+            :to="next.to"
+          />
+          <q-btn
+            v-if="strengthen"
+            outline
+            :icon="symRoundedMenuBook"
+            label="Open the lesson"
+            :to="{ name: 'lesson', params: { subjectId, conceptId } }"
           />
           <q-btn
             outline
@@ -81,6 +94,7 @@
 import {
   symRoundedAccountTree,
   symRoundedCheck,
+  symRoundedMenuBook,
   symRoundedPlayArrow,
   symRoundedRadioButtonUnchecked,
   symRoundedReplay
@@ -89,17 +103,20 @@ import { computed, onMounted, useTemplateRef } from "vue";
 
 import { api } from "@/api/client";
 import { useLoad } from "@/composables/load";
-import { availableConcepts } from "@/learning";
+import { availableConcepts, conceptsToStrengthen } from "@/learning";
 import { sessionResults, type ExerciseState, type Session } from "@/session";
+import { STRENGTHEN } from "@/tree";
 
 import LoadState from "./LoadState.vue";
 import MarkdownText from "./MarkdownText.vue";
 
 /** The results of a session, and what the learner can do next. */
-const { subjectId, conceptId, session } = defineProps<{
+const { subjectId, conceptId, session, strengthen } = defineProps<{
   subjectId: number;
   conceptId: number;
   session: Session;
+  /** The session repeated a completed concept. */
+  strengthen: boolean;
 }>();
 const emit = defineEmits<{ restart: [] }>();
 
@@ -135,11 +152,26 @@ void load();
 const concept = computed(() =>
   tree.value?.concepts.find(({ id }) => id === conceptId)
 );
-const next = computed(
-  () =>
-    tree.value &&
-    availableConcepts(tree.value).find(({ id }) => id !== conceptId)
-);
+const next = computed(() => {
+  if (!tree.value) return undefined;
+  const isOther = ({ id }: { id: number }) => id !== conceptId;
+  const due = strengthen && conceptsToStrengthen(tree.value).find(isOther);
+  if (due) {
+    return {
+      icon: STRENGTHEN.icon,
+      label: `Strengthen: ${due.title}`,
+      to: { name: "strengthen", params: { subjectId, conceptId: due.id } }
+    };
+  }
+  const concept = availableConcepts(tree.value).find(isOther);
+  return (
+    concept && {
+      icon: symRoundedPlayArrow,
+      label: `Next concept: ${concept.title}`,
+      to: { name: "lesson", params: { subjectId, conceptId: concept.id } }
+    }
+  );
+});
 
 const title = useTemplateRef("title");
 onMounted(() => title.value?.focus());

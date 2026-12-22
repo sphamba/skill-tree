@@ -21,7 +21,8 @@ const choiceQuestion = {
   answer_type: "multiple_choice",
   text: "Which maps are linear?",
   choices: ["A rotation", "A translation", "A reflection"],
-  last_score: null
+  passed: false,
+  last_attempt_at: null
 };
 const openQuestion = {
   id: 12,
@@ -29,7 +30,8 @@ const openQuestion = {
   answer_type: "open",
   text: "Give the matrix of the identity map.",
   choices: [],
-  last_score: null
+  passed: false,
+  last_attempt_at: null
 };
 
 const references = [
@@ -68,7 +70,8 @@ interface Attempt {
 async function openPage(
   page: Page,
   exercises: object[],
-  openScores: number[] = []
+  openScores: number[] = [],
+  { path = "exercises", toStrengthen = [] as number[] } = {}
 ) {
   const attempts: Attempt[] = [];
   await mockApi(page, {
@@ -77,6 +80,7 @@ async function openPage(
       route.fulfill({
         json: {
           themes: [{ id: 1, title: "Matrices" }],
+          to_strengthen: toStrengthen,
           concepts: [
             concept(4, "Vector", []),
             { ...concept(5, "Linear map", [4]), completed: attempts.length > 0 }
@@ -112,7 +116,7 @@ async function openPage(
       });
     }
   });
-  await page.goto("/subjects/2/concepts/5/exercises");
+  await page.goto(`/subjects/2/concepts/5/${path}`);
   return attempts;
 }
 
@@ -192,6 +196,39 @@ test("a wrong exercise comes back at the end, then the results show", async ({
 
   await button(page, "Practice again").click();
   await expect(page.getByText("Exercise 1 of 2")).toBeVisible();
+});
+
+test("a session to strengthen a concept has two exercises and proposes the next one", async ({
+  page
+}) => {
+  const done = (day: number) => ({
+    passed: true,
+    last_attempt_at: `2026-03-0${day}T10:00:00Z`
+  });
+  const exercises = [
+    { ...choiceQuestion, ...done(1) },
+    { ...choiceQuestion, id: 13, ...done(2) },
+    { ...openQuestion, ...done(3) }
+  ];
+  await openPage(page, exercises, [0.5], {
+    path: "strengthen",
+    toStrengthen: [5, 4]
+  });
+  await expect(page.getByText("Exercise 1 of 2")).toBeVisible();
+  await button(page, "I don’t know").click();
+  await button(page, "Next exercise").click();
+  await expect(page.getByText(openQuestion.text)).toBeVisible();
+  await button(page, "I don’t know").click();
+  await button(page, "Next exercise").click();
+  await expect(page.getByText("Exercise 1 of 2, new try")).toBeVisible();
+  await button(page, "Finish").click();
+
+  await expect(page.getByText("stays completed")).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Open the lesson" })
+  ).toHaveAttribute("href", "/subjects/2/concepts/5/lesson");
+  await page.getByRole("link", { name: "Strengthen: Vector" }).click();
+  await expect(page).toHaveURL("/subjects/2/concepts/4/strengthen");
 });
 
 test("a drawing goes to the scorer as a dark WebP image, with the text", async ({

@@ -24,6 +24,7 @@ const node = (id: number, title: string, changes: object = {}) => ({
 
 const tree = {
   themes: [{ id: 1, title: "Vectors", icon: null }],
+  to_strengthen: [],
   concepts: [node(1, "Vector"), node(2, "Dot product", { parent_ids: [1] })]
 };
 
@@ -224,7 +225,7 @@ test("the tree grows while the app reads, and the draft loads only after a chang
     pages_done: 0
   });
   state.draft = emptyDraft;
-  state.tree = { themes: [], concepts: [] };
+  state.tree = { themes: [], concepts: [], to_strengthen: [] };
   await page.clock.install();
   await page.goto(url);
   await expect(
@@ -321,7 +322,7 @@ test("an action goes to the ingestion of the present URL", async ({ page }) => {
     route.fulfill({ json: [summary, other] })
   );
   await page.route("**/api/subjects/2/tree", route =>
-    route.fulfill({ json: { themes: [], concepts: [] } })
+    route.fulfill({ json: { themes: [], concepts: [], to_strengthen: [] } })
   );
   await page.route("**/api/ingestions/8", route =>
     route.fulfill({

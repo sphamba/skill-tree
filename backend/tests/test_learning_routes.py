@@ -217,14 +217,14 @@ async def test_progress_counts(
     await save(
         session, SubjectSource(subject_id=key(subject), source_id=key(page.source))
     )
-    completed, failed, partial, none = [
+    completed, forgotten, partial, none = [
         await add_concept(session, first) for _ in range(4)
     ]
     outside = await add_concept(
         session, second, from_sources=False, icon_path="icon.svg"
     )
     completed.icon_path = "missing.svg"
-    await add_requirement(session, key(failed), key(completed))
+    await add_requirement(session, key(forgotten), key(completed))
     await add_requirement(session, key(outside), key(completed))
 
     script = ScriptExercise(answer_type="open", script="...")
@@ -233,7 +233,7 @@ async def test_progress_counts(
         exercise_id = await add_exercise(session, completed)
         for score in scores:
             await record_attempt(session, exercise_id, score=score)
-    exercise_id = await add_exercise(session, failed)
+    exercise_id = await add_exercise(session, forgotten)
     await record_attempt(session, exercise_id, score=1)
     await record_dont_know(session, exercise_id)
     exercise_id = await add_exercise(session, partial)
@@ -255,7 +255,7 @@ async def test_progress_counts(
                 "title": "First",
                 "icon": None,
                 "concepts": 4,
-                "concepts_completed": 1,
+                "concepts_completed": 2,
             },
             {
                 "id": second.id,
@@ -273,7 +273,7 @@ async def test_progress_counts(
     assert [theme["title"] for theme in tree["themes"]] == ["First", "Second"]
     assert [theme["icon"] for theme in tree["themes"]] == [None, "<svg/>"]
     nodes = {node["id"]: node for node in tree["concepts"]}
-    icons = [nodes[key(row)]["icon"] for row in (completed, failed, outside)]
+    icons = [nodes[key(row)]["icon"] for row in (completed, forgotten, outside)]
     assert icons == [None, None, "<svg/>"]
     counts = {
         concept_id: (node["exercises"], node["exercises_passed"], node["completed"])
@@ -281,14 +281,14 @@ async def test_progress_counts(
     }
     assert counts == {
         completed.id: (2, 2, True),
-        failed.id: (1, 0, False),
+        forgotten.id: (1, 1, True),
         partial.id: (2, 1, False),
         none.id: (0, 0, False),
         outside.id: (0, 0, False),
     }
-    failed_node, outside_node = nodes[key(failed)], nodes[key(outside)]
-    assert failed_node["parent_ids"] == [completed.id]
-    assert failed_node["prerequisite_ids"] == []
+    forgotten_node, outside_node = nodes[key(forgotten)], nodes[key(outside)]
+    assert forgotten_node["parent_ids"] == [completed.id]
+    assert forgotten_node["prerequisite_ids"] == []
     assert outside_node["parent_ids"] == []
     assert outside_node["prerequisite_ids"] == [completed.id]
     assert not outside_node["from_sources"]
@@ -401,8 +401,8 @@ async def test_exercises_hide_solutions(
     )
     script = ScriptExercise(answer_type="open", script="Secret script")
     script_id = await add_exercise(session, concept, script)
-    await record_attempt(session, choice_id, score=0)
     await record_attempt(session, choice_id, score=1)
+    last = await record_attempt(session, choice_id, score=0)
 
     response = await http.get(f"/concepts/{concept.id}/exercises")
     assert response.json() == [
@@ -412,7 +412,8 @@ async def test_exercises_hide_solutions(
             "answer_type": "multiple_choice",
             "text": CHOICE.text,
             "choices": ["2", "3", "4"],
-            "last_score": 1,
+            "passed": True,
+            "last_attempt_at": last.completed_at.isoformat().replace("+00:00", "Z"),
             "correcting": False,
             "correction_error": None,
         },
@@ -422,7 +423,8 @@ async def test_exercises_hide_solutions(
             "answer_type": "open",
             "text": OPEN.text,
             "choices": [],
-            "last_score": None,
+            "passed": False,
+            "last_attempt_at": None,
             "correcting": False,
             "correction_error": None,
         },

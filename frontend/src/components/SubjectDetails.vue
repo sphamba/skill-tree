@@ -32,7 +32,7 @@
       />
     </header>
 
-    <div v-if="progress.concepts || ingestion" class="row gap-md">
+    <div v-if="progress.concepts || ingestion" class="row items-start gap-md">
       <q-btn
         v-if="next"
         color="primary"
@@ -44,6 +44,22 @@
           params: { subjectId: subject.id, conceptId: next.id }
         }"
       />
+      <div v-if="toStrengthen[0]" class="column">
+        <q-btn
+          :color="next ? undefined : 'primary'"
+          :outline="!!next"
+          class="break-word"
+          :icon="STRENGTHEN.icon"
+          :label="`Strengthen: ${toStrengthen[0].title}`"
+          :to="{
+            name: 'strengthen',
+            params: { subjectId: subject.id, conceptId: toStrengthen[0].id }
+          }"
+        />
+        <span class="text-body2 text-secondary text-center q-mt-xs">
+          {{ plural(toStrengthen.length, "concept") }} to strengthen
+        </span>
+      </div>
       <q-btn
         v-if="progress.concepts"
         outline
@@ -159,8 +175,10 @@ import { api, type Schemas } from "@/api/client";
 import { useLoad } from "@/composables/load";
 import { useSubjectActions } from "@/composables/subject";
 import { currentIngestion } from "@/ingestion";
-import { nextConcept, subjectProgress } from "@/learning";
+import { conceptsToStrengthen, nextConcept, subjectProgress } from "@/learning";
 import { useLibraryStore } from "@/stores/library";
+import { plural } from "@/text";
+import { STRENGTHEN } from "@/tree";
 
 import { subjectColor, themeColor } from "@/colors";
 import AppIcon from "./AppIcon.vue";
@@ -192,6 +210,9 @@ const {
   })
 );
 const next = computed(() => tree.value && nextConcept(tree.value));
+const toStrengthen = computed(() =>
+  tree.value ? conceptsToStrengthen(tree.value) : []
+);
 onMounted(load);
 </script>
 

@@ -29,7 +29,11 @@ test("explains an error, then loads the data again", async () => {
   expect(app.get("[role=alert]").text()).toContain("error 500");
 
   vi.stubGlobal("fetch", async (path: string) =>
-    Response.json(path.endsWith("/tree") ? { themes: [], concepts: [] } : [])
+    Response.json(
+      path.endsWith("/tree")
+        ? { themes: [], concepts: [], to_strengthen: [] }
+        : []
+    )
   );
   await app.get("[role=alert] button").trigger("click");
   await flushPromises();

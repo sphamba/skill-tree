@@ -75,6 +75,12 @@
                 >
                   <q-icon :name="FAILED.icon" />
                 </span>
+                <span
+                  v-if="node.concept.strengthen"
+                  class="absolute flex flex-center badge badge--strengthen"
+                >
+                  <q-icon :name="STRENGTHEN.icon" />
+                </span>
                 <span v-if="exerciseCount(node.concept)" class="absolute count">
                   {{ exerciseCount(node.concept) }}
                 </span>
@@ -133,6 +139,7 @@ import {
   PORT_HEIGHT,
   PORT_WIDTH,
   STATUS,
+  STRENGTHEN,
   TITLE_GAP,
   type Key,
   type Neighbors,
@@ -358,6 +365,7 @@ function describe(concept: TreeConcept) {
     title,
     concept.id === next && "Next concept",
     STATUS[status].label,
+    concept.strengthen && STRENGTHEN.label,
     failed && FAILED.label,
     exercises && `${passed} of ${exercises} exercises passed`,
     needed.length && `Needs ${needed.join(", ")}`
@@ -717,6 +725,10 @@ button {
     top: -3px;
     bottom: auto;
     background: var(--q-negative);
+  }
+
+  &--strengthen {
+    background: var(--q-primary);
   }
 }
 

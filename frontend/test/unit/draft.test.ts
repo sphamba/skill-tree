@@ -35,6 +35,7 @@ const node = (
 
 const tree: Schemas["SubjectTree"] = {
   themes: [{ id: 1, title: "Vectors", icon: "<svg/>" }],
+  to_strengthen: [],
   concepts: [
     node(1, "Vector"),
     node(2, "Dot product", { parent_ids: [1] }),

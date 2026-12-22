@@ -1,5 +1,4 @@
 from sqlalchemy import Subquery, and_
-from sqlalchemy.dialects.postgresql import distinct_on
 from sqlmodel import col, func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -8,17 +7,20 @@ from api.models import Completion, Concept, Exercise
 PASSING_SCORE = 0.8
 
 
-def last_scores() -> Subquery:
-    """The score of the latest attempt of each exercise."""
+def exercise_progress() -> Subquery:
+    """The result of the exercises that have attempts.
+
+    One attempt with a sufficient score is enough. Thus, a completed concept stays
+    completed when the learner fails an exercise later.
+    """
     return (
-        select(Completion.exercise_id, Completion.score)
-        .where(col(Completion.exercise_id).is_not(None))
-        .ext(distinct_on(col(Completion.exercise_id)))
-        .order_by(
-            col(Completion.exercise_id),
-            col(Completion.completed_at).desc(),
-            col(Completion.id).desc(),
+        select(
+            Completion.exercise_id,
+            func.bool_or(col(Completion.score) >= PASSING_SCORE).label("passed"),
+            func.max(Completion.completed_at).label("last_attempt_at"),
         )
+        .where(col(Completion.exercise_id).is_not(None))
+        .group_by(col(Completion.exercise_id))
         .subquery()
     )
 
@@ -29,9 +31,9 @@ def concept_progress() -> Subquery:
     A concept is completed if it has one or more exercises and all are passed. Script
     exercises do not count, because the app cannot run them yet.
     """
-    last = last_scores()
+    progress = exercise_progress()
     exercises = func.count(col(Exercise.id))
-    passed = exercises.filter(last.c.score >= PASSING_SCORE)
+    passed = exercises.filter(progress.c.passed)
     return (
         select(
             col(Concept.id).label("concept_id"),
@@ -47,7 +49,7 @@ def concept_progress() -> Subquery:
                 col(Exercise.origin) != "script",
             ),
         )
-        .outerjoin(last, last.c.exercise_id == col(Exercise.id))
+        .outerjoin(progress, progress.c.exercise_id == col(Exercise.id))
         .group_by(col(Concept.id))
         .subquery()
     )

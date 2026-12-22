@@ -31,3 +31,4 @@ Each file records one decision and its reasons. The records always describe the 
 | [0017](0017-lessons.md) | Lessons |
 | [0018](0018-skill-tree-display.md) | Skill tree display |
 | [0019](0019-script-sandbox.md) | Sandbox for scripts |
+| [0020](0020-repetition.md) | Repetition of completed concepts |

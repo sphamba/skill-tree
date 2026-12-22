@@ -15,19 +15,38 @@ export interface Session {
   scores: Record<number, number[]>;
 }
 
-const isOpen = ({ last_score, correcting }: Exercise) =>
-  !correcting && !isPassed(last_score ?? 0);
+const isOpen = ({ passed, correcting }: Exercise) => !correcting && !passed;
+
+const newSession = (exercises: Exercise[]): Session => ({
+  exercises,
+  queue: exercises,
+  scores: {}
+});
 
 /**
  * Contains the exercises that are not passed, or all exercises if all are passed. An
  * exercise that the model corrects comes later.
  */
 export function startSession(all: Exercise[]): Session {
-  const isDone = all.every(({ last_score }) => isPassed(last_score ?? 0));
-  const exercises = all.filter(item =>
-    isDone ? !item.correcting : isOpen(item)
+  const isDone = all.every(({ passed }) => passed);
+  return newSession(
+    all.filter(item => (isDone ? !item.correcting : isOpen(item)))
   );
-  return { exercises, queue: exercises, scores: {} };
+}
+
+/**
+ * Contains the two exercises that the learner did not use for the longest time. One of
+ * them is in the more difficult half. The list goes from easy to difficult.
+ */
+export function startStrengthening(all: Exercise[]): Session {
+  const ready = all.filter(({ correcting }) => !correcting);
+  const lastUse = ({ last_attempt_at }: Exercise) =>
+    last_attempt_at ? Date.parse(last_attempt_at) : 0;
+  const oldest = ready.toSorted((a, b) => lastUse(a) - lastUse(b));
+  const level = ready.at(-Math.floor(ready.length / 2))?.difficulty ?? 0;
+  const difficult = oldest.find(({ difficulty }) => difficulty >= level);
+  const other = oldest.find(item => item !== difficult);
+  return newSession(ready.filter(item => item === difficult || item === other));
 }
 
 /** Takes an exercise and its scores out of the session, while the model corrects it. */

@@ -55,6 +55,18 @@
         />
         {{ STATUS[status].label }}
       </li>
+      <li
+        v-if="concepts.some(({ strengthen }) => strengthen)"
+        class="row items-center"
+      >
+        <q-icon
+          :name="STRENGTHEN.icon"
+          size="18px"
+          color="primary"
+          class="q-mr-xs"
+        />
+        {{ STRENGTHEN.label }}
+      </li>
       <li v-if="concepts.some(({ failed }) => failed)" class="row items-center">
         <q-icon
           :name="FAILED.icon"
@@ -84,6 +96,7 @@ import {
   FAILED,
   isFilled,
   STATUS,
+  STRENGTHEN,
   type Key,
   type TreeConcept,
   type TreeTheme

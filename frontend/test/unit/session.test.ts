@@ -8,6 +8,7 @@ import {
   removeExercise,
   sessionResults,
   startSession,
+  startStrengthening,
   verdict,
   type Session
 } from "@/session";
@@ -15,14 +16,14 @@ import {
 type Exercise = Session["exercises"][number];
 type Solution = Parameters<typeof verdict>[0]["solution"];
 
-const exercise = (id: number, last_score: number | null = null) =>
-  ({ id, last_score }) as Exercise;
+const exercise = (id: number, passed = false, changes = {}) =>
+  ({ id, passed, last_attempt_at: null, ...changes }) as Exercise;
 const ids = (exercises: Exercise[]) => exercises.map(({ id }) => id);
 
 test("a session has the exercises that are not passed", () => {
   const { exercises, queue } = startSession([
-    exercise(1, 0.8),
-    exercise(2, 0.79),
+    exercise(1, true),
+    exercise(2, false, { last_attempt_at: "2026-03-01T10:00:00Z" }),
     exercise(3)
   ]);
   expect(ids(exercises)).toEqual([2, 3]);
@@ -30,9 +31,28 @@ test("a session has the exercises that are not passed", () => {
 });
 
 test("a session has all exercises if all are passed", () => {
-  const all = [exercise(1, 1), exercise(2, 0.8)];
+  const all = [exercise(1, true), exercise(2, true)];
   expect(startSession(all).queue).toEqual(all);
   expect(startSession([]).queue).toEqual([]);
+});
+
+test("a session to strengthen has the oldest exercises, one of them difficult", () => {
+  const used = (day: number, difficulty: number, changes = {}) =>
+    exercise(day, true, {
+      difficulty,
+      last_attempt_at: `2026-03-0${day}T10:00:00Z`,
+      ...changes
+    });
+  const pair = (...all: Exercise[]) => ids(startStrengthening(all).queue);
+  expect(
+    pair(used(2, 1), used(1, 2), used(3, 3), used(5, 4), used(4, 5))
+  ).toEqual([1, 4]);
+  expect(pair(used(4, 1), used(3, 1), used(2, 4), used(1, 5))).toEqual([2, 1]);
+  expect(pair(used(3, 1), used(1, 1), used(2, 1))).toEqual([1, 2]);
+  const unused = exercise(9, false, { difficulty: 2 });
+  expect(pair(used(1, 1), unused, used(3, 3))).toEqual([9, 3]);
+  expect(pair(used(1, 1, { correcting: true }), used(2, 2))).toEqual([2]);
+  expect(pair()).toEqual([]);
 });
 
 test("a failed exercise comes back at the end until it is passed", () => {
@@ -58,7 +78,7 @@ test("a reported exercise leaves the session, and its correction comes at the en
   expect(session.scores).toEqual({});
   const [two, three] = session.queue;
   const waiting = { ...exercise(1), correcting: true };
-  const all = [waiting, two!, three!, exercise(5, 1)];
+  const all = [waiting, two!, three!, exercise(5, true)];
   expect(addExercises(session, all)).toEqual(session);
   session = addExercises(session, [two!, three!, exercise(4)]);
   expect(ids(session.exercises)).toEqual([2, 3, 4]);
@@ -66,7 +86,7 @@ test("a reported exercise leaves the session, and its correction comes at the en
 
   expect(ids(startSession([waiting, exercise(2)]).queue)).toEqual([2]);
   // The other exercises are passed, so the session waits for the correction.
-  expect(startSession([waiting, exercise(2, 1)]).queue).toEqual([]);
+  expect(startSession([waiting, exercise(2, true)]).queue).toEqual([]);
 });
 
 test("a session that stops early has open and failed exercises", () => {

@@ -94,6 +94,10 @@ export function conceptStatuses(tree: Tree) {
   );
 }
 
+/** The completed concepts to repeat now, with the most urgent one first. */
+export const conceptsToStrengthen = ({ concepts, to_strengthen }: Tree) =>
+  to_strengthen.flatMap(id => concepts.find(item => item.id === id) ?? []);
+
 /** The concept to learn next, or undefined if the subject is complete or empty. */
 export const nextConcept = (tree: Tree): Concept | undefined =>
   availableConcepts(tree)[0];

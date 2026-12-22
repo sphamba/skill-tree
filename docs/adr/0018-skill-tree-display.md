@@ -10,6 +10,7 @@ The app shows the concepts of a subject as a tree, for the learner and for the r
 - `layoutTree()` in `src/tree-layout.ts` calculates the positions. It has no dependency on the user interface.
 - SVG paths show the lines, and HTML buttons show the concepts. Thus, the keyboard and screen readers work without more code.
 - A small screen shows one theme at a time. The concepts of other themes that a concept needs or opens are small circles beside it.
+- A mark with an icon shows a concept to [strengthen](0020-repetition.md). The legend and the accessible name of the concept also contain it.
 - `SkillTree.vue` gets lists of themes and concepts. It does not know if they come from a subject or from a draft.
 
 ### Layout

@@ -20,6 +20,10 @@
           <q-icon :name="STATUS[status].icon" size="xs" />
           {{ STATUS[status].label }}
         </div>
+        <div v-if="strengthen" class="text-weight-medium q-mt-xs">
+          <q-icon :name="STRENGTHEN.icon" size="xs" />
+          {{ STRENGTHEN.label }}
+        </div>
         <div
           v-if="!concept.from_sources && status !== 'outside'"
           class="text-secondary q-mt-xs"
@@ -48,7 +52,7 @@
 import { symRoundedClose } from "@quasar/extras/material-symbols-rounded";
 
 import type { Schemas } from "@/api/client";
-import { STATUS, type ConceptStatus } from "@/tree";
+import { STATUS, STRENGTHEN, type ConceptStatus } from "@/tree";
 
 import AppIcon from "./AppIcon.vue";
 import MarkdownText from "./MarkdownText.vue";
@@ -57,6 +61,7 @@ import MarkdownText from "./MarkdownText.vue";
 defineProps<{
   concept: Schemas["ConceptNode"];
   status: ConceptStatus;
+  strengthen?: boolean;
 }>();
 const emit = defineEmits<{ close: [] }>();
 </script>

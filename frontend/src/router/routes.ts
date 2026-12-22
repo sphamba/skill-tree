@@ -61,6 +61,12 @@ const routes: RouteRecordRaw[] = [
     props
   },
   {
+    name: "strengthen",
+    path: "/subjects/:subjectId(\\d+)/concepts/:conceptId(\\d+)/strengthen",
+    component: () => import("@/pages/ExercisesPage.vue"),
+    props: route => ({ ...props(route), strengthen: true })
+  },
+  {
     name: "ingestion",
     path: "/subjects/:subjectId(\\d+)/ingestions/:ingestionId(\\d+)",
     component: () => import("@/pages/IngestionPage.vue"),

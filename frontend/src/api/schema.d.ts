@@ -769,8 +769,10 @@ export interface components {
             text: string;
             /** Choices */
             choices: string[];
-            /** Last Score */
-            last_score: number | null;
+            /** Passed */
+            passed: boolean;
+            /** Last Attempt At */
+            last_attempt_at: string | null;
             /** Correcting */
             correcting: boolean;
             /** Correction Error */
@@ -1092,6 +1094,8 @@ export interface components {
             themes: components["schemas"]["ThemeRead"][];
             /** Concepts */
             concepts: components["schemas"]["ConceptNode"][];
+            /** To Strengthen */
+            to_strengthen: number[];
         };
         /**
          * TextBox

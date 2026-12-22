@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, status
@@ -9,7 +10,7 @@ from api.models import Concept, Exercise, Lesson, LessonPage
 from api.models.exercise import MultipleChoiceQuestion, ScriptExercise
 from api.models.lesson import Illustration
 from api.services import content
-from api.services.completions import last_scores
+from api.services.completions import exercise_progress
 from api.services.content import ContentState, content_state
 from api.services.references import Reference, load_references
 from api.views.ingestions import require
@@ -73,7 +74,9 @@ class ExerciseRead(BaseModel):
     text: str
     choices: list[str]
     """The texts of the choices. An attempt uses their indexes in this list."""
-    last_score: float | None
+    passed: bool
+    """True if one of the attempts passed, also if a later attempt failed."""
+    last_attempt_at: datetime | None
     correcting: bool
     """The model examines a reported error. A corrected exercise has a new id, and it
     has no attempts."""
@@ -191,15 +194,15 @@ async def report_lesson(
 async def list_exercises(session: SessionDep, concept_id: int) -> list[ExerciseRead]:
     """Return the exercises that the app can run, without their solutions."""
     await require(session, Concept, concept_id)
-    last = last_scores()
+    progress = exercise_progress()
     rows = await session.exec(
-        select(Exercise, last.c.score)
-        .outerjoin(last, last.c.exercise_id == col(Exercise.id))
+        select(Exercise, progress.c.passed, progress.c.last_attempt_at)
+        .outerjoin(progress, progress.c.exercise_id == col(Exercise.id))
         .where(Exercise.concept_id == concept_id)
         .order_by(col(Exercise.difficulty), col(Exercise.id))
     )
     result = []
-    for exercise, score in rows:
+    for exercise, passed, last_attempt_at in rows:
         if isinstance(exercise.content, ScriptExercise):
             continue
         question = exercise.content.question
@@ -213,7 +216,8 @@ async def list_exercises(session: SessionDep, concept_id: int) -> list[ExerciseR
                 answer_type=question.answer_type,
                 text=question.text,
                 choices=[choice.text for choice in choices],
-                last_score=score,
+                passed=bool(passed),
+                last_attempt_at=last_attempt_at,
                 correcting=exercise.report is not None and not exercise.report_error,
                 correction_error=exercise.report_error,
             )

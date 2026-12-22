@@ -1,4 +1,5 @@
 from collections import defaultdict
+from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, status
@@ -23,6 +24,7 @@ from api.services import subjects as service
 from api.services.completions import concept_progress
 from api.services.content import ContentState, content_state
 from api.services.icons import read_icon
+from api.services.repetition import concepts_to_strengthen
 from api.views.ingestions import require
 
 router = APIRouter(prefix="/subjects", tags=["subjects"])
@@ -81,6 +83,9 @@ class ConceptNode(BaseModel):
 class SubjectTree(BaseModel):
     themes: list[ThemeRead]
     concepts: list[ConceptNode]
+    to_strengthen: list[int]
+    """The ids of the completed concepts to repeat now. The first one is the concept
+    that the learner most probably forgot."""
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -192,19 +197,24 @@ async def read_tree(session: SessionDep, subject_id: int) -> SubjectTree:
             )
         ).all()
     )
-    concepts = await session.exec(
-        select(
-            Concept,
-            progress.c.exercises,
-            progress.c.passed,
-            progress.c.completed,
+    concepts = (
+        await session.exec(
+            select(
+                Concept,
+                progress.c.exercises,
+                progress.c.passed,
+                progress.c.completed,
+            )
+            .options(defer(Concept.embedding))  # ty: ignore[invalid-argument-type]
+            .join(progress, progress.c.concept_id == col(Concept.id))
+            .join(Theme)
+            .where(Theme.subject_id == subject_id)
+            .order_by(col(Concept.id))
         )
-        .options(defer(Concept.embedding))  # ty: ignore[invalid-argument-type]
-        .join(progress, progress.c.concept_id == col(Concept.id))
-        .join(Theme)
-        .where(Theme.subject_id == subject_id)
-        .order_by(col(Concept.id))
-    )
+    ).all()
+    completed_ids = [
+        concept.id for concept, *_, completed in concepts if completed and concept.id
+    ]
     return SubjectTree(
         themes=[
             ThemeRead(
@@ -235,4 +245,7 @@ async def read_tree(session: SessionDep, subject_id: int) -> SubjectTree:
             )
             for concept, exercises, passed, completed in concepts
         ],
+        to_strengthen=await concepts_to_strengthen(
+            session, completed_ids, date.today()
+        ),
     )

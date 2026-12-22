@@ -61,7 +61,7 @@ erDiagram
 - Each completion of a concept, lesson or exercise is one row with a date. The count and the last date come from these rows.
 - An exercise attempt stores the score, the confidence and the "I don't know" marker separately.
 - The answer is not stored, because the progress needs only the result. The browser has the text and the drawing, and shows them with the feedback.
-- An exercise is passed if its latest attempt has a score of 0.8 or more.
+- An exercise is passed if one of its attempts has a score of 0.8 or more. A later failure does not change this, so a completed concept stays completed. It only comes back sooner. See [0020](0020-repetition.md).
 - A concept is completed if it has one or more exercises and all are passed. Script exercises do not count, because the app cannot run them yet. `api/services/completions.py` contains these rules, and the API returns the result.
 
 ### Scoring
@@ -95,7 +95,7 @@ erDiagram
 ## Consequences
 
 - A new exercise or illustration type needs no new table. Direct SQL writes bypass the JSON validation.
-- The review formula can change, and it applies to past attempts.
+- The formula for the [repetition](0020-repetition.md) can change, and it applies to past attempts.
 - A concept without exercises is never completed. The progress of a theme counts a concept that the sources do not explain only if it has exercises.
 - A new exercise makes a completed concept incomplete until the learner passes it.
 - The answers of the learner and the feedback of the LLM are not stored. An attempt cannot be scored again.

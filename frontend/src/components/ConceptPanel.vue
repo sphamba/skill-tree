@@ -1,6 +1,6 @@
 <template>
   <section :style="color" :aria-label="concept.title">
-    <concept-summary :concept :status @close="emit('close')">
+    <concept-summary :concept :status :strengthen @close="emit('close')">
       <div v-if="status === 'locked'" class="note">
         Learn this first:
         <ul>
@@ -21,8 +21,16 @@
 
       <div class="row gap-md">
         <q-btn
-          v-if="concept.from_sources || concept.lesson_pages"
+          v-if="strengthen"
           color="primary"
+          :icon="STRENGTHEN.icon"
+          label="Strengthen"
+          :to="{ name: 'strengthen', params }"
+        />
+        <q-btn
+          v-if="concept.from_sources || concept.lesson_pages"
+          :color="strengthen ? undefined : 'primary'"
+          :outline="strengthen"
           :icon="symRoundedMenuBook"
           label="Open the lesson"
           :to="{ name: 'lesson', params }"
@@ -124,17 +132,14 @@
                   </q-item-label>
                 </q-item-section>
                 <q-item-section side>
+                  <span v-if="exercise.passed" class="text-positive">
+                    <q-icon :name="symRoundedCheck" size="xs" /> Passed
+                  </span>
                   <span
-                    v-if="exercise.last_score === null"
+                    v-else-if="!exercise.last_attempt_at"
                     class="text-secondary"
                   >
                     Not done
-                  </span>
-                  <span
-                    v-else-if="isPassed(exercise.last_score)"
-                    class="text-positive"
-                  >
-                    <q-icon :name="symRoundedCheck" size="xs" /> Passed
                   </span>
                   <span v-else class="text-negative">
                     <q-icon :name="symRoundedReplay" size="xs" /> Not passed
@@ -172,8 +177,7 @@ import { computed, ref, watch } from "vue";
 import { api, notifyError, type Schemas } from "@/api/client";
 import type { ThemeColor } from "@/colors";
 import { useLoad } from "@/composables/load";
-import { isPassed } from "@/session";
-import type { ConceptStatus } from "@/tree";
+import { STRENGTHEN, type ConceptStatus } from "@/tree";
 
 import ConceptSummary from "./ConceptSummary.vue";
 import DifficultyDots from "./DifficultyDots.vue";
@@ -185,6 +189,8 @@ const { subjectId, concept } = defineProps<{
   subjectId: number;
   concept: Schemas["ConceptNode"];
   status: ConceptStatus;
+  /** It is time to repeat the concept. */
+  strengthen: boolean;
   color: ThemeColor;
   /** The required concepts that the learner did not complete. */
   missing: Schemas["ConceptNode"][];

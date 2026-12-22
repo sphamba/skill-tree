@@ -2,6 +2,7 @@ import {
   symRoundedAdd,
   symRoundedCheck,
   symRoundedEdit,
+  symRoundedFitnessCenter,
   symRoundedLock,
   symRoundedPlayArrow,
   symRoundedQuestionMark,
@@ -35,6 +36,8 @@ export interface TreeConcept {
   passed?: number;
   /** The app could not write the lesson or the exercises. */
   failed?: boolean;
+  /** The learner completed the concept, and it is time to repeat it. */
+  strengthen?: boolean;
 }
 
 /** The first four are for learning, and the last three are for a draft. */
@@ -70,6 +73,12 @@ export const FAILED = {
   icon: symRoundedWarning
 };
 
+/** The mark of a completed concept that the learner must repeat now. */
+export const STRENGTHEN = {
+  label: "To strengthen",
+  icon: symRoundedFitnessCenter
+};
+
 export const isFilled = (status: ConceptStatus) =>
   status === "completed" || status === "existing" || status === "changed";
 
@@ -101,7 +110,8 @@ export function progressTree(tree: Schemas["SubjectTree"]) {
     status: statuses.get(concept.id)!,
     exercises: concept.exercises,
     passed: concept.exercises_passed,
-    failed: concept.content_state === "failed"
+    failed: concept.content_state === "failed",
+    strengthen: tree.to_strengthen.includes(concept.id)
   }));
   return { themes, concepts };
 }

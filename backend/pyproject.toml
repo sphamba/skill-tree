@@ -8,6 +8,7 @@ dependencies = [
     "alembic>=1.20.1",
     "docling[rapidocr]>=2.159.1",
     "fastapi>=0.168.4",
+    "fsrs>=6.3.4",
     "httpx2>=2.18.1",
     "numpy>=2.5.5",
     "openai>=3.74.1",

@@ -47,16 +47,18 @@ const tree = {
     }),
     concept(4, 2, "Matrix", { prerequisite_ids: [2] }),
     concept(5, 2, "Determinant", { parent_ids: [4] })
-  ]
+  ],
+  to_strengthen: [] as number[]
 };
 
-const exercise = (id: number, last_score: number | null) => ({
+const exercise = (id: number, passed: boolean, last_attempt_at?: string) => ({
   id,
   difficulty: id,
   answer_type: "open",
   text: "Question",
   choices: [],
-  last_score
+  passed,
+  last_attempt_at
 });
 
 const answers = {
@@ -82,7 +84,13 @@ const answers = {
       [`GET /api/concepts/${id}`, { ...tree.concepts[id - 1], references: [] }],
       [
         `GET /api/concepts/${id}/exercises`,
-        id === 3 ? [] : [exercise(1, 1), exercise(2, 0.4), exercise(3, null)]
+        id === 3
+          ? []
+          : [
+              exercise(1, true, "2026-03-01T10:00:00Z"),
+              exercise(2, false, "2026-03-01T10:00:00Z"),
+              exercise(3, false)
+            ]
       ],
       [`GET /api/concepts/${id}/lesson`, noLesson]
     ])
@@ -226,7 +234,8 @@ test("the browser history shows the tree of the other subject", async ({
     ],
     "GET /api/subjects/2/tree": {
       themes: [{ id: 5, title: "Life" }],
-      concepts: [concept(51, 5, "Cell")]
+      concepts: [concept(51, 5, "Cell")],
+      to_strengthen: []
     }
   });
   await page.goto("/subjects/1/tree");
@@ -272,6 +281,27 @@ test("a concept without its content has a mark, and a poll loads only the tree",
   expect(count("/api/concepts/4/lesson")).toBe(1);
 });
 
+test("a concept to strengthen has a mark, and its panel has the button", async ({
+  page
+}) => {
+  await mockApi(page, {
+    ...answers,
+    "GET /api/subjects/1/tree": { ...tree, to_strengthen: [1] }
+  });
+  await page.goto("/subjects/1/tree");
+  await expect(node(page, "Vector")).toHaveAccessibleName(
+    "Vector. Completed. To strengthen. 5 of 5 exercises passed"
+  );
+  await expect(page.getByLabel("Legend")).toContainText("To strengthen");
+  await node(page, "Vector").click();
+  const panel = page.getByRole("region", { name: "Vector" });
+  await expect(panel.getByText("To strengthen")).toBeVisible();
+  await expect(panel.getByRole("link", { name: "Strengthen" })).toHaveAttribute(
+    "href",
+    "/subjects/1/concepts/1/strengthen"
+  );
+});
+
 test("a page whose code does not load has a message and an action", async ({
   page
 }) => {
@@ -310,7 +340,7 @@ test("the mouse moves the tree and does not open a concept", async ({
 test("a subject without concepts leads to the references", async ({ page }) => {
   await mockApi(page, {
     ...answers,
-    "GET /api/subjects/1/tree": { themes: [], concepts: [] }
+    "GET /api/subjects/1/tree": { themes: [], concepts: [], to_strengthen: [] }
   });
   await page.goto("/subjects/1/tree");
   await expect(

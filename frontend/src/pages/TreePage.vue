@@ -197,6 +197,7 @@ watch(concept, value => {
     subjectId,
     concept: value,
     status: statuses.get(value.id)!,
+    strengthen: tree.to_strengthen.includes(value.id),
     color: themeColor(tree.themes.findIndex(({ id }) => id === value.theme_id)),
     missing: missingConcepts(tree, value)
   };

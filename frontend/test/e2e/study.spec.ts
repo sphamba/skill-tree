@@ -62,6 +62,7 @@ const answers = {
   "GET /api/ingestions": [ingestion],
   "GET /api/subjects/2/tree": {
     themes: [{ id: 1, title: "Theme 1" }],
+    to_strengthen: [],
     concepts: [concept(1, true, []), concept(2, false, [1])]
   }
 };
@@ -86,10 +87,42 @@ test("the learner finds a subject and continues with the next concept", async ({
   await expect(rows).toHaveCount(1);
   await rows.first().click();
   await expect(page).toHaveURL("/subjects/2");
+  await page.getByRole("link", { name: "Continue: Concept 2" }).hover();
+  await expect(page.getByText("to strengthen")).toBeHidden();
   await page.getByRole("link", { name: "Continue: Concept 2" }).click();
   await expect(page).toHaveURL("/subjects/2/concepts/2/lesson");
   await page.goBack();
   await expect(page).toHaveURL("/subjects/2");
+});
+
+test("the learner strengthens the most urgent concept", async ({ page }) => {
+  const concepts = [concept(1, true, []), concept(2, true, [1])];
+  const themes = [{ id: 1, title: "Theme 1" }];
+  await mockApi(page, {
+    ...answers,
+    "GET /api/subjects/2/tree": {
+      themes,
+      concepts: [...concepts, concept(3, false, [1])],
+      to_strengthen: [2, 1]
+    },
+    "GET /api/subjects/3/tree": { themes, concepts, to_strengthen: [1] }
+  });
+  await page.goto("/subjects/2");
+  await expect(
+    page.getByRole("link", { name: "Continue: Concept 3" })
+  ).toHaveClass(/bg-primary/);
+  await expect(page.getByText("2 concepts to strengthen")).toBeVisible();
+  const strengthen = page.getByRole("link", { name: "Strengthen: Concept" });
+  await expect(strengthen).toHaveText(/Concept 2/);
+  await expect(strengthen).toHaveAttribute(
+    "href",
+    "/subjects/2/concepts/2/strengthen"
+  );
+  await expect(strengthen).not.toHaveClass(/bg-primary/);
+
+  await page.goto("/subjects/3");
+  await expect(page.getByText("1 concept to strengthen")).toBeVisible();
+  await expect(strengthen).toHaveClass(/bg-primary/);
 });
 
 test("long theme names leave no gap below the themes", async ({ page }) => {

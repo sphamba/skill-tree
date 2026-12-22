@@ -85,5 +85,5 @@ export function sampleTree(
       new_information: false
     });
   }
-  return { themes, concepts };
+  return { themes, concepts, to_strengthen: [] };
 }

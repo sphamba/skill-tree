@@ -68,8 +68,8 @@ The app generates custom lessons and exercises from the documents of the user, f
 
 ## Learning
 
-- [ ] Spaced repetition: frequent reviews at first, then less frequent
-- [ ] Calculate the next review from the date, score and confidence of the completions
+- [x] Spaced repetition: completed concepts come back often at first, then less often
+- [x] Calculate the next date from the date, score and confidence of the completions
 - [x] Decide when a concept is complete
 
 ## Application
