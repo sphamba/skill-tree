@@ -16,7 +16,7 @@ from tempfile import TemporaryDirectory
 
 from api.config import ConfigurationError, get_settings
 
-TIMEOUT = 10  # seconds
+TIMEOUT = 60  # seconds
 MAX_MEMORY = 1024**3
 MAX_OUTPUT = 64 * 1024
 MAX_FILE_SIZE = 1024**2
