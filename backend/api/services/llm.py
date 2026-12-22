@@ -4,7 +4,13 @@ import re
 from collections.abc import AsyncIterable, Callable, Iterable, Iterator
 from typing import Annotated, Literal, cast
 
-from openai import APIError, RateLimitError, omit
+from openai import (
+    APIError,
+    BadRequestError,
+    RateLimitError,
+    UnprocessableEntityError,
+    omit,
+)
 from openai.types.chat import ChatCompletionChunk, ChatCompletionMessageParam
 from openai.types.chat.completion_create_params import ResponseFormat
 from openai.types.shared_params import ReasoningEffort
@@ -50,6 +56,8 @@ async def complete(
     max_retries, rounds, streams = (
         (2, 1, 1) if role == "scorer" else (MAX_RETRIES, BUSY_ROUNDS, STREAM_ATTEMPTS)
     )
+    # The same answer of a learner must get the same score.
+    temperature = 0 if role == "scorer" else omit
     async with openai_client(endpoint, api_key, max_retries) as client:
         while True:
             try:
@@ -60,9 +68,16 @@ async def complete(
                     messages=messages,
                     reasoning_effort=cast(ReasoningEffort, effort) if effort else omit,
                     response_format=response_format or omit,
+                    temperature=temperature,
                     stream=True,
                     stream_options={"include_usage": True},
                 )
+            except (BadRequestError, UnprocessableEntityError) as error:
+                # Some models accept only their default temperature.
+                if temperature is omit or "temperature" not in str(error):
+                    raise
+                temperature = omit
+                continue
             except RateLimitError:
                 rounds -= 1
                 if not rounds:

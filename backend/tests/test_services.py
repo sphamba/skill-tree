@@ -239,6 +239,33 @@ async def test_busy_llm_service(
     assert len(requests) == calls
 
 
+@pytest.mark.parametrize(
+    ("role", "refused", "temperatures"),
+    [("reader", False, [None]), ("scorer", False, [0]), ("scorer", True, [0, None])],
+)
+async def test_temperature(
+    monkeypatch: pytest.MonkeyPatch,
+    role: llm.Role,
+    refused: bool,
+    temperatures: list[int | None],
+) -> None:
+    monkeypatch.setenv("LLM_ENDPOINT", "http://llm.test/v1")
+    monkeypatch.setenv("LLM_MODEL", "test-model")
+    received = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        body = json.loads(request.content)
+        received.append(body.get("temperature"))
+        if refused and "temperature" in body:
+            message = "Unsupported value: 'temperature' does not support 0."
+            return httpx2.Response(400, json={"error": {"message": message}})
+        return httpx2.Response(200, content=completion("Hello"))
+
+    mock_network(monkeypatch, handler)
+    assert await complete([{"role": "user", "content": "Hi"}], role=role) == "Hello"
+    assert received == temperatures
+
+
 class CutStream(httpx2.AsyncByteStream):
     async def __aiter__(self) -> AsyncIterator[bytes]:
         yield completion("Hel").partition(b"\n\n")[0] + b"\n\n"
