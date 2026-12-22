@@ -36,7 +36,7 @@ If the system asks for reduced motion, only fades of 150 ms or less stay. The ap
 
 ### What does not move
 
-- The header and the footer stay in their place when the page changes. A page must not get a `transform`, because its fixed header and footer would move with it.
+- The header and the footer stay in their place when the page changes. The old ones cover the old page until it is away, then they fade. A page must not get a `transform`, because its fixed header and footer would move with it.
 - The focus, the texts for screen readers and the scroll position do not wait for an animation.
 
 ## Consequences

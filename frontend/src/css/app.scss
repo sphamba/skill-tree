@@ -836,9 +836,10 @@ p:last-child {
   animation-name: slide-out-back;
 }
 
+/* The old header and footer hide the old page below them until it is away. */
 ::view-transition-old(header),
 ::view-transition-old(footer) {
-  animation: fade-out var(--leave-time) both;
+  animation: fade-out var(--leave-time) var(--leave-time) both;
 }
 
 @keyframes slide-out {
