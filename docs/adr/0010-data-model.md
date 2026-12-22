@@ -46,8 +46,8 @@ erDiagram
 
 - Each [lesson](0017-lessons.md) page has a short Markdown text and exactly one illustration. The source of a diagram is an [SVG drawing](0014-drawings.md).
 - A text links to a concept with its id, for example `[derivative](concept:42)`.
-- An exercise has an answer type (multiple choice or open) and an origin (fixed, script or prompt). A prompt recipe also contains one computed question, which the no-LLM mode uses.
-- Illustrations and exercises are JSON. The column type `ValidatedJSON` validates them with Pydantic on each write and read. The JSON contains the discriminators `type`, `answer_type` and `origin`, and PostgreSQL generated columns expose them for queries.
+- An exercise has an answer type (multiple choice or open), a first variant, and a present [variant](0022-exercise-variants.md). It can have a script that makes the variants.
+- Illustrations and exercises are JSON. The column type `ValidatedJSON` validates them with Pydantic on each write and read. The JSON contains the discriminators `type` and `answer_type`, and PostgreSQL generated columns expose them for queries.
 
 ### References
 
@@ -62,7 +62,7 @@ erDiagram
 - An exercise attempt stores the score, the confidence and the "I don't know" marker separately.
 - The answer is not stored, because the progress needs only the result. The browser has the text and the drawing, and shows them with the feedback.
 - An exercise is passed if one of its attempts has a score of 0.8 or more. A later failure does not change this, so a completed concept stays completed. It only comes back sooner. See [0020](0020-repetition.md).
-- A concept is completed if it has one or more exercises and all are passed. Script exercises do not count, because the app cannot run them yet. `api/services/completions.py` contains these rules, and the API returns the result.
+- A concept is completed if it has one or more exercises and all are passed. `api/services/completions.py` contains these rules, and the API returns the result.
 
 ### Scoring
 
@@ -72,7 +72,7 @@ erDiagram
 | Text, drawing, or both | From 0 to 1, with a short feedback in the language of the subject | LLM, with the reference answer |
 | "I don't know" | 0 | Backend |
 
-- The API returns an exercise without its solution. The response to an attempt contains the solution and the references of the exercise, because the source passages can show the solution.
+- The API returns an exercise without its solution and its script. The response to an attempt contains the solution and the references of the exercise, because the source passages can show the solution.
 - The LLM gets the text of the learner as data in a JSON object, and the drawing as an image. It must not follow instructions in them.
 - The feedback to a drawing starts with what the LLM read, so that the learner can see a reading error. A part that the LLM cannot read gets no score.
 - A drawing is a base64 field of the JSON request, because the drawings are small and one request format is then sufficient for all answers.
@@ -85,7 +85,8 @@ erDiagram
 ### Exercise sessions
 
 - A session contains the exercises of a concept that are not passed. If all are passed, it contains all of them, so that the learner can practice again.
-- An exercise that is not passed goes to the end of the session, until the learner passes it or stops.
+- An exercise that is not passed goes to the end of the session, until the learner passes it or stops. It comes back with a new variant if one is ready. The question never changes while the learner reads or answers it.
+- The result shows the questions that the learner answered.
 - The result shows the average score of the first tries, because the learner saw the solution before the next tries.
 - The browser keeps the session. The API saves each attempt immediately, so a new session continues with the exercises that are not passed.
 - The tree shows a concept as locked while the learner misses a concept that it needs. The learner can open it, and the page shows what to learn first.

@@ -70,7 +70,7 @@ flowchart LR
 - A report can be wrong. The writer gets the present content, the report and the passages, and first writes a finding. If it finds no error, the content does not change, and the app tells the learner. The backend logs the finding.
 - The correction of a lesson contains only the pages with the error. The other pages keep their ids and their diagrams. An unchanged illustration description keeps the diagram. The report contains the page that the learner read. The API refuses it if the lesson changed after that.
 - `concept.new_information` stays, because a correction does not use the new passages for the full lesson.
-- The correction of an exercise keeps the difficulty and the answer type. The corrected exercise is a new row, and the deletion of the old row deletes its attempts, because their scores are for a different question.
+- The correction of an exercise keeps the difficulty, the answer type and the attempts. It corrects the cause of the error, and then the exercise gets a new [variant](0022-exercise-variants.md#reports-of-errors).
 - `exercise.report` contains the report until the work is done, and `exercise.report_error` the reason of a failure. A failure keeps the old exercise. After a restart, the app continues the open reports. The API refuses a second report during the work.
 
 ### Replacement

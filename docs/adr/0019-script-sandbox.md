@@ -2,11 +2,7 @@
 
 ## Context
 
-An LLM writes Python scripts that make exercise questions. It writes them from the documents of the user, so a malicious document can cause a harmful script. The app must run a script without danger for the files, the keys and the computer of the user.
-
-## Status
-
-The sandbox exists. No exercise uses it yet.
+An LLM writes Python scripts that make [variants of exercises](0022-exercise-variants.md). It writes them from the documents of the user, so a malicious document can cause a harmful script. The app must run a script without danger for the files, the keys and the computer of the user.
 
 ## Decision
 
@@ -58,7 +54,7 @@ The app stops all processes of the script at the end, at a limit, and when its t
 
 - A script with sympy needs approximately 0.4 seconds, and one without packages 0.02 seconds. The check needs approximately 0.6 seconds, and 2 seconds after an update of sympy, because it writes the bytecode of the packages. The sandbox cannot write it.
 - The sandbox does not protect against an error in the kernel, in bubblewrap or in `sandbox-exec`.
-- A script can use one processor core and 1 GiB for 1 minute. The app does not limit the number of scripts at the same time.
+- A script can use one processor core and 1 GiB for 1 minute. Thus, a maximum of two scripts run at the same time. The others wait, and their time starts after the wait.
 - The sandbox does not examine the output. The code that uses it must treat the output as text from an unknown source.
 - Without the sandbox, a script can read and change all files of the user, use the network, and stop the app. If the app also runs as root, a script can start processes that continue after its end.
 - On macOS, memory has no limit, because macOS refuses this limit. Apple marks `sandbox-exec` as deprecated. The profile is not tested on macOS. If it does not work, scripts do not run.

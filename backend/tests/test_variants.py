@@ -397,7 +397,8 @@ def test_migration_keeps_the_exercises() -> None:
             INSERT INTO subject (title, description, language)
             VALUES ('S', '', 'English') RETURNING id
         ), t AS (
-            INSERT INTO theme (subject_id, title, position) SELECT id, 'T', 0 FROM s RETURNING id
+            INSERT INTO theme (subject_id, title, position)
+            SELECT id, 'T', 0 FROM s RETURNING id
         ), c AS (
             INSERT INTO concept
                 (theme_id, title, description, from_sources, new_information)

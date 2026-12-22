@@ -53,9 +53,9 @@ The app generates custom lessons and exercises from the documents of the user, f
 ## Exercises
 
 - [x] Generate five exercises for each concept: multiple-choice and open questions
-- [x] [Python sandbox](docs/adr/0019-script-sandbox.md) for script recipes
-- [ ] Script recipes that change numerical or symbolic (sympy) questions and answers
-- [ ] Prompt recipes that make an LLM generate the question and answers
+- [x] [Python sandbox](docs/adr/0019-script-sandbox.md) for the scripts of the exercises
+- [x] [Variants](docs/adr/0022-exercise-variants.md) from a script, for numerical or symbolic (sympy) questions and answers
+- [x] Variants that an LLM writes, for all other exercises
 - [ ] LLM mode
 - [ ] No-LLM mode, with multiple-choice questions only: fixed, from a script, or the computed question of a prompt recipe
 - [x] "I don't know" answer for all exercises

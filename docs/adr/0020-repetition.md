@@ -62,6 +62,6 @@ The table shows the days until the next date, if the learner does each session o
 
 - A change of the rules or of the FSRS parameters applies to all old attempts.
 - Old attempts count, so some concepts can be due immediately.
-- The correction of an exercise deletes its attempts. The concept is not due until the learner passes the new exercise. The other attempts still count.
+- The attempts stay after the correction of an exercise, so an attempt with a wrong question also counts.
 - The time to read a tree increases with the number of attempts in the subject.
 - If the time zone of the computer changes, a date can move by one day.
