@@ -28,3 +28,4 @@ Each file records one decision and its reasons. The records always describe the 
 | [0014](0014-drawings.md) | SVG drawings and icons |
 | [0015](0015-frontend-style.md) | Frontend style |
 | [0016](0016-markdown-and-equations.md) | Markdown and equations |
+| [0018](0018-skill-tree-display.md) | Skill tree display |

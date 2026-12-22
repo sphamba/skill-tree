@@ -28,10 +28,9 @@ The app generates custom lessons and exercises from the documents of the user, f
 - [ ] Pages in the app to follow, condense, approve and reject an ingestion
 - [x] Calculate the embedding of each concept from "title: description"
 - [x] Generate icons for subjects, themes and concepts
-- [ ] Show the concepts as a graph or tree
-- [ ] Decide on the display: a path (as in Duolingo), a skill tree, or both
+- [x] Show the concepts as a tree
 - [ ] Propose a learning order from the selected documents
-- [ ] Show the skill level of each concept
+- [x] Show the progress of each concept
 - [ ] Find a concept in a list of all concepts
 - [ ] Show the parents and children of a concept in its panel, if the tree is not sufficient
 - [ ] Show which concepts were merged or removed when a draft is condensed

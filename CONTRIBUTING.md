@@ -72,6 +72,7 @@ Run `make` in the root to see all commands. `backend/Makefile` and `frontend/Mak
 - Use the color variables of `app.scss`, so that dark mode works. A `theme-1` to `theme-5` class gives the color of a theme. Get it from `themeClass()`.
 - Show text from an LLM or a document with `MarkdownText`. Do not use `v-html` for it.
 - Show sources with `ReferenceList`. It opens the page with the highlighted text.
+- Show concepts and their links with `SkillTree`. Its props are the lists of `src/tree.ts`. See [0018](docs/adr/0018-skill-tree-display.md).
 - Import icons from `@quasar/extras/material-symbols-rounded`.
 - Each page starts with `AppHeader`. Examine each page at a width of 360 px, in light and dark mode, and with the keyboard only.
 - Browser tests use `mockApi()`, so that they do not change the database.
