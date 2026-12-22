@@ -384,7 +384,7 @@ p:last-child {
 
   &--horizontal > .q-stepper__nav,
   &__step-inner--horizontal,
-  &__tab--horizontal {
+  &__header &__tab--horizontal {
     padding-right: 4px;
     padding-left: 4px;
   }

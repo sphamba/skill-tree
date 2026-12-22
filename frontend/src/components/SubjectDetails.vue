@@ -1,5 +1,5 @@
 <template>
-  <div class="column gap-lg">
+  <div class="column no-wrap gap-lg">
     <header v-if="$q.screen.gt.sm" class="row no-wrap items-center">
       <app-icon :item="subject" :class="subjectClass(subject)" size="64px" />
       <div class="col q-ml-md">

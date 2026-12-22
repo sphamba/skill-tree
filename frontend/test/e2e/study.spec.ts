@@ -88,6 +88,30 @@ test("the learner finds a subject and continues with the next concept", async ({
   await expect(page).toHaveURL("/subjects/2");
 });
 
+test("long theme names leave no gap below the themes", async ({ page }) => {
+  const [first] = subject(2, "Linear algebra", [[4, 1]]).themes;
+  await mockApi(page, {
+    ...answers,
+    "GET /api/subjects": [
+      {
+        ...subject(2, "Linear algebra", []),
+        themes: [{ ...first, title: "Vectors and linear transformations" }]
+      }
+    ]
+  });
+  await page.goto("/subjects/2");
+  const themes = page.locator("section", {
+    has: page.getByRole("heading", { name: /^Themes:/ })
+  });
+  await expect(themes).toBeVisible();
+  const gap = await themes.evaluate(
+    section =>
+      section.getBoundingClientRect().bottom -
+      section.lastElementChild!.getBoundingClientRect().bottom
+  );
+  expect(gap).toBeLessThan(1);
+});
+
 test("the status of an ingestion follows the server and opens its page", async ({
   page
 }) => {
@@ -155,6 +179,16 @@ test("a new subject starts with the first step after a reload", async ({
 
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 360, height: 740 } });
+
+  test("the steps of a new subject are on one line", async ({ page }) => {
+    await mockApi(page, answers);
+    await page.goto("/subjects/new");
+    const first = await page
+      .getByText("Subject", { exact: true })
+      .boundingBox();
+    const last = await page.getByText("Start", { exact: true }).boundingBox();
+    expect(last?.y).toBe(first?.y);
+  });
 
   test("a tap opens and closes the details below the row", async ({ page }) => {
     await mockApi(page, answers);
