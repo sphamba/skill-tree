@@ -84,6 +84,31 @@ test("the missing concepts are from the sources and not completed", () => {
   expect(missingConcepts(all, last).map(({ id }) => id)).toEqual([2, 4]);
 });
 
+test("a completed requirement shows that the learner knows what it needs", () => {
+  const all = tree(
+    concept(1),
+    concept(2, { parent_ids: [1] }),
+    concept(3, { theme_id: 2, prerequisite_ids: [2], completed: true }),
+    concept(4, { parent_ids: [2], prerequisite_ids: [3] }),
+    concept(5, { parent_ids: [1], prerequisite_ids: [3] }),
+    concept(6, { parent_ids: [2] }),
+    concept(7, { parent_ids: [4], prerequisite_ids: [3] })
+  );
+  expect([...conceptStatuses(all)]).toEqual([
+    [1, "available"],
+    [2, "locked"],
+    [3, "completed"],
+    [4, "available"],
+    [5, "available"],
+    [6, "locked"],
+    [7, "locked"]
+  ]);
+  const missing = all.concepts.map(item =>
+    missingConcepts(all, item).map(({ id }) => id)
+  );
+  expect(missing).toEqual([[], [1], [2], [], [], [2], [4]]);
+});
+
 test("each concept has a status", () => {
   const all = tree(
     concept(1, { completed: true }),

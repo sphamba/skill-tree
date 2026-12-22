@@ -87,7 +87,8 @@ erDiagram
 - An exercise that is not passed goes to the end of the session, until the learner passes it or stops.
 - The result shows the average score of the first tries, because the learner saw the solution before the next tries.
 - The browser keeps the session. The API saves each attempt immediately, so a new session continues with the exercises that are not passed.
-- A concept with missing prerequisites is not blocked. The page shows what to learn first.
+- The tree shows a concept as locked while the learner misses a concept that it needs. The learner can open it, and the page shows what to learn first.
+- A concept that is not completed does not lock a concept if another completed requirement needs it, directly or through more steps. The completed requirement shows that the learner knows it. For example, B needs A, C needs B, and D needs B and C. If only C is completed, D is available and B stays locked.
 - A concept without a source has the status "outside" until it has exercises. Then the learner can do it, and it can be the next concept. It never blocks other concepts, because a request for its content must not lock a concept that was available.
 
 ## Consequences

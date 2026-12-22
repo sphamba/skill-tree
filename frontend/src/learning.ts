@@ -34,21 +34,50 @@ export const isCounted = ({ from_sources, exercises }: Concept) =>
 const isBlocking = ({ from_sources, completed }: Concept) =>
   from_sources && !completed;
 
+const requiredIds = ({ parent_ids, prerequisite_ids }: Concept) => [
+  ...parent_ids,
+  ...prerequisite_ids
+];
+
+/** Finds the concepts of `missingConcepts` for each concept of a tree. */
+function missingFinder({ concepts }: Tree) {
+  const byId = new Map(concepts.map(concept => [concept.id, concept]));
+  return (concept: Concept): Concept[] => {
+    const required = requiredIds(concept).flatMap(id => byId.get(id) ?? []);
+    if (!required.some(isBlocking)) return [];
+    const known = new Set<number>();
+    const waiting = required
+      .filter(({ completed }) => completed)
+      .flatMap(requiredIds);
+    for (let id = waiting.pop(); id !== undefined; id = waiting.pop()) {
+      if (known.has(id)) continue;
+      known.add(id);
+      waiting.push(...requiredIds(byId.get(id)!));
+    }
+    return required.filter(item => isBlocking(item) && !known.has(item.id));
+  };
+}
+
+/**
+ * The concepts from the sources to complete before this one. A concept that a completed
+ * requirement needs, directly or through other concepts, is not missing: the learner
+ * showed that they know it.
+ */
+export const missingConcepts = (tree: Tree, concept: Concept) =>
+  missingFinder(tree)(concept);
+
 /**
  * The concepts that the learner can start: not completed, with content, and without
- * a required concept that blocks them.
+ * missing concepts.
  */
-export function availableConcepts({ themes, concepts }: Tree): Concept[] {
-  const blocking = new Set(concepts.filter(isBlocking).map(({ id }) => id));
+export function availableConcepts(tree: Tree): Concept[] {
+  const missing = missingFinder(tree);
+  const { themes, concepts } = tree;
   const themeOrder = themes.map(theme => theme.id);
   return concepts
     .filter(
       concept =>
-        isCounted(concept) &&
-        !concept.completed &&
-        ![...concept.parent_ids, ...concept.prerequisite_ids].some(required =>
-          blocking.has(required)
-        )
+        isCounted(concept) && !concept.completed && !missing(concept).length
     )
     .sort(
       (a, b) =>
@@ -77,14 +106,3 @@ export function conceptStatuses(tree: Tree) {
 /** The concept to learn next, or undefined if the subject is complete or empty. */
 export const nextConcept = (tree: Tree): Concept | undefined =>
   availableConcepts(tree)[0];
-
-/** The concepts from the sources to complete before this one. */
-export const missingConcepts = (
-  { concepts }: Tree,
-  { parent_ids, prerequisite_ids }: Concept
-) =>
-  concepts.filter(
-    concept =>
-      isBlocking(concept) &&
-      (parent_ids.includes(concept.id) || prerequisite_ids.includes(concept.id))
-  );
