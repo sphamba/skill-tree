@@ -105,11 +105,11 @@ async def _save_attempt(session: AsyncSession, attempt: Completion) -> Completio
     if attempt.answer:
         drawing_paths.discard(attempt.answer.drawing_path)
     for path in drawing_paths:
-        await _delete_file(path)
+        await delete_file(path)
     return attempt
 
 
-async def _delete_file(stored_path: str) -> None:
+async def delete_file(stored_path: str) -> None:
     path = get_settings().storage_dir / stored_path
     try:
         await asyncio.to_thread(path.unlink, missing_ok=True)

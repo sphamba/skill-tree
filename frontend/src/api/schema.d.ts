@@ -334,13 +334,18 @@ export interface components {
     schemas: {
         /**
          * AttemptInput
-         * @description Selected choices, a text, or "I don't know".
+         * @description Selected choices, "I don't know", or a text and/or a drawing.
          */
         AttemptInput: {
             /** Selected Choices */
             selected_choices?: number[] | null;
             /** Text */
             text?: string | null;
+            /**
+             * Drawing
+             * @description A PNG image in base64, without a `data:` prefix. Each side has a maximum of 2048 pixels. Draw dark lines, also in dark mode: the scorer sees the drawing on a white background. An empty drawing does not count as an answer.
+             */
+            drawing?: string | null;
             /**
              * Dont Know
              * @default false
@@ -1156,6 +1161,13 @@ export interface operations {
             };
             /** @description The exercise does not exist, or it cannot run. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is larger than 3 MiB. */
+            413: {
                 headers: {
                     [name: string]: unknown;
                 };

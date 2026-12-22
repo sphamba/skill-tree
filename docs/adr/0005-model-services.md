@@ -16,7 +16,7 @@ The application must work with different model providers, hosted or local.
   | Orchestrator | Builds the skill tree from the page results | `ORCHESTRATOR_*` |
   | Writer | Writes concept descriptions and exercises | `WRITER_*` |
   | Recipe | Makes questions from exercise recipes. No code uses it yet. | `RECIPE_*` |
-  | Scorer | Scores the text answers of a learner | `SCORER_*` |
+  | Scorer | Scores the texts and drawings of a learner | `SCORER_*` |
 
 - Each role has its own optional endpoint, API key, model and effort. A variable without a value uses the `LLM_*` value.
 - `LLM_API_KEY` is only for `LLM_ENDPOINT`. If a role has its own endpoint, the application sends only the key of the role.
@@ -29,6 +29,6 @@ The application must work with different model providers, hosted or local.
 
 - Contributors can start the application without a model provider.
 - The embedding model must return 4096 dimensions. A different size needs a code change and a migration.
-- The reader, and the correction of drawings and handwritten answers, need an LLM that accepts images.
+- The reader and the scorer need an LLM that accepts images.
 - If `LLM_EFFORT` has a value, a role cannot omit the effort. It can only use a different value.
 - A reranker with a different format, such as Hugging Face TEI, needs a code change.

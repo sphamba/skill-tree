@@ -1,19 +1,33 @@
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, status
-from pydantic import BaseModel, Field, StringConstraints, model_validator
+from pydantic import (
+    Base64Bytes,
+    BaseModel,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 from sqlmodel import select
 
 from api.db import SessionDep
 from api.models import Answer, Concept, Exercise, Subject, Theme
 from api.models.exercise import MultipleChoiceQuestion, Question, ScriptExercise
 from api.models.types import Fraction
-from api.services.completions import record_attempt, record_dont_know
+from api.services.answer_drawings import (
+    MAX_SIDE,
+    DrawingError,
+    read_drawing,
+    store_drawing,
+)
+from api.services.completions import delete_file, record_attempt, record_dont_know
 from api.services.llm import InvalidAnswerError
 from api.services.references import Reference, load_references
-from api.services.scoring import score_text
+from api.services.scoring import score_answer
 
 router = APIRouter(prefix="/exercises", tags=["exercises"])
+
+MAX_BODY_SIZE = 3 * 1024 * 1024
 
 # PostgreSQL cannot store the character U+0000.
 AnswerText = Annotated[
@@ -25,26 +39,37 @@ AnswerText = Annotated[
 
 
 class AttemptInput(BaseModel):
-    """Selected choices, a text, or "I don't know"."""
+    """Selected choices, "I don't know", or a text and/or a drawing."""
 
     selected_choices: Annotated[set[int], Field(min_length=1)] | None = None
     text: AnswerText | None = None
+    drawing: Annotated[
+        Base64Bytes | None,
+        Field(
+            description="A PNG image in base64, without a `data:` prefix. Each side "
+            f"has a maximum of {MAX_SIDE} pixels. Draw dark lines, also in dark mode: "
+            "the scorer sees the drawing on a white background. An empty drawing does "
+            "not count as an answer."
+        ),
+    ] = None
     dont_know: bool = False
     confidence: Fraction = 1
     """Not used with "I don't know"."""
 
     @model_validator(mode="after")
     def check_one_answer(self) -> AttemptInput:
-        given = (self.selected_choices is not None, self.text is not None)
-        if sum((*given, self.dont_know)) != 1:
-            raise ValueError("Give selected_choices, text or dont_know.")
+        is_open = self.text is not None or self.drawing is not None
+        if (self.selected_choices is not None) + is_open + self.dont_know != 1:
+            raise ValueError(
+                "Give selected_choices, dont_know, or a text and/or a drawing."
+            )
         return self
 
 
 class AttemptResult(BaseModel):
     score: float
     feedback: str | None
-    """Only for a text."""
+    """Only for an open answer."""
     solution: Question
     references: list[Reference]
     """The source passages of the exercise."""
@@ -53,8 +78,10 @@ class AttemptResult(BaseModel):
 @router.post(
     "/{exercise_id}/attempts",
     status_code=status.HTTP_201_CREATED,
+    max_body_size=MAX_BODY_SIZE,
     responses={
         404: {"description": "The exercise does not exist, or it cannot run."},
+        413: {"description": "The request is larger than 3 MiB."},
         502: {"description": "The LLM gave no valid score."},
         503: {"description": "The LLM is not available."},
     },
@@ -94,20 +121,32 @@ async def create_attempt(
         score, feedback = float(data.selected_choices == correct), None
         answer = Answer(selected_choices=tuple(sorted(data.selected_choices)))
     else:
-        if data.text is None:
-            raise HTTPException(422, "This question needs a text.")
+        if data.selected_choices is not None:
+            raise HTTPException(422, "This question needs a text or a drawing.")
         # The LLM call can be long. This ends the transaction and frees the connection.
         await session.commit()
         try:
-            result = await score_text(question, data.text, language)
+            drawing = data.drawing and await read_drawing(data.drawing)
+        except DrawingError as error:
+            raise HTTPException(422, str(error)) from error
+        if data.text is None and not drawing:
+            raise HTTPException(422, "The drawing is empty.")
+        try:
+            result = await score_answer(question, data.text, drawing, language)
         except InvalidAnswerError as error:
             raise HTTPException(502, "The LLM gave no valid score.") from error
         score, feedback = result.score, result.feedback
-        answer = Answer(text=data.text)
+        drawing_path = await store_drawing(drawing) if drawing else None
+        answer = Answer(text=data.text, drawing_path=drawing_path)
 
-    await record_attempt(
-        session, exercise_id, score=score, confidence=data.confidence, answer=answer
-    )
+    try:
+        await record_attempt(
+            session, exercise_id, score=score, confidence=data.confidence, answer=answer
+        )
+    except BaseException:
+        if answer.drawing_path:
+            await delete_file(answer.drawing_path)
+        raise
     return AttemptResult(
         score=score, feedback=feedback, solution=question, references=references
     )

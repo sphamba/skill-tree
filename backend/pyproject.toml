@@ -11,6 +11,7 @@ dependencies = [
     "httpx2>=2.18.1",
     "openai>=3.74.1",
     "pgvector>=0.5.1",
+    "pillow>=13.0.0",
     "psycopg[binary]>=3.3.10",
     "pydantic-settings>=2.16.4",
     "python-multipart>=0.0.37",
