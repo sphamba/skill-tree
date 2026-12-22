@@ -1,0 +1,75 @@
+import { expect, test } from "vitest";
+
+import {
+  availableConcepts,
+  nextConcept,
+  subjectProgress,
+  themeClass
+} from "@/learning";
+
+type Tree = Parameters<typeof nextConcept>[0];
+type Concept = Tree["concepts"][number];
+
+const concept = (id: number, changes: Partial<Concept> = {}) =>
+  ({
+    id,
+    theme_id: 1,
+    title: `Concept ${id}`,
+    from_sources: true,
+    completed: false,
+    parent_ids: [],
+    prerequisite_ids: [],
+    ...changes
+  }) as unknown as Concept;
+
+const tree = (...concepts: Concept[]) =>
+  ({ themes: [{ id: 2 }, { id: 1 }], concepts }) as unknown as Tree;
+
+const available = (...concepts: Concept[]) =>
+  availableConcepts(tree(...concepts)).map(({ id }) => id);
+
+test("a concept needs its parents and its prerequisites from other themes", () => {
+  expect(
+    available(
+      concept(1, { completed: true }),
+      concept(2, { parent_ids: [1] }),
+      concept(3, { parent_ids: [1, 2] }),
+      concept(4, { theme_id: 2, prerequisite_ids: [2] }),
+      concept(5, { theme_id: 2, prerequisite_ids: [1] })
+    )
+  ).toEqual([5, 2]);
+});
+
+test("a concept outside the sources is not proposed and does not block", () => {
+  expect(
+    available(
+      concept(1, { from_sources: false }),
+      concept(2, { parent_ids: [1] })
+    )
+  ).toEqual([2]);
+});
+
+test("the next concept follows the order of the themes", () => {
+  expect(nextConcept(tree(concept(1), concept(2, { theme_id: 2 })))?.id).toBe(
+    2
+  );
+  expect(nextConcept(tree(concept(1, { completed: true })))).toBeUndefined();
+  expect(nextConcept(tree())).toBeUndefined();
+});
+
+test("the progress of a subject is the sum of its themes", () => {
+  const themes = [
+    { concepts: 6, concepts_completed: 3 },
+    { concepts: 2, concepts_completed: 1 }
+  ] as Parameters<typeof subjectProgress>[0]["themes"];
+  expect(subjectProgress({ themes })).toEqual({
+    concepts: 8,
+    completed: 4,
+    ratio: 0.5
+  });
+  expect(subjectProgress({ themes: [] }).ratio).toBe(0);
+});
+
+test("the colors start again after the last one", () => {
+  expect([0, 4, 5].map(themeClass)).toEqual(["theme-1", "theme-5", "theme-1"]);
+});
