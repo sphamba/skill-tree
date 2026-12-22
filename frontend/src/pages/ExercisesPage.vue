@@ -53,7 +53,7 @@
         />
       </div>
 
-      <div v-else class="content q-pb-lg">
+      <div v-else class="content q-pt-sm q-pb-lg">
         <exercise-steps
           class="q-mb-md"
           :states="
