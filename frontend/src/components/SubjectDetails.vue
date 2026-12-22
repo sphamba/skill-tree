@@ -83,26 +83,23 @@
           Themes: {{ progress.completed }} of {{ progress.concepts }} concepts
           completed
         </h3>
-        <ul class="q-pa-none q-ma-none">
+        <ul class="themes q-pa-none q-ma-none">
           <li
             v-for="(theme, position) in subject.themes"
             :key="theme.id"
-            class="row no-wrap items-center q-py-sm"
+            class="items-center q-py-sm"
             :style="themeColor(position)"
           >
-            <span
-              class="col-6 col-md-4 text-theme text-weight-medium break-word"
-            >
+            <span class="text-theme text-weight-medium break-word">
               {{ theme.title }}
             </span>
             <q-linear-progress
-              class="col q-mx-md"
               :value="
                 theme.concepts ? theme.concepts_completed / theme.concepts : 0
               "
               :aria-label="theme.title"
             />
-            <span class="text-body2">
+            <span class="text-body2 text-right">
               {{ theme.concepts_completed }} of {{ theme.concepts }}
             </span>
           </li>
@@ -197,3 +194,21 @@ const {
 const next = computed(() => tree.value && nextConcept(tree.value));
 onMounted(load);
 </script>
+
+<style scoped lang="scss">
+.themes {
+  display: grid;
+  grid-template-columns: 50% 1fr auto;
+  column-gap: 16px;
+
+  @media (min-width: $breakpoint-md-min) {
+    grid-template-columns: 33% 1fr auto;
+  }
+
+  li {
+    display: grid;
+    grid-template-columns: subgrid;
+    grid-column: 1 / -1;
+  }
+}
+</style>
