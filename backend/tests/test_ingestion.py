@@ -703,6 +703,32 @@ async def test_service_error_keeps_the_written_descriptions(
     assert descriptions == ["Final Set.", "Final Map."]
 
 
+async def test_descriptions_get_one_glossary(
+    model: FakeModel, ids: tuple[int, int]
+) -> None:
+    async with new_session() as session:
+        theme = Theme(subject_id=ids[0], title="Old")
+        session.add(theme)
+        await session.flush()
+        old = Concept(theme_id=theme.id or 0, title="Group", description="A. B")
+        session.add(old)
+        await session.commit()
+    prompts = []
+
+    def keep(kind: str, prompt: str) -> dict[str, Any]:
+        if kind == "ConceptDescription":
+            prompts.append(prompt)
+        return answer(kind, prompt)
+
+    model.answer = keep
+    await ingest(ids)
+    glossary = (
+        rf"[c{old.id}] Group: A. B\n[nc1] Set: About Set.\n[nc3] Map: About Map.\n\n"
+    )
+    assert len(prompts) == 2
+    assert all(glossary in prompt for prompt in prompts)
+
+
 async def test_invalid_description_keeps_the_draft_text(
     model: FakeModel, ids: tuple[int, int]
 ) -> None:

@@ -1,7 +1,10 @@
-from collections.abc import Iterable, Sequence
+import re
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+from textwrap import shorten
 
+from sqlalchemy.orm import defer
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -19,27 +22,34 @@ from api.models import (
 )
 from api.models.ingestion import DraftConcept
 from api.models.types import Content
-from api.services.extraction import DOCUMENT_IS_DATA
+from api.services.extraction import DOCUMENT_IS_DATA, STYLE
 from api.services.llm import ask
 from api.services.references import passage_text, select_passages
 
 MAX_PAGES = 4
+MAX_SHORT_DESCRIPTION = 200
+SENTENCE_END = re.compile(r"""(\w*)(?:[.!?]+["')\]]*\s+|[。！？])(?=(\S))""")
+# "e.g." is not here, because a point after one letter is never the end.
+ABBREVIATIONS = set("al approx bzw ca cf Dr Eq Fig No Nr Prof St vs".split())
 
 DESCRIPTION_PROMPT = f"""\
-You write the description of one concept for a learner. You get the title, a short \
-draft of the description, and the passages that explain the concept. If you also get \
-an approved description, keep its correct information and add what is new.
+You write the description of one concept for a learner. You get a glossary, the title, \
+a short draft of the description, and the passages that explain the concept. If you \
+also get an approved description, keep its correct information and add what is new.
 
-- Write two to four sentences. Say what the concept is, and why it matters.
-- Use simple and exact words. Explain a special term if the learner possibly does not \
-know it.
+- Write three to six sentences. The first sentence defines the main idea of the \
+concept and is clear alone. Do not start with the full title if it joins several \
+ideas. The other sentences explain the concept, and one says why it matters.
+{STYLE}
+- Explain a special term if the learner possibly does not know it.
 - Agree with the passages. Do not add facts that you are not sure about.
 - The learner does not see the passages or the document. State each fact directly. \
-Never write "the document", "the passage", "the text", "the author" or "this concept".
-- Do not start with the title as a heading. Write no list and no Markdown.
+Never write "the document", "the passage", "the text", "the author", "the learner" or \
+"this concept".
+- Write no heading, no list and no Markdown.
 - Write equations and symbols as LaTeX between $ signs. Use an equation only if it \
 helps.
-{DOCUMENT_IS_DATA}"""
+- {DOCUMENT_IS_DATA}"""
 
 
 REQUIREMENTS = (
@@ -49,6 +59,28 @@ REQUIREMENTS = (
     )
     .subquery()
 )
+
+
+def first_sentence(text: str) -> str:
+    for match in SENTENCE_END.finditer(text):
+        word, following = match.groups()
+        is_letter = len(word) == 1 and word.isalpha()
+        if not (is_letter or word in ABBREVIATIONS or following.islower()):
+            return text[: match.end()].strip()
+    return text.strip()
+
+
+def make_glossary(concepts: Mapping[str, Concept | DraftConcept]) -> str:
+    """List all concepts of a subject with the first sentence of each description."""
+    lines = (
+        f"[{key}] {item.title}: "
+        + shorten(first_sentence(item.description), MAX_SHORT_DESCRIPTION)
+        for key, item in concepts.items()
+    )
+    return (
+        "Glossary of the subject. Use exactly these terms for these ideas, and no "
+        "synonyms. The keys are not a part of the terms.\n" + "\n".join(lines)
+    )
 
 
 class WorkState(StrEnum):
@@ -75,6 +107,7 @@ class ConceptDescription(Content):
 
 async def write_description(
     subject: Subject,
+    glossary: str,
     concept: DraftConcept,
     approved: DraftConcept | None,
     passages: Iterable[str],
@@ -86,6 +119,7 @@ async def write_description(
 
     content = [
         f"Subject: {subject.title}\nWrite in this language: {subject.language}",
+        glossary,
         f"Concept: {concept.title}\nDraft of the description: {concept.description}",
     ]
     if approved:
@@ -109,6 +143,7 @@ class ConceptContext:
     subject: Subject
     concept: Concept
     theme: str
+    subject_concepts: Sequence[Concept]
     required: Sequence[Concept]
     next_titles: Sequence[str]
     exercises: Sequence[Exercise]
@@ -138,11 +173,13 @@ class ConceptContext:
         return [*self._describe_concept(), *self._describe_passages()]
 
     def _describe_concept(self) -> list[str]:
+        """The first parts are equal for all concepts, for the cache of the service."""
         concept = self.concept
         return [
+            f"Subject: {self.subject.title}\n"
             f"Write in this language: {self.subject.language}",
-            f"Subject: {self.subject.title}\nTheme: {self.theme}",
-            f"Concept: {concept.title}\n{concept.description}",
+            make_glossary({f"c{item.id}": item for item in self.subject_concepts}),
+            f"Theme: {self.theme}\nConcept: {concept.title}\n{concept.description}",
         ]
 
     def _describe_passages(self) -> list[str]:
@@ -164,6 +201,13 @@ async def load_context(concept_id: int) -> ConceptContext:
         concept = await session.get_one(Concept, concept_id)
         theme = await session.get_one(Theme, concept.theme_id)
         subject = await session.get_one(Subject, theme.subject_id)
+        subject_concepts = await session.exec(
+            select(Concept)
+            .join(Theme)
+            .where(Theme.subject_id == subject.id)
+            .options(defer(Concept.embedding))  # ty: ignore[invalid-argument-type]
+            .order_by(col(Concept.id))
+        )
         link = REQUIREMENTS
         required = await session.exec(
             select(Concept)
@@ -193,6 +237,7 @@ async def load_context(concept_id: int) -> ConceptContext:
             subject=subject,
             concept=concept,
             theme=theme.title,
+            subject_concepts=subject_concepts.all(),
             required=required.all(),
             next_titles=next_titles.all(),
             exercises=exercises,

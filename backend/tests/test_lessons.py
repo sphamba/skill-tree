@@ -304,6 +304,16 @@ async def test_lesson_with_each_illustration(
     assert "Question 5?" in model.prompts[1]
     assert "Basic: About Basic" in model.prompts[1]
     assert "French" in model.prompts[1]
+    # The calls have the same start, and each concept of the subject is in it.
+    glossary = (
+        rf"no synonyms. The keys are not a part of the terms.\n[c{data.basic}] Basic: "
+        rf"About Basic\n[c{data.concept}] Sum: About Sum\n[c{data.outside}] Outside: "
+        r"About Outside\n\n"
+    )
+    starts = [prompt.partition("Theme: ")[0] for prompt in model.prompts[:2]]
+    assert all(start.endswith(glossary) for start in starts)
+    texts = [start.partition("Subject: ")[2] for start in starts]
+    assert texts[0] == texts[1]
     assert len(await exercises(data.concept)) == 5
 
 

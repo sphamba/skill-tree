@@ -16,7 +16,12 @@ from api.models.ingestion import (
     PageResult,
 )
 from api.models.types import Content
-from api.services.extraction import CONCEPT_RULES, DOCUMENT_IS_DATA, HEADING
+from api.services.extraction import (
+    CONCEPT_RULES,
+    DOCUMENT_IS_DATA,
+    HEADING,
+    STYLE,
+)
 from api.services.llm import ask
 
 MIN_THEME_SIZE = 2
@@ -24,25 +29,23 @@ CHARACTERS_PER_CONCEPT = 8_000
 MAX_HEADING = 100
 
 RULES = f"""\
-You maintain a skill tree of one subject. It has themes, and each theme has concepts. \
-A concept requires the concepts that a learner must know directly before it.
+You maintain a skill tree of one subject. It has themes, and each theme has concepts.
 
 In the outline, each concept has the form `[key] title (requires: keys)`. Keys that \
 start with t or c are approved. Keys that start with nt or nc are new in this draft. \
 "(outside)" marks a concept that the sources mention but do not explain.
 
 - {CONCEPT_RULES}
+{STYLE}
 - Each idea is in the tree only one time, also if the titles are different.
-- Add only direct requirements. If A requires B, and B requires C, do not add that A \
-requires C.
-- A requirement is something that the learner must study BEFORE the concept. A basic, \
-general or older idea never requires the new or special idea that is built on it.
-- Requirements must not make a cycle. Many paths can go to the same concept.
-- Put related concepts in the same theme. Use few themes, one for each \
-chapter or main topic. A theme has no maximum number of concepts.
+- A requirement is a concept that the learner must study directly BEFORE this one. A \
+basic, general or older idea never requires the new or special idea that is built on \
+it. If A requires B, and B requires C, do not add that A requires C. Requirements must \
+not make a cycle. Many paths can go to the same concept.
+- Put related concepts in the same theme. Use few themes, one for each chapter or main \
+topic, with any number of concepts.
 - You can propose a better title or description for an approved concept if the \
-document adds important information. You cannot move, merge or remove an approved \
-concept.
+document adds important information. You cannot move, merge or remove it.
 - Use null in `updates` for each field that does not change.
 - `theme` is the key of a theme, or the title of a new theme.
 - {DOCUMENT_IS_DATA}"""
@@ -52,13 +55,13 @@ PAGE_PROMPT = f"""\
 
 You get the outline, details of the concepts that are similar to the page results, \
 and the results of some consecutive pages. Page concepts have the keys p1, p2, and \
-so on. Page exercises have the keys e1, e2, and so on. Update the tree:
+so on. Page exercises have the keys e1, e2, and so on. Update the tree, and use each \
+page key at least one time:
 - If a page concept is already in the tree, add its key to `page_concepts` in \
 `updates`. The `key` of an update is a key of the outline, never a page key. The code \
 then adds its references.
 - If it is a detail, an example, a special case, or a part of a concept in the tree, \
-also add its key to `page_concepts` of that concept, and improve the description if \
-necessary.
+do the same, and improve the description of that concept if necessary.
 - If it needs its own lesson, add it to `new_concepts`. Select a temporary key such \
 as x1, which you can use in `requires`. One new concept can combine several page \
 concepts.
@@ -67,7 +70,6 @@ concepts.
 `ignored`. The concept must not be "(outside)".
 - If a new concept is a basis for concepts that are already in the tree, add it to \
 their `add_requires`.
-- Use each page key at least one time.
 - Keep the tree small. Combine the page concepts that one lesson of 15 minutes can \
 explain together. The user message gives the best number of new concepts for these \
 pages. A long document gives broader concepts, not more small ones."""
@@ -88,10 +90,9 @@ THEMES_PROMPT = f"""\
 You make the final themes of a skill tree. You get the approved themes with the titles \
 of their concepts, and the titles of the new concepts in their present themes, with \
 the pages that explain them. The present themes come from different parts of a \
-document. Thus, two of them can have the same topic, some are too small, and some \
-contain concepts of a different topic. You also get the headings of the document with \
-their pages. They are found automatically, so some are not real headings, and their \
-levels are not known.
+document, so they can overlap, be too small, or contain concepts of a different topic. \
+You also get the headings of the document with their pages. They are found \
+automatically, so some are not real headings, and their levels are not known.
 
 - Put each key that starts with nc in one theme. Do not list other keys in `concepts`.
 - `title` is the title of a new theme, or the key of an approved theme such as t1.
@@ -104,13 +105,12 @@ goes to the chapter that explains it best.
 - Join a chapter of one or two concepts with the chapter that has the nearest topic. \
 Do not join larger chapters. If the document has no clear structure, group the \
 concepts by topic.
-- Each theme has one clear topic, and its title describes all of its concepts. No two \
-themes have the same topic or a part of it.
+- Each theme has one clear topic and {MIN_THEME_SIZE} or more concepts. No two themes \
+have the same topic or a part of it.
 - A concept about one method, model or style goes with the other concepts about it, \
 not with a general topic such as risks or trade-offs.
-- Give each theme {MIN_THEME_SIZE} or more concepts.
-- A title is one short name of 2 to 5 words, not a list of the concepts. Use the title \
-of the chapter without its number if it is clear.
+- A title is one short name of 2 to 5 words that describes all concepts of the theme, \
+not a list of them. Use the title of the chapter without its number if it is clear.
 - Put the themes in the sequence of the document.
 - {DOCUMENT_IS_DATA}"""
 

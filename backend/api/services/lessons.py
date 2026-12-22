@@ -21,7 +21,6 @@ from api.models import (
     SourceImage,
     SourcePart,
     SourceReference,
-    Theme,
 )
 from api.models.lesson import (
     DiagramIllustration,
@@ -31,7 +30,7 @@ from api.models.lesson import (
 )
 from api.models.types import Content
 from api.services.drawings import draw
-from api.services.extraction import DOCUMENT_IS_DATA, image_url
+from api.services.extraction import DOCUMENT_IS_DATA, STYLE, image_url
 from api.services.llm import InvalidAnswerError, Latex, ask
 from api.services.references import copy_reference
 from api.services.writer import ConceptContext, Work, WorkState, load_context
@@ -47,33 +46,33 @@ ILLUSTRATION_RULES = """\
 - `kind` selects the illustration:
   - "picture": one of the numbered pictures. It is the best choice if most of it \
 shows the idea of the page, and if a learner can understand it on a phone without its \
-caption. Do not use it if only a small part is about the page. Give its number in \
-`picture`.
+caption. Give its number in `picture`.
   - "equation": if an equation is the main idea of the page. Give it in `equation` as \
 LaTeX without $ signs. It must fit on a phone: a maximum of approximately 40 visible \
 characters on a line. The page explains its symbols, and does not write the same \
 equation again. A list of symbols or words is not an equation.
   - "diagram": in all other cases. Describe it in `diagram` for a person who draws it \
-and who does not know the lesson. It shows ONE idea with a maximum of 6 simple shapes \
-and 6 short labels. Name each shape, its position, its label, and what the arrows \
-connect. Use a maximum of 3 arrows, only between shapes that are next to each other. \
-A line never crosses a shape, a label or a different line. Good diagrams are a small \
-flow, a cycle, a comparison of two sides, a small grid, or a simple graph of a curve. \
-If the diagram shows exact data, for example the filled cells of a grid, give each \
-value or position, and only if you are sure that it is correct. Labels are words that \
-a learner understands immediately, not codes of one letter. Do not ask for photos, \
-detailed objects, many small parts or long texts.
+and who does not know the lesson. It shows ONE idea with a maximum of 6 simple shapes, \
+6 short labels and 3 arrows. Name each shape, its position, its label, and what the \
+arrows connect. Arrows are only between shapes that are next to each other. A line \
+never crosses a shape, a label or a different line. Good diagrams are a small flow, a \
+cycle, a comparison of two sides, a small grid, or a simple graph of a curve. If the \
+diagram shows exact data, for example the filled cells of a grid, give each value or \
+position, and only if you are sure about it. Labels are words that a learner \
+understands immediately, not codes of one letter. Do not ask for photos, detailed \
+objects or many small parts.
 - Set the fields of the other kinds to null.
-- `alt` describes what the illustration shows, for a person who cannot see it. Write \
-one or two sentences."""
+- `alt` describes in one or two sentences what the illustration shows, for a person \
+who cannot see it."""
 
-CONTENT_RULES = """\
+CONTENT_RULES = f"""\
+{STYLE}
 - The passages are the most important source. Agree with them. You can add general \
 knowledge if it helps the learner and you are sure about it.
-- Say how sure a statement is. If it is an opinion, a hypothesis or the result of one \
-study, do not write it as a general fact.
+- Do not write an opinion, a hypothesis or the result of one study as a general fact. \
+Say how sure it is.
 - `passages` lists the numbers of the passages that support the page. It is empty if \
-the page has only general knowledge, or if there are no passages.
+there are none.
 - The learner never sees the passages or the document. State each fact directly. \
 Never write "the document", "the passage", "the text", "the author", "the figure" or \
 "the picture"."""
@@ -83,14 +82,13 @@ FORMAT_RULES = """\
 images, HTML or web links.
 - Write equations and symbols as LaTeX between $ signs. In JSON, write each backslash \
 of LaTeX two times.
-- To link to another concept, write [words](concept:key) with a key from the list of \
-concepts, for example [vector](concept:c0). Link only the first time that a page \
+- To link to another concept, write [words](concept:key) with its key from the \
+glossary, for example [vector](concept:c0). Link only the first time that a page \
 mentions the concept, and only if the words name that concept. Do not add a concept \
 only to make a link."""
 
 PROMPT = f"""\
-You are an excellent teacher. You write a short lesson about ONE concept for a \
-learner who reads it on a phone.
+You write a short lesson about ONE concept for a learner who reads it on a phone.
 
 Lesson:
 - Write 4 to 6 pages. Use more pages only if the concept cannot be explained without \
@@ -101,25 +99,24 @@ details.
 - The next pages explain the idea in simple words first, and then the necessary \
 details step by step.
 - One page is an example: one concrete case with real values or real steps, from the \
-start to the result. Examine each step: it must follow from the step before and agree \
-with the other pages. Each value must be possible, for example in the permitted range. \
-Use a simple case that you are sure about.
+start to the result. Use a simple case that you are sure about. Examine each step: it \
+must follow from the step before and agree with the other pages. Each value must be \
+possible, for example in the permitted range.
 - The last page has one common error with its correction, and then two or three short \
 points to remember.
-- Each page has one idea, and 40 to 120 words. It is not a dense summary: explain few \
-things well, and leave out details that are not necessary to understand and use the \
-concept.
-- Write short paragraphs of one to three sentences, with an empty line between them. \
-Use a list for steps, cases or parts. Make the few most important words bold.
+- Each page has one idea, and 40 to 120 words. Explain few things well, and leave out \
+details that are not necessary to understand and use the concept.
+- Write short paragraphs of one to three sentences, with an empty line \
+between them. Use a list for steps, cases or parts. Make the few most important words \
+bold.
 - `heading` is the title of the page, with a maximum of 6 words. Do not repeat it in \
 `text`.
-- Use simple and exact words. Explain each new term or symbol when you use it for the \
-first time. Speak to the learner directly, but without praise, filler, or sentences \
-about the lesson itself.
+- Explain each new term or symbol when you use it for the first time. Speak to the \
+learner directly, but without praise, filler, or sentences about the lesson itself.
 - Build on the concepts that the learner already knows. Do not explain them again.
-- The learner answers the questions in the list after the lesson. The lesson must \
-teach all that is necessary for them, but it must not contain the questions or say \
-that there are questions. Use different examples and values.
+- The learner answers the questions in the list after the lesson. Teach all that is \
+necessary for them, with different examples and values. Do not write the questions or \
+say that there are questions.
 
 Content:
 {CONTENT_RULES}
@@ -128,8 +125,8 @@ Format:
 {FORMAT_RULES}
 
 Illustrations:
-- Each page has exactly one illustration, which helps to understand this page. It \
-must add to the text and agree with it. The app shows it next to the text.
+- Each page has exactly one illustration, which the app shows next to the text. It \
+must add to the text and agree with it.
 - On the page with the common error, show the correct idea, not the error.
 - Do not use the same illustration two times in the lesson.
 {ILLUSTRATION_RULES}
@@ -145,10 +142,10 @@ correct it if it has this error. The report can be wrong or incomplete.
 - First compare the reported part of the lesson with the passages, and with knowledge \
 that you are sure about. They decide what is correct, not the learner. Write a short \
 result in `finding`.
-- If the lesson is correct, return an empty list in `pages`. If you are not sure that \
-there is an error, also return an empty list.
-- If there is an error, return each page that contains it, with its number. All other \
-pages stay as they are, so do not return them.
+- If the lesson is correct, or if you are not sure that there is an error, return an \
+empty list in `pages`.
+- If there is an error, return only the pages that contain it, with their numbers. The \
+other pages stay as they are.
 - On a returned page, change only what is necessary to correct the error. Keep all \
 other sentences, links and equations exactly as they are. The page has a maximum of \
 120 words, and `heading` is its title.
@@ -176,6 +173,7 @@ page cannot be drawn. The app shows it next to the text.
 diagram, with a maximum of 3 shapes and 3 labels.
 {ILLUSTRATION_RULES}
 - Write `alt` in the language of the page.
+{STYLE}
 {DOCUMENT_IS_DATA}"""
 
 CONCEPT_LINK = re.compile(r"\[([^\[\]]+)\]\(concept:([^()\s]*)\)")
@@ -234,14 +232,13 @@ async def write_lesson(concept_id: int, instruction: str, work: Work) -> None:
     """Write the lesson and replace the old one."""
     context = await load_context(concept_id)
     pictures = await _load_pictures(context)
-    titles = await _load_titles(context)
+    linkable = _linkable(context)
     wish = json.dumps(instruction, ensure_ascii=False) if instruction else "(none)"
     text = "\n\n".join(
         [
             *context.describe(),
             "Questions after the lesson:",
             *(context.questions or ["(none)"]),
-            _describe_links(titles),
             f"Wish of the learner: {wish}",
         ]
     )
@@ -255,7 +252,7 @@ async def write_lesson(concept_id: int, instruction: str, work: Work) -> None:
             {"role": "user", "content": content},
         ],
         LessonAnswer,
-        lambda answer: convert(answer, titles.keys(), len(context.passages), pictures),
+        lambda answer: convert(answer, linkable, len(context.passages), pictures),
         role="writer",
     )
     await _save(
@@ -270,7 +267,7 @@ async def correct_lesson(
     """Examine the report of the learner, and replace only the pages with the error."""
     context = await load_context(concept_id)
     pictures = await _load_pictures(context)
-    titles = await _load_titles(context)
+    linkable = _linkable(context)
     async with AsyncSession(get_engine(), expire_on_commit=False) as session:
         rows = (
             await session.exec(
@@ -285,7 +282,6 @@ async def correct_lesson(
     text = "\n\n".join(
         [
             *context.describe(),
-            _describe_links(titles),
             "Lesson:",
             *(_describe_page(row, detailed=row.id == page_id) for row in rows),
             f"The learner was on page {reported}. Report of the learner: "
@@ -303,7 +299,7 @@ async def correct_lesson(
         ],
         LessonCorrection,
         lambda answer: convert_correction(
-            answer, present, titles.keys(), len(context.passages), pictures
+            answer, present, linkable, len(context.passages), pictures
         ),
         role="writer",
     )
@@ -333,25 +329,8 @@ def _describe_page(row: LessonPage, *, detailed: bool) -> str:
     return text
 
 
-async def _load_titles(context: ConceptContext) -> dict[int | None, str]:
-    """Return the titles of the other concepts of the subject."""
-    async with AsyncSession(get_engine()) as session:
-        rows = await session.exec(
-            select(Concept.id, Concept.title)
-            .join(Theme)
-            .where(
-                Theme.subject_id == context.subject.id,
-                Concept.id != context.concept.id,
-            )
-            .order_by(col(Concept.id))
-        )
-        return dict(rows.all())
-
-
-def _describe_links(titles: dict[int | None, str]) -> str:
-    return "Concepts for links:\n" + "\n".join(
-        f"c{key}: {title}" for key, title in titles.items()
-    )
+def _linkable(context: ConceptContext) -> set[int | None]:
+    return {item.id for item in context.subject_concepts} - {context.concept.id}
 
 
 async def _load_pictures(

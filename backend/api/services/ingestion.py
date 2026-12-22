@@ -59,7 +59,7 @@ from api.services.orchestrator import (
     revise,
 )
 from api.services.sources import ensure_parts
-from api.services.writer import write_description
+from api.services.writer import make_glossary, write_description
 
 logger = logging.getLogger(__name__)
 
@@ -550,10 +550,13 @@ async def _write_descriptions(
         start = reference.start or 0
         return texts[reference.source_part_id][start : start + (reference.length or 0)]
 
+    glossary = make_glossary(tree.concepts)
+
     async def write(key: str, concept: DraftConcept) -> tuple[str, str | None]:
         try:
             return key, await write_description(
                 subject,
+                glossary,
                 concept,
                 tree.approved.get(key),
                 [passage(reference) for reference in concept.references],

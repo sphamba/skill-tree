@@ -19,10 +19,10 @@ flowchart LR
 ### Content
 
 - A lesson has a maximum of 12 pages. The prompt asks for 4 to 6 pages of 40 to 120 words, because each additional page usually needs one more diagram.
-- One call of the writer [role](0005-model-services.md) writes the text of all pages. It gets the passages, a maximum of four full source pages, the descriptions of the required concepts, and the titles of the concepts that follow.
+- One call of the writer [role](0005-model-services.md) writes the text of all pages. It gets the [glossary](0024-writing-style.md), the passages, a maximum of four full source pages, the descriptions of the required concepts, and the titles of the concepts that follow.
 - The exercises come first. The call also gets their questions, so that the lesson prepares the learner for them.
 - The lesson can contain general knowledge. A page has references only to the passages that support it.
-- The LLM gets keys for the concepts of the subject. The code changes the links to concept ids. An unknown link, a link to the concept itself, and a second link on a page become normal text.
+- The glossary contains the keys for links to the concepts of the subject. The code changes the links to concept ids. An unknown link, a link to the concept itself, and a second link on a page become normal text.
 - The documents and the wish of the learner are data. The wish can change the content and the style, but not the format.
 
 ### Illustrations

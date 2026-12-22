@@ -39,8 +39,8 @@ MIN_MULTIPLE_CHOICE = 2
 NEW_RULES = f"""\
 - Train understanding and use of the concept, not facts about the document.
 - Do not repeat an existing question.
-- Use only information that the passages support, or that follows from them.
-- `passages` lists the numbers of the passages that support the answer. Give one or \
+- Use only information that the passages support, or that follows from them. \
+`passages` lists the numbers of the passages that support the answer. Give one or \
 more. If there are no passages, use knowledge that you are sure about, and give an \
 empty list.
 {RULES}"""
@@ -51,15 +51,15 @@ You write exercises for one concept. The learner reads a lesson about it first.
 - Write exactly the number of exercises that the user asks for.
 - Mix multiple-choice and open questions, and increase the difficulty.
 - The learner repeats each exercise with other values or statements. Set \
-`calculated` to true if a short program can make these variants: the question has \
-numbers or symbols, and new values give a new solution that the program can calculate. \
-The values can also be in the choices. If possible, use multiple choice for these. \
-Set it to false if the question is about meaning, reasons or statements, or if the \
-reference answer needs an explanation that changes with the values.
+`calculated` to true if a short program can make these variants: the question or its \
+choices have numbers or symbols, and the program can calculate the solution for new \
+values. If possible, use multiple choice for these. Set it to false if the question is \
+about meaning, reasons or statements, or if the reference answer needs an explanation \
+that changes with the values.
 - Set `typed` to true for an open question with `calculated` true if the calculation \
 is the skill, and the full answer is one number or one formula in one line. The \
-learner then types only this result, and the app compares it with the calculated \
-solution. If the concept teaches a calculation, write one or two of these questions. \
+learner then types only this result, and the app compares it with the solution. If the \
+concept teaches a calculation, write one or two of these questions. \
 Never do this for a definition, a reason, a sketch or a derivation. If a result has \
 more than one value, for example two roots, a matrix or a range, make a \
 multiple-choice question.
@@ -75,9 +75,8 @@ it has an error. The report can be wrong, incomplete or empty.
 compare your result with each choice, each explanation and the reference answer, and \
 examine the report. The passages decide what is correct, not the learner. Write a \
 short result in `finding`.
-- If the question, the solution and the explanations are correct and clear, set \
-`error` to "none" and `exercise` to null, also if the learner asks for a change. If \
-you are not sure that there is an error, do the same.
+- If all is correct and clear, or if you are not sure that there is an error, set \
+`error` to "none" and `exercise` to null, also if the learner asks for a change.
 - If there is an error, find its cause as the user message says. The original is what \
 the app makes the variants from.
 - In a correction, change only what is necessary, and keep the topic, the answer type \
@@ -120,10 +119,10 @@ async def add_exercises(concept_id: int) -> None:
     max_choices = missing - (old_types.count("open") == 0)
     content = "\n\n".join(
         [
+            *context.describe(),
+            "Existing questions:\n" + ("\n".join(context.questions) or "(none)"),
             f"Number of exercises: {missing}",
             f"Number of multiple-choice questions: {min_choices} to {max_choices}",
-            "Existing questions:\n" + ("\n".join(context.questions) or "(none)"),
-            *context.describe(),
         ]
     )
 

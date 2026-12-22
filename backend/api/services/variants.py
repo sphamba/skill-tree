@@ -23,6 +23,7 @@ from api.services.extraction import (
     DOCUMENT_IS_DATA,
     LEARNER_RULES,
     QUESTION_RULES,
+    STYLE,
     AnswerChoice,
     QuestionAnswer,
 )
@@ -43,8 +44,9 @@ MIN_DIGITS = 5
 MAX_QUESTION_LENGTH = 10_000
 
 TEXT_RULES = f"""\
-Write equations as LaTeX between $ signs.
-{DOCUMENT_IS_DATA}"""
+{STYLE}
+- Write equations as LaTeX between $ signs.
+- {DOCUMENT_IS_DATA}"""
 RULES = f"""\
 - The app changes the order of the choices. Do not mention the letter or position of \
 a choice, and do not write a choice such as "all of the above".
@@ -62,12 +64,11 @@ variant. Change the values, or ask for the opposite. For a question about meanin
 reasons, invent a specific case with its own data or observations, and ask the learner \
 to apply the idea to it. For a choice of statements, write new statements, with a \
 different number of correct ones if possible.
-- Use only information that the passages support, or that follows from them. If you \
-change an object or a quantity, examine if the passages support the statement for the \
-new one also.
+- Use only information that the passages support, or that follows from them. This \
+applies also to an object or a quantity that you change.
 - First write the question in `question`. Then solve it step by step in `solution`, \
-and examine your result. Then write the choices or the answer, so that they agree with \
-your solution. The learner does not see `solution`.
+which the learner does not see, and examine your result. Then write the choices or the \
+answer, so that they agree with your solution.
 - Wrong choices come from typical errors of learners. Each one must be clearly wrong, \
 and its explanation says which error leads to it.
 {RULES}"""
@@ -77,8 +78,7 @@ You write a Python script that makes variants of one exercise. Each run prints o
 variant with different values.
 
 - The script prints one JSON object with `json.dumps`, and nothing else.
-- Each variant tests the same skill as the exercise, with the same difficulty and \
-language.
+- Each variant keeps the skill, the difficulty and the language of the exercise.
 - The app starts `random` with a new seed for each run. Take all values from `random`. \
 There must be 50 or more different questions.
 - Calculate the solution and all numbers in the explanations from the values. Do not \

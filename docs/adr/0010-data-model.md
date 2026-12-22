@@ -40,7 +40,7 @@ erDiagram
 - A database trigger refuses each link that makes a cycle, also in direct SQL. It permits diamonds, where two paths go to the same concept.
 - Parents are also prerequisites, and are not stored two times.
 - `concept.from_sources` is false for a concept that the sources mention but do not explain. See [0013](0013-llm-ingestion.md).
-- Generated content uses the language of the subject.
+- Generated content uses the language of the subject, and the [writing style](0024-writing-style.md) of the app.
 
 ### Lessons and exercises
 

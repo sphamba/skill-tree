@@ -58,7 +58,7 @@ The writer of the exercises marks each question whose answer the values determin
 
 **LLM**
 
-- The [role](0005-model-services.md) `recipe` writes the variant. It gets the first and the present variant, the concept, the language and the passages, but not the lesson. This is 1,000 to 2,500 input tokens.
+- The [role](0005-model-services.md) `recipe` writes the variant. It gets the first and the present variant, the [glossary](0024-writing-style.md), the concept, the language and the passages, but not the lesson. This is 1,000 to 2,500 input tokens, and the glossary.
 - The LLM writes the question, solves it, and then writes the choices or the reference answer.
 - The default effort is `low`. In a test without reasoning, two of five open questions had an incorrect fact. Seven variants with the effort `low` had no errors, and each needed 13 to 35 seconds. The learner does not wait for this time.
 

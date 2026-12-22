@@ -50,7 +50,7 @@ flowchart LR
 
 ### Concept descriptions
 
-- After the last revision, the writer writes the description of each new concept: one call for each concept, with the title, the description of the orchestrator, and the passages.
+- After the last revision, the writer writes the description of each new concept: one call for each concept, with a [glossary](0024-writing-style.md) of the draft, the title, the description of the orchestrator, and the passages.
 - An edited description of an approved concept with new references also gets a call, with the approved description. Outside concepts keep the description of the orchestrator.
 - The draft lists the concepts with a final description in `written`. A change of the title, description or references removes the concept from the list. Thus, a condensation or a resumed ingestion writes only the necessary descriptions.
 - The ingestion stays in the step `reading` or `condensing` during these calls. Each description is saved immediately. `revised` prevents a second revision when the ingestion continues.
