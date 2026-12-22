@@ -307,7 +307,7 @@ test("a page whose code does not load has a message and an action", async ({
 }) => {
   await mockApi(page, answers);
   await page.goto("/subjects/1");
-  const link = page.getByRole("link", { name: "Skill tree" }).last();
+  const link = page.locator("a[href='/subjects/1/tree']");
   await expect(link).toBeVisible();
   await page.route(/TreePage/, route => route.abort());
   await link.click();

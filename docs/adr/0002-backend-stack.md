@@ -15,16 +15,25 @@ The backend gives an HTTP API, stores data in PostgreSQL, and calls model servic
 
 ### Access
 
-- The app has no login, and its server listens only on the local computer. A website in the browser of the user must not reach it.
-- The API accepts only the host names `localhost`, `127.0.0.1` and `[::1]`, and those in `ALLOWED_HOSTS`. This prevents DNS rebinding.
-- A request that can change data and has an `Origin` header must come from one of these hosts. The port can be different, because the development proxy has its own port.
-- The development proxy sends its own `Host` to the API. Vite examines the `Host` of the browser.
+- The app has no login. It listens only on the local computer, unless `APP_HOST` has a different address. A website in the browser of the user must not reach it.
+- The app accepts each IP address, `localhost`, and the names in `ALLOWED_HOSTS`. This prevents DNS rebinding, because an attack needs a name. Vite and the backend use the same variable.
+- A request that can change data and has an `Origin` header must come from the host of its `Host` header. The port can be different, because a reverse proxy can remove it.
+- The development proxy keeps the `Host` header of the browser. A reverse proxy must also keep it.
 - The body of a request has a maximum of 64 KiB. The routes for documents and drawings have their own limits.
 - A value that PostgreSQL refuses, for example the character U+0000 or an id that is too large, gives the status 422.
 
+### Built frontend
+
+- `python -m api.deploy` adds the built frontend to the API, with `frontend()` of FastAPI. `api.main` contains only the API, so development and tests do not use a build.
+- An address that is not a file gives `index.html`, because the frontend has its own routes. An unknown address in `/api` or `/assets` gives the status 404.
+- The browser keeps the files in `/assets` for one year, because their names contain a hash. It asks for `index.html` each time, so a new build is visible immediately.
+- gzip compresses the text files of the frontend. It does not compress the JSON of the API.
+- The Content-Security-Policy is in `index.html`, so it does not depend on the server.
+- The process reserves its port before it continues interrupted work. Thus, a second process on the same port stops and does no work.
+
 ## Consequences
 
-- A device in the local network can change data only if the address of the app is in `ALLOWED_HOSTS`.
+- Each device that can reach `APP_HOST` can read and change all data.
 - A program without an `Origin` header, for example curl, has access from the local computer.
 - One process can wait for many slow model requests at the same time.
 - A blocking call in an async function stops all requests. The ruff `ASYNC` rules find some of these calls.

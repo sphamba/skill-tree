@@ -44,7 +44,8 @@ Run `make` in the root to see all commands. `backend/Makefile` and `frontend/Mak
 
 | Command | Function |
 | --- | --- |
-| `make run-all` | Start all parts and reload on change |
+| `make run` | Start all parts and reload on change |
+| `make deploy` | Build the frontend and start the app without reload |
 | `make ingest file=... subject=...` | Ingest a local document and review the draft |
 | `make check` | Run all checks and change no files |
 | `make fix` | Format the code and fix lint errors |

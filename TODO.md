@@ -77,4 +77,5 @@ The app generates custom lessons and exercises from the documents of the user, f
 - [x] Pages for the subjects and their references
 - [x] Change and delete a subject
 - [x] Phone interface
+- [x] Deployment with `make deploy`, on one address for the app and the API
 - [ ] Teacher and student users

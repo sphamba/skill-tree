@@ -1,5 +1,5 @@
 import { defineConfig } from "#q-app";
-import { backendPort, frontendPort } from "./ports";
+import { allowedHosts, appHost, backendPort, frontendPort } from "./env";
 
 export default defineConfig(() => ({
   css: ["app.scss"],
@@ -29,12 +29,17 @@ export default defineConfig(() => ({
   },
 
   devServer: {
-    host: "127.0.0.1",
+    host: appHost,
+    allowedHosts,
     port: frontendPort,
     strictPort: true,
     open: false,
     proxy: {
-      "/api": `http://127.0.0.1:${backendPort}`
+      // The backend compares the Host header with the origin of a change.
+      "/api": {
+        target: `http://127.0.0.1:${backendPort}`,
+        changeOrigin: false
+      }
     }
   }
 }));

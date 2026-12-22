@@ -1,7 +1,7 @@
 LEFTHOOK := npx --yes lefthook@2.3.2
 
 .DEFAULT_GOAL := help
-.PHONY: help setup env hooks db-up db-stop migrate ingest run-all dev-backend dev-frontend \
+.PHONY: help setup env hooks db-up db-stop migrate ingest run deploy dev-backend dev-frontend \
 	sandbox-check api-types api-types-check check fix test test-e2e
 
 help: ## Show the available commands
@@ -30,9 +30,14 @@ migrate: db-up ## Apply the database migrations
 ingest: migrate ## Ingest a document: make ingest file=book.pdf subject="Mathematics"
 	$(MAKE) -C backend ingest file="$(abspath $(file))" subject="$(subject)"
 
-run-all: ## Start the database, backend and frontend, and stop all on Ctrl+C
+run: ## Start all parts, reload on change, and stop all on Ctrl+C
 	@trap 'docker compose stop' EXIT; trap 'exit 130' INT TERM; \
 	$(MAKE) migrate && $(MAKE) --jobs=3 sandbox-check dev-backend dev-frontend
+
+deploy: ## Build the frontend, start the app without reload, and stop all on Ctrl+C
+	$(MAKE) -C frontend build
+	@trap 'docker compose stop' EXIT; trap 'exit 130' INT TERM; \
+	$(MAKE) migrate && $(MAKE) sandbox-check && $(MAKE) -C backend deploy
 
 dev-backend:
 	$(MAKE) -C backend dev

@@ -1,6 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 
-import { backendPort, frontendPort } from "./ports";
+import { backendPort, frontendPort } from "./env";
 
 const baseURL = `http://127.0.0.1:${frontendPort}`;
 const reuseExistingServer = !process.env.CI;
@@ -20,6 +20,7 @@ export default defineConfig({
     {
       name: "frontend",
       command: "pnpm dev",
+      env: { APP_HOST: "127.0.0.1" },
       url: baseURL,
       reuseExistingServer
     }

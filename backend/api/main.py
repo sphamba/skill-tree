@@ -2,6 +2,7 @@ import asyncio
 import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from ipaddress import ip_address
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, FastAPI, Request, status
@@ -34,23 +35,33 @@ class AccessMiddleware:
         if scope["type"] == "http":
             request = Request(scope)
             origin = request.headers.get("origin")
-            if not _is_allowed(f"//{request.headers.get('host', '')}"):
+            host = _host_name(f"//{request.headers.get('host', '')}")
+            if host is None or not _is_allowed(host):
                 app = _forbidden("The host name is not in ALLOWED_HOSTS.")
             elif (
                 request.method not in SAFE_METHODS
                 and origin is not None
-                and not _is_allowed(origin)
+                and _host_name(origin) != host
             ):
-                app = _forbidden("The website is not in ALLOWED_HOSTS.")
+                app = _forbidden("The request comes from a different website.")
         await app(scope, receive, send)
 
 
-def _is_allowed(url: str) -> bool:
-    """Ignore the port, because the development proxy has a different one."""
+def _host_name(url: str) -> str | None:
+    """Ignore the port, because a reverse proxy can remove it from the Host header."""
     try:
-        return urlsplit(url).hostname in get_settings().known_hosts
+        return urlsplit(url).hostname
     except ValueError:
-        return False
+        return None
+
+
+def _is_allowed(host: str) -> bool:
+    """Permit each IP address, because DNS rebinding needs a name."""
+    try:
+        ip_address(host)
+    except ValueError:
+        return host.removesuffix(".") in get_settings().known_hosts
+    return True
 
 
 def _forbidden(detail: str) -> JSONResponse:

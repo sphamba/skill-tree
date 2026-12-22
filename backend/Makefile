@@ -4,7 +4,7 @@ TY := uvx ty@1.5.0
 PORT = $(or $(BACKEND_PORT),$(shell sed -n 's/^BACKEND_PORT=[^0-9]*\([0-9]*\).*/\1/p' ../.env 2>/dev/null | tail -n 1),8000)
 FILES ?= .
 
-.PHONY: setup dev migrate migration ingest lint format typecheck check fix test openapi sandbox-check
+.PHONY: setup dev deploy migrate migration ingest lint format typecheck check fix test openapi sandbox-check
 
 setup:
 	uv sync
@@ -16,6 +16,9 @@ sandbox-check:
 
 dev:
 	uv run uvicorn api.main:app --reload --reload-dir api --host 127.0.0.1 --port $(PORT)
+
+deploy:
+	uv run python -m api.deploy
 
 migrate:
 	uv run alembic upgrade head

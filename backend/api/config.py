@@ -1,9 +1,16 @@
 from functools import lru_cache
+from ipaddress import IPv4Address
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import urlsplit
 
-from pydantic import AfterValidator, BeforeValidator, PositiveInt, SecretStr
+from pydantic import (
+    AfterValidator,
+    BeforeValidator,
+    IPvAnyAddress,
+    PositiveInt,
+    SecretStr,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
@@ -29,6 +36,10 @@ class Settings(BaseSettings):
     postgres_host: str
     postgres_port: int
 
+    app_host: Annotated[
+        IPvAnyAddress, BeforeValidator(lambda value: value or "127.0.0.1")
+    ] = IPv4Address("127.0.0.1")
+    frontend_port: Annotated[int, BeforeValidator(lambda value: value or 9000)] = 9000
     allowed_hosts: str = ""
 
     scripts_without_sandbox: bool = False
@@ -92,9 +103,10 @@ class Settings(BaseSettings):
         )
 
     @property
-    def known_hosts(self) -> set[str | None]:
-        names = ["localhost", "127.0.0.1", "[::1]", *self.allowed_hosts.split(",")]
-        return {urlsplit(f"//{name.strip()}").hostname for name in names} - {None}
+    def known_hosts(self) -> set[str]:
+        names = ["localhost", *self.allowed_hosts.split(",")]
+        hosts = (urlsplit(f"//{name.strip()}").hostname for name in names)
+        return {host.removesuffix(".") for host in hosts if host}
 
     def require(self, name: str) -> str:
         value = getattr(self, name)

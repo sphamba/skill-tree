@@ -18,5 +18,6 @@ The frontend needs a component library, shared state, and type checks for templa
 
 - The Quasar CLI sets the Vite version.
 - TypeScript stays at version 6, because `vue-tsc` does not work with TypeScript 7.
-- The backend needs no CORS configuration in development.
-- A production server must send `index.html` for each path that is not a file or an API route.
+- The backend needs no CORS configuration.
+- The server of the built frontend must send `index.html` for each path that is not a file or an API route. See [0002](0002-backend-stack.md#built-frontend).
+- The app operates over HTTP on addresses that are not `localhost`. Thus, the code must not use browser functions that need a secure context, for example `crypto.randomUUID` or the clipboard.

@@ -46,7 +46,7 @@ The app stops all processes of the script at the end, at a limit, and when its t
 - An installed tool can be blocked, for example by AppArmor on Ubuntu or in a container. Thus, the app runs a small script to examine the sandbox. It does this one time for each process, before the first script.
 - Without a sandbox that works, `can_run_scripts()` is false and `run_script()` refuses. The app never changes to a run without a sandbox by itself.
 - `SCRIPTS_WITHOUT_SANDBOX=true` permits scripts without the sandbox, for users who run the app in their own container or virtual machine. If the sandbox works, the app uses it also with this variable. Without the sandbox, the clean environment, the temporary folder and the limits stay.
-- `make setup` and `make run-all` show a warning with the cause and the solution. `make run-all` does the check while the servers start.
+- `make setup`, `make run` and `make deploy` show a warning with the cause and the solution. `make run` does the check while the servers start.
 
 ### Alternatives
 

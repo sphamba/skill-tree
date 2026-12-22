@@ -17,24 +17,42 @@ The app is in development. See [TODO.md](TODO.md) for the planned functions.
 
 ```sh
 make setup
-make run-all
+make run
 ```
 
 `make setup` creates `.env` from `.env.example` if `.env` does not exist. It also installs the dependencies and the git hooks.
 
-`make run-all` starts the database, applies the migrations, and starts the backend and the frontend. The servers reload when a file changes. Press Ctrl+C to stop all parts. The database keeps its data.
+`make run` starts the database, applies the migrations, and starts the backend and the frontend. The servers reload when a file changes. Press Ctrl+C to stop all parts. The database keeps its data.
 
-`make setup` and `make run-all` show a warning if the sandbox for scripts does not work. Ubuntu 24.04 can block bubblewrap with AppArmor, and a container can also block it. The app then runs no scripts. If the app runs in your own container or virtual machine, you can set `SCRIPTS_WITHOUT_SANDBOX=true` in `.env`. The scripts then run with the rights of your user.
+`make setup`, `make run` and `make deploy` show a warning if the sandbox for scripts does not work. Ubuntu 24.04 can block bubblewrap with AppArmor, and a container can also block it. The app then runs no scripts. If the app runs in your own container or virtual machine, you can set `SCRIPTS_WITHOUT_SANDBOX=true` in `.env`. The scripts then run with the rights of your user.
 
 | Part | Address |
 | --- | --- |
-| Frontend | <http://localhost:9000> |
-| API documentation | <http://localhost:8000/api/docs> |
+| App | <http://localhost:9000> |
+| API documentation | <http://localhost:9000/api/docs> |
 | PostgreSQL | `localhost:5432` |
 
-To open the app from a phone or a different computer, set its address in `ALLOWED_HOSTS` in `.env`, for example `ALLOWED_HOSTS=192.168.1.5`. Then start the frontend with `pnpm dev -H 0.0.0.0` in `frontend/`. The app has no login, so do this only in a network that you trust.
-
 Change the ports in `.env`. Run `make` to see all commands.
+
+## Deploy
+
+```sh
+make deploy
+```
+
+`make deploy` builds the frontend, starts the database, and applies the migrations. Then one process gives the app at `http://<address>:9000` and the API at `http://<address>:9000/api`. It does not reload when a file changes. Press Ctrl+C to stop all parts.
+
+By default, only this computer can open the app. To open it from a phone or a different computer, set `APP_HOST` in `.env`. `make run` also uses this variable.
+
+| `APP_HOST` | Who can open the app | Address in the browser |
+| --- | --- | --- |
+| `127.0.0.1` | This computer | `http://localhost:9000` |
+| A Tailscale IP, from `tailscale ip -4` | The devices in your tailnet | `http://<Tailscale IP>:9000` |
+| `0.0.0.0` | The devices in all networks of this computer | `http://<IP of this computer>:9000` |
+
+To use a name, for example a MagicDNS name, add it to `ALLOWED_HOSTS` in `.env`: `ALLOWED_HOSTS=my-computer,my-computer.example.ts.net`. IP addresses and `localhost` are always permitted.
+
+The app has no login, so use a reverse proxy for access control and HTTPS.
 
 ## Ingest a document
 
