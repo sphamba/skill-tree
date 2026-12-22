@@ -1,6 +1,6 @@
 """Import each table model here. Alembic reads the tables from SQLModel.metadata."""
 
-from api.models.completion import Answer, Completion
+from api.models.completion import Completion
 from api.models.concept import (
     Concept,
     ConceptParent,
@@ -20,7 +20,6 @@ from api.models.source import (
 )
 
 __all__ = [
-    "Answer",
     "Completion",
     "Concept",
     "ConceptParent",

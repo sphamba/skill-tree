@@ -6,8 +6,8 @@ export type Stroke = Point[];
 
 export const LINE_WIDTH = 3;
 const MARGIN = 16;
-/** The API accepts a maximum of 2048 pixels for each side. */
-const MAX_SIDE = 2048;
+/** The API accepts a maximum of 1024 pixels for each side. */
+const MAX_SIDE = 1024;
 const EXPORT_SCALE = 2;
 
 const at = ({ x, y }: Point) => `${x.toFixed(1)} ${y.toFixed(1)}`;
@@ -59,8 +59,11 @@ export function exportSize({
   };
 }
 
-/** A PNG in base64 with dark lines on a transparent background, for the API. */
-export function drawingPng(strokes: Stroke[]): string {
+/**
+ * A WebP image in base64 with dark lines on a transparent background, for the API.
+ * A browser that cannot write WebP, such as Safari, gives a PNG image.
+ */
+export function drawingImage(strokes: Stroke[]): string {
   const box = drawingBox(strokes);
   const { scale, width, height } = exportSize(box);
   const canvas = document.createElement("canvas");
@@ -75,5 +78,5 @@ export function drawingPng(strokes: Stroke[]): string {
   for (const stroke of strokes) {
     context.stroke(new Path2D(strokePath(stroke)));
   }
-  return canvas.toDataURL("image/png").split(",")[1]!;
+  return canvas.toDataURL("image/webp", 1).split(",")[1]!;
 }

@@ -1,18 +1,15 @@
 import asyncio
 from collections.abc import Iterable
-from pathlib import Path
 from typing import Any
 
 import pytest
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.exc import IntegrityError, StatementError
 from sqlmodel import SQLModel, col, delete, func, insert, select, update
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from api.config import get_settings
 from api.db import get_engine
 from api.models import (
-    Answer,
     Completion,
     Concept,
     ConceptParent,
@@ -38,8 +35,7 @@ from api.models.exercise import (
 )
 from api.models.lesson import EquationIllustration, ImageIllustration
 from api.models.source import SourceKind, TextBox
-from api.models.types import EMBEDDING_DIMENSIONS, Box
-from api.services.completions import record_attempt, record_dont_know
+from api.models.types import EMBEDDING_DIMENSIONS, Box, StoredPath
 from api.services.concepts import CycleError, add_requirement
 
 pytestmark = pytest.mark.anyio
@@ -293,76 +289,10 @@ async def test_incorrect_json_content_is_refused(session: AsyncSession) -> None:
         Box(left=0.5, top=0, right=0.5, bottom=1)
 
 
-async def test_only_latest_attempt_keeps_answer(session: AsyncSession) -> None:
-    exercise_id = key(await make_exercise(session))
-    first = await record_attempt(
-        session, exercise_id, score=0.5, confidence=0.8, answer=Answer(text="3")
-    )
-    latest = await record_attempt(
-        session, exercise_id, score=1, answer=Answer(drawing_path="drawings/1.png")
-    )
-    for attempt in (first, latest):
-        await session.refresh(attempt)
-    assert (first.score, first.confidence, first.answer) == (0.5, 0.8, None)
-    assert latest.confidence == 1
-    assert latest.answer == Answer(drawing_path="drawings/1.png")
-    await assert_refused(
-        session,
-        Completion(
-            exercise_id=exercise_id, score=1, confidence=1, answer=Answer(text="2")
-        ),
-        "one_answer_per_exercise",
-    )
-
-    unknown = await record_dont_know(session, exercise_id)
-    await session.refresh(latest)
-    assert (unknown.score, unknown.confidence, latest.answer) == (0, None, None)
-    assert await count(session, Completion) == 3
-
-
-async def test_older_drawings_are_deleted(
-    session: AsyncSession, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.setenv("STORAGE_DIR", str(tmp_path))
-    get_settings.cache_clear()
-    old, new = tmp_path / "old.png", tmp_path / "new.png"
-    old.touch()
-    new.touch()
-    exercise_id = key(await make_exercise(session))
-
-    await record_attempt(
-        session, exercise_id, score=0, answer=Answer(drawing_path="old.png")
-    )
-    assert old.exists()
-    for _ in range(2):
-        await record_attempt(
-            session, exercise_id, score=1, answer=Answer(drawing_path="new.png")
-        )
-        assert (old.exists(), new.exists()) == (False, True)
-    await record_dont_know(session, exercise_id)
-    assert not new.exists()
-
-
-async def test_drawing_stays_if_attempt_fails(
-    session: AsyncSession, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.setenv("STORAGE_DIR", str(tmp_path))
-    get_settings.cache_clear()
-    drawing = tmp_path / "old.png"
-    drawing.touch()
-    exercise_id = key(await make_exercise(session))
-    await record_attempt(
-        session, exercise_id, score=0, answer=Answer(drawing_path="old.png")
-    )
-    with pytest.raises(IntegrityError):
-        await record_attempt(session, exercise_id, score=2)
-    assert drawing.exists()
-
-
 @pytest.mark.parametrize("path", ["/etc/passwd", "../.env", "a/../../b", ""])
 def test_path_outside_storage_is_refused(path: str) -> None:
     with pytest.raises(ValidationError):
-        Answer(drawing_path=path)
+        TypeAdapter(StoredPath).validate_python(path)
 
 
 async def test_completion_rules(session: AsyncSession) -> None:

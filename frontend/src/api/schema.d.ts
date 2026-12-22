@@ -175,7 +175,7 @@ export interface paths {
         put?: never;
         /**
          * Create Attempt
-         * @description Score an answer and save it. If the scoring fails, nothing is saved.
+         * @description Score an answer and save the score, but not the answer.
          */
         post: operations["create_attempt_api_exercises__exercise_id__attempts_post"];
         delete?: never;
@@ -446,7 +446,7 @@ export interface components {
             text?: string | null;
             /**
              * Drawing
-             * @description A PNG image in base64, without a `data:` prefix. Each side has a maximum of 2048 pixels. Draw dark lines, also in dark mode: the scorer sees the drawing on a white background. An empty drawing does not count as an answer.
+             * @description A WebP or PNG image in base64, without a `data:` prefix. Each side has a maximum of 1024 pixels. Draw dark lines, also in dark mode: the scorer sees the drawing on a white background. An empty drawing does not count as an answer.
              */
             drawing?: string | null;
             /**
@@ -1513,7 +1513,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request is larger than 3 MiB. */
+            /** @description The request is larger than 1 MiB. */
             413: {
                 headers: {
                     [name: string]: unknown;

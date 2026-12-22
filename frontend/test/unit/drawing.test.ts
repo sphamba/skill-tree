@@ -33,12 +33,12 @@ test.each([
   ],
   [
     { width: 4096, height: 1000 },
-    { scale: 0.5, width: 2048, height: 500 }
+    { scale: 0.25, width: 1024, height: 250 }
   ],
   [
     { width: 33.3, height: 3000 },
-    { scale: 2048 / 3000, width: 22, height: 2048 }
+    { scale: 1024 / 3000, width: 11, height: 1024 }
   ]
-])("the image of %o has a maximum of 2048 pixels", (box, size) => {
+])("the image of %o has a maximum of 1024 pixels", (box, size) => {
   expect(exportSize(box)).toEqual(size);
 });

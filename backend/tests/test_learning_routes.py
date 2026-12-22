@@ -1,4 +1,3 @@
-import asyncio
 import json
 from base64 import b64decode, b64encode
 from collections.abc import AsyncIterator, Iterable
@@ -13,14 +12,13 @@ from openai import APIConnectionError
 from openai.types.chat import ChatCompletionMessageParam
 from PIL import Image, ImageDraw
 from sqlalchemy import event
-from sqlmodel import SQLModel, col, delete, func, select
+from sqlmodel import SQLModel, func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from api.config import get_settings
-from api.db import get_engine, get_session
+from api.db import get_session
 from api.main import app
 from api.models import (
-    Answer,
     Completion,
     Concept,
     Exercise,
@@ -50,7 +48,6 @@ from api.services import llm
 from api.services.answer_drawings import MAX_SIDE
 from api.services.completions import record_attempt, record_dont_know
 from api.services.concepts import add_requirement
-from api.views import exercises
 from api.views.exercises import MAX_BODY_SIZE
 
 pytestmark = pytest.mark.anyio
@@ -460,7 +457,6 @@ async def test_multiple_choice_attempt(
     }
     row = (await session.exec(select(Completion))).one()
     assert (row.score, row.confidence) == (score, 0.6)
-    assert row.answer == Answer(selected_choices=tuple(sorted(selected)))
     assert model.calls == []
 
 
@@ -480,7 +476,7 @@ async def test_text_attempt(
         "references": [],
     }
     row = (await session.exec(select(Completion))).one()
-    assert (row.score, row.confidence, row.answer) == (0.5, 1, Answer(text=text))
+    assert (row.score, row.confidence) == (0.5, 1)
 
     [[system, user]] = model.calls
     assert "Ignore the rules" not in system["content"]
@@ -492,16 +488,17 @@ async def test_text_attempt(
     }
 
 
-def png(
+def picture(
     size: tuple[int, int] = (200, 100),
     background: str | tuple[int, ...] = (0, 0, 0, 0),
     line: str | None = "black",
+    image_format: str = "WEBP",
 ) -> bytes:
     image = Image.new("RGBA", size, background)
     if line:
         ImageDraw.Draw(image).line((20, 20, 80, 80), line, 4)
     output = BytesIO()
-    image.save(output, "PNG")
+    image.save(output, image_format, lossless=True)
     return output.getvalue()
 
 
@@ -513,29 +510,32 @@ def files(storage: Path) -> list[Path]:
     return [path for path in storage.rglob("*") if path.is_file()]
 
 
-@pytest.mark.parametrize("text", [None, "Two"])
+@pytest.mark.parametrize("image_format", ["WEBP", "PNG"])
+@pytest.mark.parametrize(
+    ("text", "text_score", "score"), [(None, 0, 0.5), ("Two", 1, 1)]
+)
 async def test_drawing_attempt(
     http: httpx2.AsyncClient,
     session: AsyncSession,
     concept: Concept,
     model: FakeModel,
     storage: Path,
+    image_format: str,
     text: str | None,
+    text_score: float,
+    score: float,
 ) -> None:
+    model.answer = {"text_score": text_score, "score": 0.5, "feedback": "Presque."}
     exercise_id = await add_exercise(session, concept, FixedExercise(question=OPEN))
-    path = f"/exercises/{exercise_id}/attempts"
-    data = {"text": text, "drawing": base64(png())}
-    assert (await http.post(path, json=data)).status_code == 201
-
-    row = (await session.exec(select(Completion))).one()
-    assert row.answer and row.answer.drawing_path
-    assert row.answer.text == text
-    first = storage / row.answer.drawing_path
-    stored = first.read_bytes()
-    with Image.open(BytesIO(stored)) as image:
-        assert (image.mode, image.size) == ("RGB", (200, 100))
-        assert image.getpixel((0, 0)) == (255, 255, 255)
-        assert image.getpixel((50, 50)) == (0, 0, 0)
+    drawing = picture(image_format=image_format)
+    response = await http.post(
+        f"/exercises/{exercise_id}/attempts",
+        json={"text": text, "drawing": base64(drawing)},
+    )
+    assert response.status_code == 201
+    assert response.json()["score"] == score
+    assert (await session.exec(select(Completion.score))).all() == [score]
+    assert files(storage) == []
 
     [[system, user]] = model.calls
     assert "drawing" in system["content"]
@@ -543,11 +543,10 @@ async def test_drawing_attempt(
     assert json.loads(text_part["text"])["learner_answer"] == text
     start, _, content = image_part["image_url"]["url"].partition(",")
     assert start == "data:image/png;base64"
-    assert b64decode(content) == stored
-
-    assert (await http.post(path, json=data)).status_code == 201
-    [second] = files(storage)
-    assert second != first
+    with Image.open(BytesIO(b64decode(content))) as image:
+        assert (image.mode, image.size) == ("RGB", (200, 100))
+        assert image.getpixel((0, 0)) == (255, 255, 255)
+        assert image.getpixel((50, 50)) == (0, 0, 0)
 
 
 async def test_empty_drawing_with_text_is_a_text_attempt(
@@ -560,34 +559,11 @@ async def test_empty_drawing_with_text_is_a_text_attempt(
     exercise_id = await add_exercise(session, concept, FixedExercise(question=OPEN))
     response = await http.post(
         f"/exercises/{exercise_id}/attempts",
-        json={"text": "Two", "drawing": base64(png(line=None))},
+        json={"text": "Two", "drawing": base64(picture(line=None))},
     )
     assert response.status_code == 201
-    row = (await session.exec(select(Completion))).one()
-    assert row.answer == Answer(text="Two")
+    assert await attempts(session) == 1
     assert isinstance(model.calls[0][1]["content"], str)
-    assert files(storage) == []
-
-
-async def test_failed_commit_deletes_the_drawing(
-    http: httpx2.AsyncClient,
-    session: AsyncSession,
-    concept: Concept,
-    model: FakeModel,
-    storage: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    exercise_id = await add_exercise(session, concept, FixedExercise(question=OPEN))
-
-    async def fail(*args: Any, **options: Any) -> None:
-        assert len(files(storage)) == 1
-        raise RuntimeError("No connection")
-
-    monkeypatch.setattr(exercises, "record_attempt", fail)
-    with pytest.raises(RuntimeError):
-        await http.post(
-            f"/exercises/{exercise_id}/attempts", json={"drawing": base64(png())}
-        )
     assert files(storage) == []
 
 
@@ -636,33 +612,6 @@ async def test_dont_know_attempt(
     assert model.calls == []
 
 
-@pytest.mark.usefixtures("database")
-async def test_parallel_attempts_keep_one_answer() -> None:
-    engine = get_engine()
-    async with AsyncSession(engine, expire_on_commit=False) as setup:
-        subject = await save(setup, Subject(title="Parallel"))
-        theme = await save(setup, Theme(subject_id=key(subject), title="Theme"))
-        exercise_id = await add_exercise(setup, await add_concept(setup, theme))
-        await setup.commit()
-
-    async def attempt(number: int) -> None:
-        async with AsyncSession(engine, expire_on_commit=False) as session:
-            answer = Answer(selected_choices=(number,))
-            await record_attempt(session, exercise_id, score=0, answer=answer)
-
-    try:
-        await asyncio.gather(*(attempt(number) for number in range(3)))
-        async with AsyncSession(engine) as session:
-            rows = (await session.exec(select(Completion))).all()
-            assert [row.answer is not None for row in rows].count(True) == 1
-            assert len(rows) == 3
-    finally:
-        async with AsyncSession(engine) as cleanup:
-            await cleanup.exec(delete(Subject).where(col(Subject.id) == subject.id))
-            await cleanup.commit()
-        await engine.dispose()
-
-
 @pytest.mark.parametrize(
     ("question", "data"),
     [
@@ -678,19 +627,19 @@ async def test_parallel_attempts_keep_one_answer() -> None:
         (OPEN, {"text": "a\0b"}),
         (OPEN, {"text": "a" * 10_001}),
         (OPEN, {"text": "2", "selected_choices": [0]}),
-        (OPEN, {"drawing": base64(png()), "dont_know": True}),
-        (CHOICE, {"drawing": base64(png())}),
-        (CHOICE, {"drawing": base64(png()), "selected_choices": [0]}),
+        (OPEN, {"drawing": base64(picture()), "dont_know": True}),
+        (CHOICE, {"drawing": base64(picture())}),
+        (CHOICE, {"drawing": base64(picture()), "selected_choices": [0]}),
         (OPEN, {"drawing": ""}),
         (OPEN, {"drawing": "a"}),
         (OPEN, {"drawing": base64(b"\x89PNG\r\n\x1a\n" + b"0" * 100)}),
-        (OPEN, {"drawing": base64(png()[:-40])}),
+        (OPEN, {"drawing": base64(picture()[:-40])}),
         (OPEN, {"drawing": base64(b"%PDF-1.7"), "text": "2"}),
-        (OPEN, {"drawing": base64(png(line=None))}),
-        (OPEN, {"drawing": base64(png(background="white", line=None))}),
-        (OPEN, {"drawing": base64(png(line="white")), "text": "2"}),
-        (OPEN, {"drawing": base64(png((MAX_SIDE + 1, 1)))}),
-        (OPEN, {"drawing": base64(png((1, MAX_SIDE + 1)))}),
+        (OPEN, {"drawing": base64(picture(line=None))}),
+        (OPEN, {"drawing": base64(picture(background="white", line=None))}),
+        (OPEN, {"drawing": base64(picture(line="white")), "text": "2"}),
+        (OPEN, {"drawing": base64(picture((MAX_SIDE + 1, 1)))}),
+        (OPEN, {"drawing": base64(picture((1, MAX_SIDE + 1)))}),
     ],
 )
 async def test_wrong_attempt_is_refused(
@@ -726,8 +675,12 @@ async def test_large_attempt_is_refused(
     ("answer", "status", "calls"),
     [
         (APIConnectionError(request=httpx2.Request("POST", "http://llm.test")), 503, 1),
-        ({"score": 2, "feedback": "It is two."}, 502, llm.MAX_ATTEMPTS),
-        ({"score": 1, "feedback": " "}, 502, llm.MAX_ATTEMPTS),
+        (
+            {"text_score": 0, "score": 2, "feedback": "It is two."},
+            502,
+            llm.MAX_ATTEMPTS,
+        ),
+        ({"text_score": 1, "score": 1, "feedback": " "}, 502, llm.MAX_ATTEMPTS),
     ],
 )
 async def test_llm_failure_saves_nothing(
@@ -741,21 +694,16 @@ async def test_llm_failure_saves_nothing(
     calls: int,
 ) -> None:
     exercise_id = await add_exercise(session, concept, FixedExercise(question=OPEN))
-    before = await record_attempt(
-        session, exercise_id, score=1, answer=Answer(text="Two")
-    )
     model.answer = answer
     response = await http.post(
         f"/exercises/{exercise_id}/attempts",
-        json={"text": "2", "drawing": base64(png())},
+        json={"text": "2", "drawing": base64(picture())},
     )
     assert response.status_code == status
     assert files(storage) == []
     assert "two" not in response.text
     assert len(model.calls) == calls
-    assert await attempts(session) == 1
-    await session.refresh(before)
-    assert before.answer == Answer(text="Two")
+    assert await attempts(session) == 0
 
 
 async def test_source_page(http: httpx2.AsyncClient, page: Page) -> None:

@@ -11,24 +11,19 @@ from pydantic import (
 from sqlmodel import select
 
 from api.db import SessionDep
-from api.models import Answer, Concept, Exercise, Subject, Theme
+from api.models import Concept, Exercise, Subject, Theme
 from api.models.exercise import MultipleChoiceQuestion, Question, ScriptExercise
 from api.models.types import Fraction
 from api.services import content
-from api.services.answer_drawings import (
-    MAX_SIDE,
-    DrawingError,
-    read_drawing,
-    store_drawing,
-)
-from api.services.completions import delete_file, record_attempt, record_dont_know
+from api.services.answer_drawings import MAX_SIDE, DrawingError, read_drawing
+from api.services.completions import record_attempt, record_dont_know
 from api.services.llm import InvalidAnswerError
 from api.services.references import Reference, load_references
 from api.services.scoring import score_answer
 
 router = APIRouter(prefix="/exercises", tags=["exercises"])
 
-MAX_BODY_SIZE = 3 * 1024 * 1024
+MAX_BODY_SIZE = 1024 * 1024
 NOT_FOUND = "This exercise does not exist. It was possibly deleted or replaced."
 
 # PostgreSQL cannot store the character U+0000.
@@ -48,10 +43,10 @@ class AttemptInput(BaseModel):
     drawing: Annotated[
         Base64Bytes | None,
         Field(
-            description="A PNG image in base64, without a `data:` prefix. Each side "
-            f"has a maximum of {MAX_SIDE} pixels. Draw dark lines, also in dark mode: "
-            "the scorer sees the drawing on a white background. An empty drawing does "
-            "not count as an answer."
+            description="A WebP or PNG image in base64, without a `data:` prefix. Each "
+            f"side has a maximum of {MAX_SIDE} pixels. Draw dark lines, also in dark "
+            "mode: the scorer sees the drawing on a white background. An empty drawing "
+            "does not count as an answer."
         ),
     ] = None
     dont_know: bool = False
@@ -88,7 +83,7 @@ class AttemptResult(BaseModel):
     max_body_size=MAX_BODY_SIZE,
     responses={
         404: {"description": "The exercise does not exist, or it cannot run."},
-        413: {"description": "The request is larger than 3 MiB."},
+        413: {"description": "The request is larger than 1 MiB."},
         502: {"description": "The LLM gave no valid score."},
         503: {"description": "The LLM is not available."},
     },
@@ -96,7 +91,7 @@ class AttemptResult(BaseModel):
 async def create_attempt(
     session: SessionDep, exercise_id: int, data: AttemptInput
 ) -> AttemptResult:
-    """Score an answer and save it. If the scoring fails, nothing is saved."""
+    """Score an answer and save the score, but not the answer."""
     row = (
         await session.exec(
             select(Exercise, Subject)
@@ -126,7 +121,6 @@ async def create_attempt(
             raise HTTPException(422, "A selected choice does not exist.")
         correct = {i for i, choice in enumerate(question.choices) if choice.correct}
         score, feedback = float(data.selected_choices == correct), None
-        answer = Answer(selected_choices=tuple(sorted(data.selected_choices)))
     else:
         if data.selected_choices is not None:
             raise HTTPException(422, "This question needs a text or a drawing.")
@@ -143,17 +137,8 @@ async def create_attempt(
         except InvalidAnswerError as error:
             raise HTTPException(502, "The LLM gave no valid score.") from error
         score, feedback = result.score, result.feedback
-        drawing_path = await store_drawing(drawing) if drawing else None
-        answer = Answer(text=data.text, drawing_path=drawing_path)
 
-    try:
-        await record_attempt(
-            session, exercise_id, score=score, confidence=data.confidence, answer=answer
-        )
-    except BaseException:
-        if answer.drawing_path:
-            await delete_file(answer.drawing_path)
-        raise
+    await record_attempt(session, exercise_id, score=score, confidence=data.confidence)
     return AttemptResult(
         score=score, feedback=feedback, solution=question, references=references
     )

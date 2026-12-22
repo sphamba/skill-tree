@@ -1,19 +1,9 @@
 from datetime import UTC, datetime
 
-from sqlalchemy import CheckConstraint, DateTime, Index, text
+from sqlalchemy import CheckConstraint, DateTime
 from sqlmodel import Field, SQLModel
 
-from api.models.exercise import Question
-from api.models.types import Content, StoredPath, ValidatedJSON, primary_key
-
-
-class Answer(Content):
-    """The answer of the learner. The question is present if a recipe made it."""
-
-    question: Question | None = None
-    selected_choices: tuple[int, ...] = ()
-    text: str | None = None
-    drawing_path: StoredPath | None = None
+from api.models.types import primary_key
 
 
 class Completion(SQLModel, table=True):
@@ -25,7 +15,7 @@ class Completion(SQLModel, table=True):
         ),
         CheckConstraint(
             "exercise_id IS NOT NULL OR "
-            "(num_nonnulls(score, confidence, answer) = 0 AND NOT dont_know)",
+            "(num_nonnulls(score, confidence) = 0 AND NOT dont_know)",
             name="result_only_for_exercise",
         ),
         CheckConstraint(
@@ -35,12 +25,6 @@ class Completion(SQLModel, table=True):
         ),
         CheckConstraint("score BETWEEN 0 AND 1", name="score"),
         CheckConstraint("confidence BETWEEN 0 AND 1", name="confidence"),
-        Index(
-            "uq_completion_one_answer_per_exercise",
-            "exercise_id",
-            unique=True,
-            postgresql_where=text("answer IS NOT NULL"),
-        ),
     )
 
     id: int | None = primary_key()
@@ -60,4 +44,3 @@ class Completion(SQLModel, table=True):
     score: float | None = None
     confidence: float | None = None
     dont_know: bool = False
-    answer: Answer | None = Field(default=None, sa_type=ValidatedJSON(Answer))

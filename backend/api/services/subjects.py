@@ -1,9 +1,14 @@
+import asyncio
+import logging
+
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from api.config import get_settings
 from api.models import Concept, Exercise, Ingestion, Subject, Theme
 from api.services import content, ingestion
-from api.services.completions import delete_file
+
+logger = logging.getLogger(__name__)
 
 
 async def delete_subject(session: AsyncSession, subject_id: int) -> None:
@@ -42,4 +47,8 @@ async def delete_subject(session: AsyncSession, subject_id: int) -> None:
         used = select(table.icon_path).where(col(table.icon_path).in_(paths))
         paths = paths.difference(await session.exec(used))
     for path in paths:
-        await delete_file(path)
+        file = get_settings().storage_dir / path
+        try:
+            await asyncio.to_thread(file.unlink, missing_ok=True)
+        except OSError:
+            logger.exception("Cannot delete the file %s", file)

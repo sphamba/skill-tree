@@ -243,7 +243,7 @@ import OpenAnswer from "@/components/OpenAnswer.vue";
 import { useKeyboardHeight } from "@/composables/keyboard";
 import { useLoad } from "@/composables/load";
 import { usePolling } from "@/composables/polling";
-import { drawingPng, type Stroke } from "@/drawing";
+import { drawingImage, type Stroke } from "@/drawing";
 import { missingConcepts } from "@/learning";
 import { askReport } from "@/report";
 import {
@@ -369,7 +369,7 @@ async function send(unknown: boolean) {
       ? { selected_choices: selected }
       : {
           text: text.trim() || null,
-          drawing: strokes.length ? drawingPng(strokes) : null
+          drawing: strokes.length ? drawingImage(strokes) : null
         };
     result.value = await api("post", "/api/exercises/{exercise_id}/attempts", {
       path: { exercise_id: asked.id },

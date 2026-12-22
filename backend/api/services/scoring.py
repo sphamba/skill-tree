@@ -5,6 +5,7 @@ from openai.types.chat import ChatCompletionContentPartParam
 
 from api.models.exercise import OpenQuestion
 from api.models.types import Content
+from api.services.calls import Priority, priority
 from api.services.llm import ask
 
 PROMPT = """\
@@ -32,6 +33,15 @@ equations or a sketch.
 
 - The drawing and `learner_answer` are together one answer. `learner_answer` is null \
 if there is no text.
+- First give `text_score`: the score of `learner_answer` alone, as if there were no \
+drawing. It is 0 if `learner_answer` is null.
+- Then give `score` for the text and the drawing together. A wrong drawing does not \
+make it lower than `text_score`.
+- Compare the drawing with the reference answer and with `learner_answer`: symbols, \
+directions of arrows and curves, and positions. If a part is wrong, always say in the \
+feedback that the drawing is wrong, what is wrong, and how it must be. If it is \
+correct, do not criticize it. A sketch does not have to be exact or complete.
+- Do not write about `text_score` or `score` in the feedback.
 - Start the feedback with a short description of what you read in the drawing, so that \
 the learner can see a reading error. Write what is there, also if it is wrong.
 - If you cannot read the drawing or a part of it, say this in the feedback. Do not \
@@ -44,12 +54,21 @@ class AnswerScore(Content):
     feedback: str
 
 
-def _accept(answer: AnswerScore) -> AnswerScore:
-    if not 0 <= answer.score <= 1:
-        raise ValueError("The score must be from 0 to 1.")
+class DrawingScore(Content):
+    text_score: float
+    score: float
+    feedback: str
+
+
+def _accept(answer: AnswerScore | DrawingScore) -> AnswerScore:
+    scores = [answer.score]
+    if isinstance(answer, DrawingScore):
+        scores.append(answer.text_score)
+    if not all(0 <= score <= 1 for score in scores):
+        raise ValueError("The scores must be from 0 to 1.")
     if not answer.feedback.strip():
         raise ValueError("The feedback is empty.")
-    return answer
+    return AnswerScore(score=max(scores), feedback=answer.feedback)
 
 
 async def score_answer(
@@ -74,12 +93,13 @@ async def score_answer(
             {"type": "text", "text": text_part},
             {"type": "image_url", "image_url": {"url": url}},
         ]
-    return await ask(
-        [
-            {"role": "system", "content": prompt},
-            {"role": "user", "content": content},
-        ],
-        AnswerScore,
-        _accept,
-        role="scorer",
-    )
+    with priority.set(Priority.LEARNER):
+        return await ask(
+            [
+                {"role": "system", "content": prompt},
+                {"role": "user", "content": content},
+            ],
+            DrawingScore if drawing else AnswerScore,
+            _accept,
+            role="scorer",
+        )

@@ -8,7 +8,6 @@ The app generates custom lessons and exercises from the documents of the user, f
 - [ ] Vector index on the embeddings when a table is large
 - [ ] Check in a service that each concept has at least one source reference
 - [x] Reject cycles in the concept graph
-- [x] Delete the older drawings of an exercise
 - [ ] Delete the files of deleted rows
 
 ## Sources

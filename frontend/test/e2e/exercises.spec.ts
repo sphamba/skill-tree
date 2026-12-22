@@ -194,7 +194,7 @@ test("a wrong exercise comes back at the end, then the results show", async ({
   await expect(page.getByText("Exercise 1 of 2")).toBeVisible();
 });
 
-test("a drawing goes to the scorer as a dark PNG, with the text", async ({
+test("a drawing goes to the scorer as a dark WebP image, with the text", async ({
   page
 }) => {
   await page.emulateMedia({ colorScheme: "dark" });
@@ -232,12 +232,9 @@ test("a drawing goes to the scorer as a dark PNG, with the text", async ({
   await expect(lines).toHaveCount(1);
 
   expect(attempts[0]!.text).toBe("See the drawing");
-  const png = Buffer.from(attempts[0]!.drawing!, "base64");
-  expect(png.subarray(1, 4).toString()).toBe("PNG");
-  expect(Math.max(png.readUInt32BE(16), png.readUInt32BE(20))).toBeLessThan(
-    2049
-  );
-  const colors = await page.evaluate(
+  const webp = Buffer.from(attempts[0]!.drawing!, "base64");
+  expect(webp.subarray(8, 12).toString()).toBe("WEBP");
+  const { side, ...colors } = await page.evaluate(
     async bytes => {
       const image = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
       const canvas = new OffscreenCanvas(image.width, image.height);
@@ -248,11 +245,37 @@ test("a drawing goes to the scorer as a dark PNG, with the text", async ({
       for (let i = 0; i < data.length; i += 4) {
         if (data[i + 3]) visible.add(data[i]!);
       }
-      return { visible: [...visible], corner: data[3] };
+      return {
+        visible: [...visible],
+        corner: data[3],
+        side: Math.max(image.width, image.height)
+      };
     },
-    [...png]
+    [...webp]
   );
   expect(colors).toEqual({ visible: [0], corner: 0 });
+  expect(side).toBeLessThanOrEqual(1024);
+});
+
+test("a browser that cannot write WebP sends the drawing as PNG", async ({
+  page
+}) => {
+  await page.addInitScript(() => {
+    const { toDataURL } = HTMLCanvasElement.prototype;
+    HTMLCanvasElement.prototype.toDataURL = function () {
+      return toDataURL.call(this, "image/png");
+    };
+  });
+  const attempts = await openPage(page, [openQuestion], [1]);
+  await page.getByRole("tab", { name: "Drawing" }).click();
+  await draw(page, page.getByRole("img", { name: "Your drawing" }), [
+    [0.2, 0.2],
+    [0.7, 0.8]
+  ]);
+  await button(page, "Check the answer").click();
+  await expect(page.getByText("Correct", { exact: true })).toBeVisible();
+  const png = Buffer.from(attempts[0]!.drawing!, "base64");
+  expect(png.subarray(1, 4).toString()).toBe("PNG");
 });
 
 test("one pointer draws, and a pen replaces the palm", async ({ page }) => {

@@ -1,13 +1,9 @@
 import asyncio
 from io import BytesIO
-from uuid import uuid4
 
 from PIL import Image
 
-from api.config import get_settings
-from api.services.completions import delete_file
-
-MAX_SIDE = 2048
+MAX_SIDE = 1024
 MIN_CONTRAST = 64
 
 
@@ -23,7 +19,7 @@ async def read_drawing(data: bytes) -> bytes | None:
 def _read(data: bytes) -> bytes | None:
     try:
         # This reads only the header, so the size is known before the decoding.
-        with Image.open(BytesIO(data), formats=["PNG"]) as image:
+        with Image.open(BytesIO(data), formats=["WEBP", "PNG"]) as image:
             if max(image.size) > MAX_SIDE:
                 raise DrawingError(
                     f"The drawing is larger than {MAX_SIDE} by {MAX_SIDE} pixels."
@@ -32,7 +28,7 @@ def _read(data: bytes) -> bytes | None:
     except DrawingError:
         raise
     except (OSError, SyntaxError, ValueError, Image.DecompressionBombError) as error:
-        raise DrawingError("The drawing is not a valid PNG image.") from error
+        raise DrawingError("The drawing is not a valid WebP or PNG image.") from error
 
     if len(drawing.getcolors(maxcolors=1) or ()) == 1:
         return None
@@ -45,16 +41,3 @@ def _read(data: bytes) -> bytes | None:
     output = BytesIO()
     page.convert("RGB").save(output, "PNG")
     return output.getvalue()
-
-
-async def store_drawing(png: bytes) -> str:
-    """Return the path of the new file, relative to the storage folder."""
-    stored_path = f"answers/{uuid4().hex}.png"
-    path = get_settings().storage_dir / stored_path
-    await asyncio.to_thread(path.parent.mkdir, parents=True, exist_ok=True)
-    try:
-        await asyncio.to_thread(path.write_bytes, png)
-    except BaseException:
-        await delete_file(stored_path)
-        raise
-    return stored_path
