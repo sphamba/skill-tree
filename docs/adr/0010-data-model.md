@@ -9,6 +9,10 @@ The app builds a tree of concepts from documents, and generates lessons and exer
 ```mermaid
 erDiagram
     subject }o--o{ source : uses
+    subject ||--o{ ingestion : has
+    source ||--o{ ingestion : has
+    ingestion ||--o{ ingestion_page : has
+    source_part ||--o{ ingestion_page : has
     subject ||--o{ theme : has
     theme ||--o{ concept : groups
     concept }o--o{ concept : "has parent"
@@ -35,6 +39,8 @@ erDiagram
 - One function in `api/services/concepts.py` adds a parent or a prerequisite, according to the themes of the two concepts.
 - A database trigger refuses each link that makes a cycle, also in direct SQL. It permits diamonds, where two paths go to the same concept.
 - Parents are also prerequisites, and are not stored two times.
+- `concept.from_sources` is false for a concept that the sources mention but do not explain. See [0013](0013-llm-ingestion.md).
+- Generated content uses the language of the subject.
 
 ### Lessons and exercises
 

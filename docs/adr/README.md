@@ -23,4 +23,5 @@ Each file records one decision and its reasons. The records always describe the 
 | [0009](0009-license.md) | GPL-3.0-or-later license |
 | [0010](0010-data-model.md) | Data model |
 | [0011](0011-file-storage.md) | File storage |
-| [0012](0012-document-ingestion.md) | Document ingestion with docling |
+| [0012](0012-document-ingestion.md) | Document conversion with docling |
+| [0013](0013-llm-ingestion.md) | Ingestion with an LLM orchestrator |

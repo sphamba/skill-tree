@@ -15,16 +15,18 @@ The app generates custom lessons and exercises from the documents of the user, f
 
 - [ ] Drop documents (PDF and images) in the app
 - [x] Install docling
-- [ ] Ingest documents with docling: page image, text, text boxes, embedding
+- [x] Ingest documents with docling: page image, text, text boxes, embedding
 - [ ] Extract diagrams, images and equations from the documents
 - [ ] Find sources on the web, or generate content with an LLM
 - [ ] Video and audio sources, with extraction of videos for lessons
 
 ## Skill tree
 
-- [ ] Generate themes and concepts from the selected sources
-- [ ] Generate the parent concepts and the prerequisites from other themes
-- [ ] Calculate the embedding of each concept from "title: description"
+- [x] Generate themes and concepts from a source, with a draft that the user approves
+- [x] Generate the parent concepts and the prerequisites from other themes
+- [ ] Decide what to do with the concepts that the sources mention but do not explain. They have no lessons and no exercises.
+- [ ] Pages in the app to follow, condense, approve and reject an ingestion
+- [x] Calculate the embedding of each concept from "title: description"
 - [ ] Generate icons for subjects, themes and concepts
 - [ ] Show the concepts as a graph or tree
 - [ ] Decide on the display: a path (as in Duolingo), a skill tree, or both
@@ -41,7 +43,7 @@ The app generates custom lessons and exercises from the documents of the user, f
 
 ## Exercises
 
-- [ ] Generate several exercises for each concept: multiple-choice and open questions
+- [x] Generate five exercises for each concept: multiple-choice and open questions
 - [ ] Python sandbox for script recipes. It must exist before the first script runs.
 - [ ] Script recipes that change numerical or symbolic (sympy) questions and answers
 - [ ] Prompt recipes that make an LLM generate the question and answers

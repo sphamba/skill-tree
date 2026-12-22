@@ -1,0 +1,441 @@
+import asyncio
+import json
+from collections.abc import AsyncIterator, Callable
+from io import BytesIO
+from pathlib import Path
+from typing import Any
+
+import httpx2
+import pytest
+from docling_core.types.doc import (
+    BoundingBox,
+    CoordOrigin,
+    DocItemLabel,
+    DoclingDocument,
+    ProvenanceItem,
+    Size,
+    TableCell,
+    TableData,
+)
+from fastapi import FastAPI, UploadFile
+from openai import AsyncOpenAI
+from sqlmodel import col, delete, select
+from sqlmodel.ext.asyncio.session import AsyncSession
+
+from api.config import get_settings
+from api.db import get_engine, get_session
+from api.models import (
+    Concept,
+    Source,
+    SourceImage,
+    SourcePart,
+    SourceReference,
+    Subject,
+    Theme,
+)
+from api.models.source import TextBox
+from api.models.types import EMBEDDING_DIMENSIONS, Box
+from api.services import conversion, embeddings, sources
+from api.services.conversion import (
+    ConversionError,
+    ConvertedPage,
+    ConvertedPicture,
+    build_text,
+    convert,
+)
+from api.services.sources import (
+    SourceNotFoundError,
+    delete_source,
+    ensure_parts,
+    store_file,
+    store_upload,
+)
+from api.views.sources import router
+
+pytestmark = pytest.mark.anyio
+
+PDF = b"%PDF-1.7 content"
+BOX = Box(left=0.1, top=0.1, right=0.9, bottom=0.2)
+PAGES = [
+    ConvertedPage(
+        page_number=1,
+        text="## Sum",
+        text_boxes=[TextBox(start=0, end=6, box=BOX)],
+        image="1.jpg",
+        pictures=[ConvertedPicture(image="1-1.jpg", box=BOX, caption="Two apples")],
+    ),
+    ConvertedPage(page_number=2, text="", text_boxes=[], image="2.jpg", pictures=[]),
+]
+
+
+@pytest.fixture(autouse=True)
+def storage(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    monkeypatch.setenv("STORAGE_DIR", str(tmp_path))
+    get_settings.cache_clear()
+    return tmp_path
+
+
+@pytest.fixture
+async def http(session: AsyncSession) -> AsyncIterator[httpx2.AsyncClient]:
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_session] = lambda: session
+    transport = httpx2.ASGITransport(app)
+    async with httpx2.AsyncClient(transport=transport, base_url="http://test") as http:
+        yield http
+
+
+@pytest.fixture
+async def saved_source(database: None) -> AsyncIterator[int]:
+    """A committed source, because the conversion opens its own sessions."""
+    engine = get_engine()
+    async with AsyncSession(engine, expire_on_commit=False) as session:
+        source = await store_upload(session, "book.pdf", UploadFile(BytesIO(PDF)))
+        assert source.id
+        yield source.id
+        await session.exec(delete(Source).where(col(Source.id) == source.id))
+        await session.commit()
+    await engine.dispose()
+
+
+def files(folder: Path) -> list[str]:
+    return sorted(
+        path.relative_to(folder).as_posix()
+        for path in folder.rglob("*")
+        if path.is_file()
+    )
+
+
+@pytest.mark.parametrize(
+    ("content", "kind", "media_type", "extension"),
+    [
+        (PDF, "document", "application/pdf", "pdf"),
+        (b"\x89PNG\r\n\x1a\n...", "image", "image/png", "png"),
+        (b"\xff\xd8\xff\xe0...", "image", "image/jpeg", "jpg"),
+        (b"RIFF\x04\x00\x00\x00WEBPVP8 ", "image", "image/webp", "webp"),
+    ],
+)
+async def test_upload_and_list(
+    http: httpx2.AsyncClient,
+    storage: Path,
+    content: bytes,
+    kind: str,
+    media_type: str,
+    extension: str,
+) -> None:
+    upload = {"file": ("My book.txt", content, "text/plain")}
+    response = await http.post("/sources", files=upload)
+    assert response.status_code == 201
+    body = response.json()
+    assert body == {
+        "id": body["id"],
+        "title": "My book",
+        "kind": kind,
+        "media_type": media_type,
+    }
+    [path] = files(storage)
+    assert path.startswith("sources/") and path.endswith(f"/original.{extension}")
+    assert (storage / path).read_bytes() == content
+
+    upload = {"file": ("Copy.pdf", content, "application/pdf")}
+    assert (await http.post("/sources", files=upload)).json() == body
+    assert files(storage) == [path]
+    assert (await http.get("/sources")).json() == [body]
+
+
+@pytest.mark.parametrize("content", [b"", b"# Text", b"RIFF\x04\x00\x00\x00WAVE"])
+async def test_unsupported_file_is_refused(
+    http: httpx2.AsyncClient, storage: Path, content: bytes
+) -> None:
+    upload = {"file": ("book.pdf", content, "application/pdf")}
+    assert (await http.post("/sources", files=upload)).status_code == 415
+    assert files(storage) == []
+
+
+async def test_large_file_is_refused(
+    http: httpx2.AsyncClient, storage: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sources, "MAX_FILE_SIZE", len(PDF))
+    monkeypatch.setattr(sources, "CHUNK_SIZE", 8)
+    upload = {"file": ("book.pdf", PDF + b".", "application/pdf")}
+    assert (await http.post("/sources", files=upload)).status_code == 413
+    assert files(storage) == []
+    assert (await http.post("/sources", files={"file": PDF})).status_code == 201
+
+
+async def test_large_request_is_not_read(http: httpx2.AsyncClient) -> None:
+    async def body() -> AsyncIterator[bytes]:
+        yield b'--x\r\nContent-Disposition: form-data; name="file"; '
+        yield b'filename="book.pdf"\r\n\r\n%PDF-'
+        while True:
+            yield bytes(1024 * 1024)
+
+    headers = {"Content-Type": "multipart/form-data; boundary=x"}
+    for content in (body(), b"."):
+        size = {} if content != b"." else {"Content-Length": str(10**9)}
+        response = await http.post("/sources", content=content, headers=headers | size)
+        assert response.status_code == 413
+
+
+async def test_failed_commit_leaves_no_file(
+    session: AsyncSession, storage: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def fail() -> None:
+        raise RuntimeError("No connection")
+
+    book = storage / "book.pdf"
+    book.write_bytes(PDF)
+    with monkeypatch.context() as patch:
+        patch.setattr(session, "commit", fail)
+        with pytest.raises(RuntimeError):
+            await store_file(session, book)
+    assert files(storage) == ["book.pdf"]
+
+
+async def test_upload_restores_missing_file(
+    session: AsyncSession, storage: Path
+) -> None:
+    book = storage / "book.pdf"
+    book.write_bytes(PDF)
+    source = await store_file(session, book)
+    (storage / source.file_path).unlink()
+    assert await store_file(session, book) == source
+    assert (storage / source.file_path).read_bytes() == PDF
+
+
+async def test_delete(
+    http: httpx2.AsyncClient, session: AsyncSession, storage: Path
+) -> None:
+    source = await store_upload(session, "book.pdf", UploadFile(BytesIO(PDF)))
+    subject = Subject(title="Mathematics")
+    session.add(subject)
+    await session.flush()
+    assert source.id and subject.id
+    theme = Theme(subject_id=subject.id, title="Theme")
+    part = SourcePart(
+        source_id=source.id,
+        page_number=1,
+        text="One",
+        image_path="1.jpg",
+        text_boxes=[],
+    )
+    session.add_all([theme, part])
+    await session.flush()
+    assert theme.id
+    concept = Concept(theme_id=theme.id, title="Sum", description="Text")
+    session.add(concept)
+    await session.flush()
+    reference = SourceReference(
+        concept_id=concept.id, source_part_id=part.id, start=0, length=3
+    )
+    session.add(reference)
+    await session.flush()
+
+    assert (await http.delete(f"/sources/{source.id}")).status_code == 409
+    assert files(storage) == [source.file_path]
+    await session.delete(reference)
+    await session.flush()
+    assert (await http.delete(f"/sources/{source.id}")).status_code == 204
+    assert files(storage) == []
+    assert (await http.delete(f"/sources/{source.id}")).status_code == 404
+
+
+async def test_failed_file_deletion_is_only_logged(
+    session: AsyncSession, storage: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    source = await store_upload(session, "book.pdf", UploadFile(BytesIO(PDF)))
+    (storage / source.file_path).unlink()
+    (storage / source.file_path).parent.rmdir()
+    assert source.id
+    await delete_source(session, source.id)
+    assert "Cannot delete the folder" in caplog.text
+
+
+async def test_ensure_parts(
+    saved_source: int, storage: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = []
+
+    async def fake_convert(source: Path, output: Path) -> list[ConvertedPage]:
+        calls.append(source)
+        for name in ("1.jpg", "1-1.jpg", "2.jpg"):
+            (output / name).write_bytes(b"image")
+        if len(calls) == 1:
+            raise ConversionError("Damaged file")
+        return PAGES
+
+    async def fake_embed(texts: list[str]) -> list[list[float]]:
+        assert texts == ["## Sum"]
+        return [[0.5] * EMBEDDING_DIMENSIONS]
+
+    monkeypatch.setattr(sources, "convert", fake_convert)
+    monkeypatch.setattr(sources, "embed", fake_embed)
+    with pytest.raises(ConversionError):
+        await ensure_parts(saved_source)
+    assert len(files(storage)) == 1
+
+    await asyncio.gather(ensure_parts(saved_source), ensure_parts(saved_source))
+    assert len(calls) == 2
+    assert len(files(storage)) == 4
+    async with AsyncSession(get_engine()) as session:
+        first, second = await session.exec(
+            select(SourcePart)
+            .where(SourcePart.source_id == saved_source)
+            .order_by(col(SourcePart.page_number))
+        )
+        assert (first.text, first.text_boxes) == ("## Sum", PAGES[0].text_boxes)
+        assert first.embedding is not None and second.embedding is None
+        [image] = await session.exec(
+            select(SourceImage).where(SourceImage.source_part_id == first.id)
+        )
+        assert (image.box, image.caption) == (BOX, "Two apples")
+        for path in (first.image_path, second.image_path, image.image_path):
+            assert (storage / path).read_bytes() == b"image"
+
+    with pytest.raises(SourceNotFoundError):
+        await ensure_parts(0)
+
+
+@pytest.fixture
+def replace_docling(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> Callable[[str], None]:
+    """Run a small script in the process of the conversion."""
+
+    def replace(script: str) -> None:
+        package = tmp_path / "api" / "services"
+        package.mkdir(parents=True)
+        (package / "conversion.py").write_text(script)
+        monkeypatch.setattr(conversion, "BACKEND", tmp_path)
+
+    return replace
+
+
+async def test_convert_reads_result(
+    replace_docling: Callable[[str], None], tmp_path: Path
+) -> None:
+    result = conversion.PAGES.dump_json(PAGES)
+    replace_docling(
+        "import pathlib, sys\n"
+        f"pathlib.Path(sys.argv[2], 'pages.json').write_bytes({result!r})"
+    )
+    assert await convert(tmp_path / "book.pdf", tmp_path) == PAGES
+
+
+async def test_convert_reports_failure(
+    replace_docling: Callable[[str], None], tmp_path: Path
+) -> None:
+    replace_docling("raise ValueError('Damaged file')")
+    with pytest.raises(ConversionError, match="exit code 1.*Damaged file"):
+        await convert(tmp_path / "book.pdf", tmp_path)
+
+
+async def test_cancelled_convert_stops_process(
+    replace_docling: Callable[[str], None],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    replace_docling("import time; time.sleep(60)")
+    started: asyncio.Future[asyncio.subprocess.Process] = asyncio.Future()
+    create = asyncio.create_subprocess_exec
+
+    async def spy(*args: Any, **options: Any) -> asyncio.subprocess.Process:
+        started.set_result(await create(*args, **options))
+        return started.result()
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spy)
+    task = asyncio.create_task(convert(tmp_path / "book.pdf", tmp_path))
+    process = await started
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert process.returncode
+
+
+def position(
+    page: int, top: float, start: int = 0, end: int = 0, *, right: float = 90
+) -> ProvenanceItem:
+    box = BoundingBox(
+        l=10, r=right, t=200 - top, b=180 - top, coord_origin=CoordOrigin.BOTTOMLEFT
+    )
+    return ProvenanceItem(page_no=page, bbox=box, charspan=(start, end))
+
+
+def test_build_text() -> None:
+    document = DoclingDocument(name="book")
+    for number in (1, 2, 3):
+        document.add_page(page_no=number, size=Size(width=100, height=200))
+    document.add_heading("Sum\nof numbers", prov=position(1, 0))
+    document.add_text(DocItemLabel.TEXT, "a\0 \uf7d9 b", prov=position(1, 20))
+    document.add_text(DocItemLabel.FORMULA, "", orig="a + b", prov=position(1, 40))
+    document.add_list_item("• First", prov=position(1, 60))
+    document.add_list_item("Second", True, "[2]", prov=position(1, 80))
+    caption = document.add_text(DocItemLabel.CAPTION, "Apples", prov=position(1, 100))
+    document.add_picture(prov=position(1, 120), caption=caption)
+    cells = [
+        TableCell(
+            text=text,
+            start_row_offset_idx=row,
+            end_row_offset_idx=row + 1,
+            start_col_offset_idx=0,
+            end_col_offset_idx=1,
+        )
+        for row, text in enumerate(["a_b", "1"])
+    ]
+    table = TableData(num_rows=2, num_cols=1, table_cells=cells)
+    caption = document.add_text(DocItemLabel.CAPTION, "Values", prov=position(1, 140))
+    document.add_table(table, prov=position(1, 160), caption=caption)
+    split = document.add_text(
+        DocItemLabel.TEXT, "One, two three", prov=position(1, 170, 0, 4)
+    )
+    split.prov += [position(1, 175, 5, 8), position(2, 0, 9, 14)]
+    document.add_text(DocItemLabel.TEXT, "No box", prov=position(2, 20, right=10))
+
+    text, boxes = build_text(document, 1)
+    assert text.split("\n\n") == [
+        "## Sum of numbers",
+        "a \ufffd b",
+        "$$a + b$$",
+        "- First",
+        "- [2] Second",
+        "Apples",
+        "Values",
+        "| a_b |\n| - |\n| 1 |",
+        "One, two ",
+    ]
+    assert [text[box.start : box.end] for box in boxes] == [
+        *text.split("\n\n")[:-1],
+        "One, ",
+        "two ",
+    ]
+    assert boxes[1].box == Box(left=0.1, top=0.1, right=0.9, bottom=0.2)
+
+    text, boxes = build_text(document, 2)
+    assert text == "three\n\nNo box"
+    assert [(box.start, box.end) for box in boxes] == [(0, 5)]
+    assert build_text(document, 3) == ("", [])
+
+
+async def test_embed_sends_batches(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert await embeddings.embed([]) == []
+
+    batches = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        texts = json.loads(request.content)["input"]
+        batches.append(len(texts))
+        data = [
+            {"index": index, "embedding": [float(text)] * EMBEDDING_DIMENSIONS}
+            for index, text in enumerate(texts)
+        ]
+        return httpx2.Response(200, json={"data": data})
+
+    http_client = httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
+    client = AsyncOpenAI(base_url="http://test", api_key="key", http_client=http_client)
+    monkeypatch.setattr(embeddings, "openai_client", lambda *_: client)
+    monkeypatch.setenv("EMBEDDING_ENDPOINT", "http://test")
+    monkeypatch.setenv("EMBEDDING_MODEL", "test-model")
+
+    vectors = await embeddings.embed([str(number) for number in range(33)])
+    assert [vector[0] for vector in vectors] == list(range(33))
+    assert batches == [32, 1]

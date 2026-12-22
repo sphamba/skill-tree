@@ -1,7 +1,7 @@
 LEFTHOOK := npx --yes lefthook@2.3.2
 
 .DEFAULT_GOAL := help
-.PHONY: help setup env hooks db-up db-stop migrate run-all dev-backend dev-frontend \
+.PHONY: help setup env hooks db-up db-stop migrate ingest run-all dev-backend dev-frontend \
 	api-types api-types-check check fix test test-e2e
 
 help: ## Show the available commands
@@ -26,6 +26,9 @@ db-stop: ## Stop the database and keep its data
 
 migrate: db-up ## Apply the database migrations
 	$(MAKE) -C backend migrate
+
+ingest: migrate ## Ingest a document: make ingest file=book.pdf subject="Mathematics"
+	$(MAKE) -C backend ingest file="$(abspath $(file))" subject="$(subject)"
 
 run-all: ## Start the database, backend and frontend, and stop all on Ctrl+C
 	@trap 'docker compose stop' EXIT; trap 'exit 130' INT TERM; \

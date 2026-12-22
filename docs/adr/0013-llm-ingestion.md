@@ -1,0 +1,67 @@
+# 0013: Ingestion with an LLM orchestrator
+
+## Context
+
+The app builds the skill tree from documents. A document can be longer than the context of an LLM, and the results must agree with the concepts that are already in the subject.
+
+## Decision
+
+```mermaid
+flowchart LR
+    source[Source parts] --> read["Page calls (parallel)"]
+    read --> orchestrator["Orchestrator (page by page)"]
+    orchestrator <--> draft[(Draft)]
+    draft --> revision[Last revision]
+    revision --> review{Review}
+    review -- condense --> revision
+    review -- approve --> tables[(Subject tables)]
+    review -- reject --> rejected[Rejected]
+    tables --> exercises[Missing exercises]
+```
+
+### Page calls
+
+- Each page has its own LLM call with a fresh context: the numbered text blocks, the page image, the titles of the previous sections, and the adjacent text of the neighbor pages.
+- The answer lists concepts and exercises. Each one cites the numbers of its text blocks or images. The code refuses a missing number, and converts the numbers to references.
+- `INGESTION_PARALLEL_CALLS` limits the number of calls at the same time.
+
+### Orchestrator
+
+- The orchestrator processes the page results in page order. It gets an outline of the tree (keys, titles and links), the full text of the most similar concepts, and the results of one page. It never gets the page text.
+- Embeddings of "title: description" find the similar concepts.
+- The orchestrator returns only changes: new concepts, updates, merges, and the use of each page result. The code applies them to a copy of the draft. It checks the keys, cycles, titles, and that no page result is forgotten.
+- A call gets a list of the problems in its answer, and can correct it two times.
+- After the last page, one more call improves the full structure.
+- `ORCHESTRATOR_MODEL` can select a stronger model than the one of the page calls.
+
+### Draft
+
+- The draft is JSON in the `ingestion` table, and is saved after each page. The subject does not change before the approval.
+- A draft can add concepts, and can add to or edit approved concepts. It cannot move, merge or remove approved concepts, so that the progress of the learner stays valid.
+- The user approves or rejects the full draft, or condenses it to a maximum number of new concepts. The orchestrator then merges related concepts, and the references and links move to the merged concept.
+- The approval writes all tables in one transaction.
+- A subject has a maximum of one open ingestion, so that two drafts cannot propose the same concepts.
+
+### Outside concepts
+
+- A document can mention a concept that it does not explain. This concept has `from_sources = false`, and a reference to the passage. It gets no exercises.
+- It becomes a normal concept when a later document explains it.
+
+### Exercises
+
+- The draft contains only the exercises that are in the document.
+- After the approval, one LLM call for each concept adds exercises until the concept has five, with multiple-choice and open questions. The call gets the passages that the concept references.
+
+### Execution
+
+- An ingestion is a task in the backend process. It continues after a restart, because each page result is in the database. A PostgreSQL advisory lock prevents two runs of the same ingestion.
+- A page with an answer that stays invalid is skipped and reported. The user can read it again.
+- If a model service is not available, the ingestion pauses with an error until the user resumes it.
+
+## Consequences
+
+- The size of an orchestrator call depends on the number of concepts in the subject, not on the length of the document.
+- A concept that continues on the next page is found two times. The orchestrator must combine the results.
+- The last revision and the condensation send all concepts of the subject in one call.
+- The user cannot edit one concept of a draft.
+- The page texts and images go to the configured LLM service.

@@ -1,0 +1,451 @@
+import asyncio
+import json
+from collections.abc import AsyncIterator, Callable, Iterable
+from pathlib import Path
+from typing import Any
+
+import httpx2
+import pytest
+from fastapi.testclient import TestClient
+from openai import APIConnectionError
+from openai.types.chat import ChatCompletionMessageParam
+from sqlmodel import col, delete, func, select
+from sqlmodel.ext.asyncio.session import AsyncSession
+
+from api.config import get_settings
+from api.db import get_engine
+from api.models import (
+    Concept,
+    ConceptParent,
+    Exercise,
+    Ingestion,
+    IngestionPage,
+    Source,
+    SourcePart,
+    SourceReference,
+    Subject,
+    Theme,
+)
+from api.models.exercise import FixedExercise
+from api.models.ingestion import IngestionStep
+from api.models.source import SourceKind, TextBox
+from api.models.types import EMBEDDING_DIMENSIONS, Box
+from api.services import exercises, extraction, ingestion, llm
+from api.services.ingestion import IngestionStateError, new_session
+
+pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("database")]
+
+BOX = Box(left=0.1, top=0.1, right=0.9, bottom=0.2)
+PAGES = ["## Sets\n\nA set is a group.", "", "A map needs sets.", "A map is a rule."]
+
+type Answer = Callable[[str, str], dict[str, Any]]
+
+
+def page_concept(title: str, **values: Any) -> dict[str, Any]:
+    return {
+        "title": title,
+        "description": f"About {title}.",
+        "theme": "Basics",
+        "explained": True,
+        "requires": [],
+        "blocks": [0],
+        "images": [],
+        **values,
+    }
+
+
+def new_concept(key: str, title: str, *requires: str) -> dict[str, Any]:
+    return {
+        "key": key,
+        "title": title,
+        "description": f"About {title}.",
+        "theme": "Basics",
+        "page_concepts": ["p1"],
+        "requires": list(requires),
+    }
+
+
+def question(number: int) -> dict[str, Any]:
+    choice = {"text": "Yes", "correct": True, "explanation": ""}
+    choices = [choice, {**choice, "text": "No", "correct": False}]
+    return {
+        "question": f"Question {number}?",
+        "choices": choices if number % 2 else [],
+        "answer": "" if number % 2 else "Answer",
+        "difficulty": number,
+        "passages": [0],
+    }
+
+
+EMPTY_CHANGES: dict[str, Any] = {
+    "new_concepts": [],
+    "updates": [],
+    "merges": [],
+    "exercises": [],
+    "ignored": [],
+}
+EMPTY_REVISION: dict[str, Any] = {
+    "themes": [],
+    "updates": [],
+    "merges": [],
+    "removed": [],
+}
+
+
+def answer(kind: str, prompt: str) -> dict[str, Any]:
+    """A small model: page 1 has the concept Set, pages 3 and 4 have Map."""
+    if kind == "PageAnswer":
+        title = "Set" if "blocks of page 1:" in prompt else "Map"
+        exercise = {**question(1), "concept": title, "blocks": [0], "images": []}
+        del exercise["passages"]
+        return {
+            "concepts": [page_concept(title)],
+            "exercises": [exercise] if title == "Set" else [],
+        }
+    if kind == "PageChanges":
+        if "[p1] Set" in prompt:
+            link = {"exercise": "e1", "concept": "x1"}
+            changes = {"new_concepts": [new_concept("x1", "Set")], "exercises": [link]}
+        elif "Map" not in prompt.partition("Similar")[0]:
+            changes = {"new_concepts": [new_concept("x1", "Map", "nc1")]}
+        else:
+            update = {
+                "key": "nc3",
+                "page_concepts": ["p1"],
+                "title": None,
+                "description": None,
+                "theme": None,
+                "add_requires": [],
+                "remove_requires": [],
+            }
+            changes = {"updates": [update]}
+        return EMPTY_CHANGES | changes
+    if kind == "Revision":
+        if "maximum of 1" in prompt:
+            return EMPTY_REVISION | {"merges": [{"into": "nc3", "merged": ["nc1"]}]}
+        return EMPTY_REVISION
+    if kind == "ExerciseAnswer":
+        count = int(prompt.partition("Number of exercises: ")[2][0])
+        return {"exercises": [question(number) for number in range(1, count + 1)]}
+    raise AssertionError(kind)
+
+
+class FakeModel:
+    def __init__(self) -> None:
+        self.answer: Answer = answer
+        self.calls: list[str] = []
+        self.active = self.most_active = 0
+
+    async def complete(
+        self,
+        messages: Iterable[ChatCompletionMessageParam],
+        *,
+        response_format: Any,
+        orchestrator: bool = False,
+    ) -> str:
+        kind = response_format["json_schema"]["name"]
+        assert orchestrator == (kind in {"PageChanges", "Revision"})
+        self.calls.append(kind)
+        self.active += 1
+        self.most_active = max(self.active, self.most_active)
+        await asyncio.sleep(0.01)
+        self.active -= 1
+        return json.dumps(self.answer(kind, str(list(messages)[1])))
+
+
+@pytest.fixture
+def model(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> FakeModel:
+    fake = FakeModel()
+
+    async def embed(texts: list[str]) -> list[list[float]]:
+        return [[float(len(text))] * EMBEDDING_DIMENSIONS for text in texts]
+
+    monkeypatch.setenv("STORAGE_DIR", str(tmp_path))
+    get_settings.cache_clear()
+    (tmp_path / "page.png").write_bytes(b"image")
+    monkeypatch.setattr(llm, "complete", fake.complete)
+    monkeypatch.setattr(ingestion, "embed", embed)
+    return fake
+
+
+@pytest.fixture
+async def ids() -> AsyncIterator[tuple[int, int]]:
+    """A subject and a converted source. The ingestion uses its own sessions."""
+    async with new_session() as session:
+        subject = Subject(title="Mathematics")
+        source = Source(
+            title="Book",
+            kind=SourceKind.DOCUMENT,
+            file_path="book.pdf",
+            media_type="application/pdf",
+            sha256="1" * 64,
+        )
+        session.add_all([subject, source])
+        await session.flush()
+        assert subject.id and source.id
+        ids = subject.id, source.id
+        for number, text in enumerate(PAGES, 1):
+            boxes = [TextBox(start=0, end=len(text), box=BOX)] if text else []
+            session.add(
+                SourcePart(
+                    source_id=source.id,
+                    page_number=number,
+                    text=text,
+                    image_path="page.png",
+                    text_boxes=boxes,
+                )
+            )
+        await session.commit()
+    yield ids
+    async with new_session() as session:
+        await session.exec(delete(Subject).where(col(Subject.id) == ids[0]))
+        await session.exec(delete(Source).where(col(Source.id) == ids[1]))
+        await session.commit()
+    await get_engine().dispose()
+
+
+async def ingest(ids: tuple[int, int]) -> int:
+    async with new_session() as session:
+        row = await ingestion.create_ingestion(session, *ids)
+    assert row.id
+    await ingestion.run(row.id)
+    return row.id
+
+
+async def load(ingestion_id: int) -> Ingestion:
+    async with new_session() as session:
+        return await session.get_one(Ingestion, ingestion_id)
+
+
+async def count(session: AsyncSession, table: type) -> int:
+    return (await session.exec(select(func.count()).select_from(table))).one()
+
+
+async def test_ingestion_from_pages_to_exercises(
+    model: FakeModel, ids: tuple[int, int]
+) -> None:
+    ingestion_id = await ingest(ids)
+    row = await load(ingestion_id)
+    assert (row.step, row.error) == (IngestionStep.REVIEW, None)
+    assert [item.title for item in row.draft.concepts.values()] == ["Set", "Map"]
+    pages = [item.page_number for item in row.draft.concepts["nc3"].references]
+    assert pages == [3, 4]
+    # The empty page needs no call.
+    assert model.calls.count("PageAnswer") == 3
+    assert model.calls.count("Revision") == 1
+
+    async with new_session() as session:
+        assert await count(session, Concept) == 0
+        await ingestion.approve(session, ingestion_id)
+    await ingestion.run(ingestion_id)
+
+    assert (await load(ingestion_id)).step == IngestionStep.DONE
+    async with new_session() as session:
+        concepts = (await session.exec(select(Concept).order_by(col(Concept.id)))).all()
+        assert [item.title for item in concepts] == ["Set", "Map"]
+        assert all(item.embedding is not None for item in concepts)
+        link = (await session.exec(select(ConceptParent))).one()
+        assert (link.concept_id, link.parent_id) == (concepts[1].id, concepts[0].id)
+        assert await count(session, Exercise) == 10
+        references = (await session.exec(select(SourceReference))).all()
+        assert sum(item.exercise_id is not None for item in references) == 10
+        first = (
+            await session.exec(select(Exercise).order_by(col(Exercise.id)))
+        ).first()
+        assert first and isinstance(first.content, FixedExercise)
+
+
+async def test_second_document_changes_approved_concepts(
+    model: FakeModel, ids: tuple[int, int]
+) -> None:
+    async with new_session() as session:
+        theme = Theme(subject_id=ids[0], title="basics")
+        session.add(theme)
+        await session.flush()
+        assert theme.id
+        concept = Concept(
+            theme_id=theme.id, title="Set", description="Old", from_sources=False
+        )
+        session.add(concept)
+        await session.commit()
+
+    def improve(kind: str, prompt: str) -> dict[str, Any]:
+        if kind != "PageChanges":
+            return answer(kind, prompt)
+        if "[p1] Set" not in prompt:
+            return EMPTY_CHANGES | {"ignored": ["p1"]}
+        update = {
+            "key": f"c{concept.id}",
+            "page_concepts": ["p1"],
+            "title": None,
+            "description": "New",
+            "theme": None,
+            "add_requires": [],
+            "remove_requires": [],
+        }
+        link = {"exercise": "e1", "concept": f"c{concept.id}"}
+        return EMPTY_CHANGES | {"updates": [update], "exercises": [link]}
+
+    model.answer = improve
+    ingestion_id = await ingest(ids)
+    async with new_session() as session:
+        unchanged = await session.get_one(Concept, concept.id)
+        assert (unchanged.description, unchanged.from_sources) == ("Old", False)
+    async with new_session() as session:
+        await ingestion.approve(session, ingestion_id)
+        changed = await session.get_one(Concept, concept.id)
+        assert (changed.description, changed.from_sources) == ("New", True)
+        assert await count(session, Theme) == 1
+        assert await count(session, SourceReference) == 2
+
+
+async def test_condense_and_reject(model: FakeModel, ids: tuple[int, int]) -> None:
+    ingestion_id = await ingest(ids)
+    async with new_session() as session:
+        with pytest.raises(IngestionStateError, match="open ingestion"):
+            await ingestion.create_ingestion(session, *ids)
+        await ingestion.condense(session, ingestion_id, 1)
+        with pytest.raises(IngestionStateError, match="condensing"):
+            await ingestion.approve(session, ingestion_id)
+    await ingestion.run(ingestion_id)
+    row = await load(ingestion_id)
+    assert row.step == IngestionStep.REVIEW
+    assert list(row.draft.concepts) == ["nc3"]
+    assert [item.concept for item in row.draft.exercises] == ["nc3"]
+
+    async with new_session() as session:
+        await ingestion.reject(session, ingestion_id)
+        assert await count(session, Concept) == 0
+        assert await count(session, SourcePart) == len(PAGES)
+    assert await ingest(ids) != ingestion_id
+
+
+async def test_failed_page_can_be_read_again(
+    model: FakeModel, ids: tuple[int, int]
+) -> None:
+    def cite_missing_block(kind: str, prompt: str) -> dict[str, Any]:
+        result = answer(kind, prompt)
+        if kind == "PageAnswer" and "blocks of page 4:" in prompt:
+            result["concepts"][0]["blocks"] = [9]
+        return result
+
+    model.answer = cite_missing_block
+    ingestion_id = await ingest(ids)
+    assert model.calls.count("PageAnswer") == 2 + llm.MAX_ATTEMPTS
+    async with new_session() as session:
+        failed = await session.exec(
+            select(IngestionPage).where(col(IngestionPage.error).is_not(None))
+        )
+        assert "cites block 9" in (failed.one().error or "")
+
+    model.answer = answer
+    model.calls.clear()
+    async with new_session() as session:
+        await ingestion.resume(session, ingestion_id)
+    await ingestion.run(ingestion_id)
+    assert model.calls == ["PageAnswer", "PageChanges", "Revision"]
+    row = await load(ingestion_id)
+    assert row.step == IngestionStep.REVIEW
+    assert len(row.draft.concepts["nc3"].references) == 2
+
+
+async def test_service_error_pauses_and_keeps_the_work(
+    model: FakeModel, ids: tuple[int, int]
+) -> None:
+    def fail_on_page_4(kind: str, prompt: str) -> dict[str, Any]:
+        if kind == "PageChanges" and "nc3" in prompt:
+            raise APIConnectionError(request=httpx2.Request("POST", "http://llm.test"))
+        return answer(kind, prompt)
+
+    model.answer = fail_on_page_4
+    ingestion_id = await ingest(ids)
+    row = await load(ingestion_id)
+    assert row.step == IngestionStep.READING
+    assert row.error == "Connection error."
+    assert len(row.draft.concepts) == 2
+
+    model.answer = answer
+    model.calls.clear()
+    async with new_session() as session:
+        await ingestion.resume(session, ingestion_id)
+    await ingestion.run(ingestion_id)
+    assert model.calls == ["PageChanges", "Revision"]
+    assert (await load(ingestion_id)).step == IngestionStep.REVIEW
+
+
+async def test_ingestion_pauses_if_all_pages_fail(
+    model: FakeModel, ids: tuple[int, int]
+) -> None:
+    model.answer = lambda kind, prompt: {}
+    row = await load(await ingest(ids))
+    assert row.step == IngestionStep.READING
+    assert row.error and "not valid" in row.error
+
+
+async def test_only_one_run_and_limited_parallel_calls(
+    model: FakeModel, ids: tuple[int, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("INGESTION_PARALLEL_CALLS", "2")
+    get_settings.cache_clear()
+    async with new_session() as session:
+        row = await ingestion.create_ingestion(session, *ids)
+    assert row.id
+    await asyncio.gather(ingestion.run(row.id), ingestion.run(row.id))
+    assert model.calls.count("PageAnswer") == 3
+    # The orchestrator can work at the same time as the page calls.
+    assert model.most_active <= 3
+    assert (await load(row.id)).step == IngestionStep.REVIEW
+
+
+async def test_start_continues_interrupted_ingestion(
+    model: FakeModel, ids: tuple[int, int]
+) -> None:
+    async with new_session() as session:
+        row = await ingestion.create_ingestion(session, *ids)
+    assert row.id
+    await ingestion.start_interrupted()
+    await asyncio.sleep(0.05)
+    await ingestion.stop()
+    interrupted = await load(row.id)
+    assert (interrupted.step, interrupted.error) == (IngestionStep.READING, None)
+    await ingestion.start_interrupted()
+    await asyncio.wait(list(ingestion._tasks.values()))
+    assert (await load(row.id)).step == IngestionStep.REVIEW
+
+
+def test_prompts_have_no_unfilled_fields() -> None:
+    for prompt in (extraction.PROMPT, exercises.PROMPT):
+        assert "{" not in prompt
+
+
+def test_routes(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("STORAGE_DIR", str(tmp_path))
+    get_settings.cache_clear()
+    started: list[int] = []
+    monkeypatch.setattr(ingestion, "start", started.append)
+    subject = client.post("/api/subjects", json={"title": "Routes"}).json()
+    assert subject["language"] == "English"
+    files = {"file": ("book.pdf", b"%PDF-1.7 routes", "application/pdf")}
+    source = client.post("/api/sources", files=files).json()
+    data = {"subject_id": subject["id"], "source_id": source["id"]}
+
+    created = client.post("/api/ingestions", json=data)
+    assert created.status_code == 201
+    path = f"/api/ingestions/{created.json()['id']}"
+    assert client.post("/api/ingestions", json=data).status_code == 409
+    missing = client.post("/api/ingestions", json={**data, "source_id": 0})
+    assert missing.status_code == 404
+    details = client.get(path).json()
+    assert (details["step"], details["pages"]) == ("reading", 0)
+    assert details["draft"]["concepts"] == {}
+    assert client.post(f"{path}/approve").status_code == 409
+    wrong = client.post(f"{path}/condense", json={"max_concepts": 0})
+    assert wrong.status_code == 422
+    assert client.post(f"{path}/resume").json()["step"] == "reading"
+    assert client.post(f"{path}/reject").json()["step"] == "rejected"
+    assert client.post(f"{path}/reject").status_code == 409
+    assert client.get("/api/ingestions/0").status_code == 404
+    assert client.delete(f"/api/sources/{source['id']}").status_code == 204
+    assert len(started) == 2

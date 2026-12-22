@@ -31,6 +31,16 @@ make run-all
 
 Change the ports in `.env`. Run `make` to see all commands.
 
+## Ingest a document
+
+Set the LLM and embedding variables in `.env`. The LLM must accept images. Then run:
+
+```sh
+make ingest file=book.pdf subject="Linear algebra"
+```
+
+The command shows a draft of themes and concepts. You can condense, approve or reject it. The text and the page images go to the configured LLM service. The first run downloads the docling models (about 1.1 GB).
+
 ## Documents
 
 - [CONTRIBUTING.md](CONTRIBUTING.md): development guidelines

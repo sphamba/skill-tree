@@ -21,10 +21,322 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/subjects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Subjects */
+        get: operations["list_subjects_api_subjects_get"];
+        put?: never;
+        /** Create Subject */
+        post: operations["create_subject_api_subjects_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Sources */
+        get: operations["list_sources_api_sources_get"];
+        put?: never;
+        /** Upload Source */
+        post: operations["upload_source_api_sources_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sources/{source_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Source */
+        delete: operations["delete_source_api_sources__source_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ingestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Ingestions */
+        get: operations["list_ingestions_api_ingestions_get"];
+        put?: never;
+        /** Create Ingestion */
+        post: operations["create_ingestion_api_ingestions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ingestions/{ingestion_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Ingestion */
+        get: operations["read_ingestion_api_ingestions__ingestion_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ingestions/{ingestion_id}/condense": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Condense
+         * @description Merge and remove new concepts until the draft has the maximum number.
+         */
+        post: operations["condense_api_ingestions__ingestion_id__condense_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ingestions/{ingestion_id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resume
+         * @description Continue a paused ingestion, or read the failed pages again.
+         */
+        post: operations["resume_api_ingestions__ingestion_id__resume_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ingestions/{ingestion_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve
+         * @description Add the draft to the subject, and start to generate the missing exercises.
+         */
+        post: operations["approve_api_ingestions__ingestion_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ingestions/{ingestion_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject */
+        post: operations["reject_api_ingestions__ingestion_id__reject_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** Body_condense_api_ingestions__ingestion_id__condense_post */
+        Body_condense_api_ingestions__ingestion_id__condense_post: {
+            /** Max Concepts */
+            max_concepts: number;
+        };
+        /** Body_upload_source_api_sources_post */
+        Body_upload_source_api_sources_post: {
+            /**
+             * File
+             * Format: binary
+             */
+            file: string;
+        };
+        /** Choice */
+        Choice: {
+            /** Text */
+            text: string;
+            /** Correct */
+            correct: boolean;
+            /** Explanation */
+            explanation?: string | null;
+        };
+        /**
+         * ConceptEdit
+         * @description The changes to an approved concept. An empty field changes nothing.
+         */
+        ConceptEdit: {
+            /** Title */
+            title?: string | null;
+            /** Description */
+            description?: string | null;
+            /**
+             * From Sources
+             * @default false
+             */
+            from_sources: boolean;
+            /**
+             * Requires
+             * @default []
+             */
+            requires: string[];
+            /**
+             * References
+             * @default []
+             */
+            references: components["schemas"]["DraftReference"][];
+        };
+        /**
+         * Draft
+         * @description The proposed changes to a subject.
+         *
+         *     The keys of approved themes and concepts are t and c with the database id, for
+         *     example c42. The keys of new ones start with nt and nc.
+         */
+        Draft: {
+            /**
+             * Themes
+             * @default {}
+             */
+            themes: {
+                [key: string]: string;
+            };
+            /**
+             * Concepts
+             * @default {}
+             */
+            concepts: {
+                [key: string]: components["schemas"]["DraftConcept"];
+            };
+            /**
+             * Edits
+             * @default {}
+             */
+            edits: {
+                [key: string]: components["schemas"]["ConceptEdit"];
+            };
+            /**
+             * Exercises
+             * @default []
+             */
+            exercises: components["schemas"]["DraftExercise"][];
+            /**
+             * Last Key
+             * @default 0
+             */
+            last_key: number;
+        };
+        /** DraftConcept */
+        DraftConcept: {
+            /** Title */
+            title: string;
+            /** Description */
+            description: string;
+            /** Theme */
+            theme: string;
+            /** From Sources */
+            from_sources: boolean;
+            /**
+             * Requires
+             * @default []
+             */
+            requires: string[];
+            /**
+             * References
+             * @default []
+             */
+            references: components["schemas"]["DraftReference"][];
+        };
+        /** DraftExercise */
+        DraftExercise: {
+            /** Concept */
+            concept: string;
+            /** Difficulty */
+            difficulty: number;
+            /** Question */
+            question: components["schemas"]["MultipleChoiceQuestion"] | components["schemas"]["OpenQuestion"];
+            /** References */
+            references: components["schemas"]["DraftReference"][];
+        };
+        /**
+         * DraftReference
+         * @description A text range of a source part, or a source image.
+         */
+        DraftReference: {
+            /** Page Number */
+            page_number: number;
+            /** Source Part Id */
+            source_part_id?: number | null;
+            /** Start */
+            start?: number | null;
+            /** Length */
+            length?: number | null;
+            /** Source Image Id */
+            source_image_id?: number | null;
+        };
+        /** FailedPage */
+        FailedPage: {
+            /** Page Number */
+            page_number: number;
+            /** Error */
+            error: string;
+        };
+        /** HTTPValidationError */
+        HTTPValidationError: {
+            /** Detail */
+            detail?: components["schemas"]["ValidationError"][];
+        };
         /** Health */
         Health: {
             /**
@@ -37,6 +349,139 @@ export interface components {
              * @enum {string}
              */
             database: "ok" | "unavailable";
+        };
+        /** IngestionDetails */
+        IngestionDetails: {
+            /** Id */
+            id: number;
+            /** Subject Id */
+            subject_id: number;
+            /** Source Id */
+            source_id: number;
+            step: components["schemas"]["IngestionStep"];
+            /** Error */
+            error: string | null;
+            /** Pages */
+            pages: number;
+            /** Pages Done */
+            pages_done: number;
+            /** Failed Pages */
+            failed_pages: components["schemas"]["FailedPage"][];
+            draft: components["schemas"]["Draft"];
+            /** Approved */
+            approved: {
+                [key: string]: components["schemas"]["DraftConcept"];
+            };
+        };
+        /** IngestionInput */
+        IngestionInput: {
+            /** Subject Id */
+            subject_id: number;
+            /** Source Id */
+            source_id: number;
+        };
+        /**
+         * IngestionStep
+         * @enum {string}
+         */
+        IngestionStep: "reading" | "review" | "condensing" | "exercises" | "done" | "rejected";
+        /** IngestionSummary */
+        IngestionSummary: {
+            /** Id */
+            id: number;
+            /** Subject Id */
+            subject_id: number;
+            /** Source Id */
+            source_id: number;
+            step: components["schemas"]["IngestionStep"];
+            /** Error */
+            error: string | null;
+        };
+        /** MultipleChoiceQuestion */
+        MultipleChoiceQuestion: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            answer_type: "multiple_choice";
+            /** Text */
+            text: string;
+            /** Choices */
+            choices: components["schemas"]["Choice"][];
+        };
+        /** OpenQuestion */
+        OpenQuestion: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            answer_type: "open";
+            /** Text */
+            text: string;
+            /** Reference Answer */
+            reference_answer: string;
+        };
+        /**
+         * SourceKind
+         * @enum {string}
+         */
+        SourceKind: "document" | "image";
+        /** SourceRead */
+        SourceRead: {
+            /** Id */
+            id: number;
+            /** Title */
+            title: string;
+            kind: components["schemas"]["SourceKind"];
+            /** Media Type */
+            media_type: string;
+        };
+        /** Subject */
+        Subject: {
+            /** Id */
+            id?: number | null;
+            /** Title */
+            title: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * Language
+             * @default English
+             */
+            language: string;
+            /** Icon Path */
+            icon_path?: string | null;
+        };
+        /** SubjectInput */
+        SubjectInput: {
+            /** Title */
+            title: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * Language
+             * @default English
+             */
+            language: string;
+        };
+        /** ValidationError */
+        ValidationError: {
+            /** Location */
+            loc: (string | number)[];
+            /** Message */
+            msg: string;
+            /** Error Type */
+            type: string;
+            /** Input */
+            input?: unknown;
+            /** Context */
+            ctx?: Record<string, never>;
         };
     };
     responses: never;
@@ -72,6 +517,381 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Health"];
+                };
+            };
+        };
+    };
+    list_subjects_api_subjects_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Subject"][];
+                };
+            };
+        };
+    };
+    create_subject_api_subjects_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubjectInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Subject"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_sources_api_sources_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceRead"][];
+                };
+            };
+        };
+    };
+    upload_source_api_sources_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_source_api_sources_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceRead"];
+                };
+            };
+            /** @description The file is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The file type is not supported. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_source_api_sources__source_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The source does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description References use the source. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_ingestions_api_ingestions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngestionSummary"][];
+                };
+            };
+        };
+    };
+    create_ingestion_api_ingestions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IngestionInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngestionSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_ingestion_api_ingestions__ingestion_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ingestion_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngestionDetails"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    condense_api_ingestions__ingestion_id__condense_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ingestion_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Body_condense_api_ingestions__ingestion_id__condense_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngestionSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resume_api_ingestions__ingestion_id__resume_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ingestion_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngestionSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_api_ingestions__ingestion_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ingestion_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngestionSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reject_api_ingestions__ingestion_id__reject_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ingestion_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngestionSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

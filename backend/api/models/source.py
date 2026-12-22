@@ -1,9 +1,16 @@
 from enum import StrEnum
 
-from sqlalchemy import CheckConstraint, Enum, UniqueConstraint
+from sqlalchemy import CheckConstraint, UniqueConstraint
 from sqlmodel import Field, SQLModel
 
-from api.models.types import Box, Content, ValidatedJSON, embedding, primary_key
+from api.models.types import (
+    Box,
+    Content,
+    ValidatedJSON,
+    embedding,
+    enum_type,
+    primary_key,
+)
 
 
 class SourceKind(StrEnum):
@@ -22,16 +29,7 @@ class TextBox(Content):
 class Source(SQLModel, table=True):
     id: int | None = primary_key()
     title: str
-    kind: SourceKind = Field(
-        sa_type=Enum(
-            SourceKind,
-            name="kind",
-            native_enum=False,
-            create_constraint=True,
-            length=16,
-            values_callable=lambda kinds: [kind.value for kind in kinds],
-        )
-    )
+    kind: SourceKind = Field(sa_type=enum_type(SourceKind, "kind"))
     file_path: str
     media_type: str
     sha256: str = Field(unique=True)

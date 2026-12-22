@@ -18,7 +18,7 @@ TEST_DATABASE = f"{Settings().postgres_db}_test"
 # model service.
 os.environ["POSTGRES_DB"] = TEST_DATABASE
 for name in Settings.model_fields:
-    if name.startswith(("llm_", "embedding_", "reranker_")):
+    if name.startswith(("llm_", "orchestrator_", "embedding_", "reranker_")):
         os.environ[name.upper()] = ""
 
 

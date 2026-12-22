@@ -1,4 +1,4 @@
-from sqlalchemy import CheckConstraint, ForeignKeyConstraint, UniqueConstraint
+from sqlalchemy import CheckConstraint, ForeignKeyConstraint, UniqueConstraint, true
 from sqlmodel import Field, SQLModel
 
 from api.models.types import embedding, primary_key
@@ -8,6 +8,9 @@ class Subject(SQLModel, table=True):
     id: int | None = primary_key()
     title: str
     description: str = ""
+    language: str = Field(
+        default="English", sa_column_kwargs={"server_default": "English"}
+    )
     icon_path: str | None = None
 
 
@@ -30,6 +33,11 @@ class Concept(SQLModel, table=True):
     theme_id: int = Field(foreign_key="theme.id", ondelete="CASCADE", index=True)
     title: str
     description: str
+    from_sources: bool = Field(
+        default=True,
+        sa_column_kwargs={"server_default": true()},
+        description="False if the sources mention the concept but do not explain it.",
+    )
     icon_path: str | None = None
     embedding: list[float] | None = embedding()
 

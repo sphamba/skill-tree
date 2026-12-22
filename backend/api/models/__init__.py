@@ -9,6 +9,7 @@ from api.models.concept import (
     Theme,
 )
 from api.models.exercise import Exercise
+from api.models.ingestion import Ingestion, IngestionPage
 from api.models.lesson import Lesson, LessonPage
 from api.models.source import (
     Source,
@@ -25,6 +26,8 @@ __all__ = [
     "ConceptParent",
     "ConceptPrerequisite",
     "Exercise",
+    "Ingestion",
+    "IngestionPage",
     "Lesson",
     "LessonPage",
     "Source",

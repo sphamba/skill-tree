@@ -1,0 +1,271 @@
+"""Conversion of documents to pages with docling.
+
+docling runs in a separate process. Thus, it can be stopped, its memory is free after
+the conversion, and the API does not load PyTorch.
+"""
+
+import asyncio
+import logging
+import math
+import os
+import re
+import sys
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from pydantic import BaseModel, TypeAdapter
+
+from api.models.source import TextBox
+from api.models.types import Box, StoredPath
+
+if TYPE_CHECKING:
+    from docling_core.types.doc import DoclingDocument, ProvenanceItem
+
+logger = logging.getLogger(__name__)
+
+BACKEND = Path(__file__).resolve().parents[2]
+RESULT_FILE = "pages.json"
+IMAGE_SIZE = 1600
+BULLET = re.compile(r"^[•◦▪■●◼‣·]\s+")
+# Surrogates, and private characters of fonts without a Unicode table.
+UNKNOWN_CHARACTERS = re.compile("[\ud800-\uf8ff]")
+
+
+class ConversionError(RuntimeError):
+    pass
+
+
+class ConvertedPicture(BaseModel):
+    image: StoredPath
+    box: Box
+    caption: str | None
+
+
+class ConvertedPage(BaseModel):
+    """One page. The image paths are relative to the output folder."""
+
+    page_number: int
+    text: str
+    text_boxes: list[TextBox]
+    image: StoredPath
+    pictures: list[ConvertedPicture]
+
+
+PAGES = TypeAdapter(list[ConvertedPage])
+
+
+async def convert(source: Path, output: Path) -> list[ConvertedPage]:
+    """Convert a PDF file or an image, and write the page images to the folder."""
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-m",
+        "api.services.conversion",
+        str(source),
+        str(output),
+        cwd=BACKEND,
+        env={**os.environ, "TQDM_DISABLE": "1"},
+        stdin=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    try:
+        _, stderr = await process.communicate()
+    finally:
+        if process.returncode is None:
+            process.kill()
+            await process.wait()
+    log = stderr.decode(errors="replace").strip()
+    if log:
+        logger.warning("Messages of the conversion of %s:\n%s", source, log[-4000:])
+    if process.returncode:
+        reason = log.rsplit("\n", 1)[-1].rsplit(": ", 1)[-1][:200] or "no message"
+        raise ConversionError(
+            f"docling cannot convert the document (exit code {process.returncode}): "
+            f"{reason}"
+        )
+    result = output / RESULT_FILE
+    pages = PAGES.validate_json(await asyncio.to_thread(result.read_bytes))
+    await asyncio.to_thread(result.unlink)
+    if not pages:
+        raise ConversionError("The document has no pages.")
+    return pages
+
+
+def build_text(
+    document: DoclingDocument, page_number: int
+) -> tuple[str, list[TextBox]]:
+    """Return the page as Markdown, and the position of each block of the text."""
+    text = ""
+    text_boxes = []
+    table_level = None
+    for item, level in document.iterate_items(page_no=page_number):
+        label = getattr(item, "label", None)
+        # The Markdown of a table already contains the text of its cells.
+        if table_level is not None and level > table_level:
+            if label not in ("caption", "footnote"):
+                continue
+        else:
+            table_level = level if label in ("table", "document_index") else None
+        segments = [
+            (segment, prov)
+            for segment, prov in _segments(document, item)
+            if prov.page_no == page_number
+        ]
+        if not any(segment.strip() for segment, _ in segments):
+            continue
+        if text:
+            text += "\n\n"
+        for segment, prov in segments:
+            start = len(text)
+            text += segment
+            box = _box(document, prov)
+            if segment and box:
+                text_boxes.append(TextBox(start=start, end=len(text), box=box))
+    return text, text_boxes
+
+
+def _segments(document: DoclingDocument, item: Any) -> list[tuple[str, ProvenanceItem]]:
+    """Return the Markdown of an item, with one segment for each position."""
+    if not item.prov:
+        return []
+    if item.label in ("table", "document_index"):
+        return [(_clean(_table(document, item), keep_lines=True), item.prov[0])]
+    text = getattr(item, "text", "") or getattr(item, "orig", "")
+    if not text.strip():
+        return []
+
+    starts = [prov.charspan[0] for prov in item.prov]
+    if (
+        starts[0] == 0
+        and starts == sorted(set(starts))
+        and item.prov[-1].charspan[1] == len(text)
+    ):
+        ends = [*starts[1:], len(text)]
+        parts = [text[start:end] for start, end in zip(starts, ends, strict=True)]
+    else:
+        parts = [text]
+    parts = [_clean(part, keep_lines=item.label == "code") for part in parts]
+
+    match item.label:
+        case "title" | "section_header":
+            parts[0] = f"## {parts[0]}"
+        case "list_item":
+            marker = f"{item.marker} " if item.enumerated and item.marker else ""
+            parts[0] = f"- {marker}{BULLET.sub('', parts[0])}"
+        case "formula":
+            parts[0] = f"$${parts[0]}"
+            parts[-1] += "$$"
+        case "code":
+            parts[0] = f"```\n{parts[0]}"
+            parts[-1] += "\n```"
+    return list(zip(parts, item.prov, strict=False))
+
+
+def _table(document: DoclingDocument, table: Any) -> str:
+    from docling_core.transforms.serializer.markdown import (
+        MarkdownDocSerializer,
+        MarkdownParams,
+    )
+
+    serializer = MarkdownDocSerializer(
+        doc=document,
+        params=MarkdownParams(
+            compact_tables=True, escape_html=False, escape_underscores=False
+        ),
+    )
+    # Captions and footnotes are separate items of the page.
+    table = table.model_copy(update={"captions": [], "footnotes": []})
+    return serializer.serialize(item=table).text
+
+
+def _clean(text: str, *, keep_lines: bool = False) -> str:
+    text = UNKNOWN_CHARACTERS.sub("\ufffd", text.replace("\0", ""))
+    return text if keep_lines else re.sub(r"\s+", " ", text)
+
+
+def _box(document: DoclingDocument, prov: ProvenanceItem) -> Box | None:
+    size = document.pages[prov.page_no].size
+    corners = prov.bbox.to_top_left_origin(size.height).normalized(size).as_tuple()
+    left, top, right, bottom = (min(max(value, 0.0), 1.0) for value in corners)
+    if left >= right or top >= bottom:
+        return None
+    return Box(left=left, top=top, right=right, bottom=bottom)
+
+
+def _run_docling(source: Path, output: Path) -> None:
+    from docling.datamodel.base_models import InputFormat
+    from docling.datamodel.pipeline_options import PdfPipelineOptions, RapidOcrOptions
+    from docling.document_converter import (
+        DocumentConverter,
+        ImageFormatOption,
+        PdfFormatOption,
+    )
+
+    logging.disable(logging.WARNING)
+    options = PdfPipelineOptions(
+        # OCR also reads the pages that have fonts without a Unicode table.
+        ocr_options=RapidOcrOptions(replace_broken_text_layer=True),
+        generate_page_images=True,
+        images_scale=2.5,
+    )
+    converter = DocumentConverter(
+        allowed_formats=[InputFormat.PDF, InputFormat.IMAGE],
+        format_options={
+            InputFormat.PDF: PdfFormatOption(pipeline_options=options),
+            InputFormat.IMAGE: ImageFormatOption(pipeline_options=options),
+        },
+    )
+    result = converter.convert(source)
+    for error in result.errors:
+        print(error.error_message, file=sys.stderr)
+
+    pages = []
+    for number, page in sorted(result.document.pages.items()):
+        image = page.image.pil_image if page.image else None
+        if image is None:
+            print(f"Page {number} has no image. It is skipped.", file=sys.stderr)
+            continue
+        image = image.convert("RGB")
+        pictures = []
+        for picture in result.document.pictures:
+            prov = picture.prov[0] if picture.prov else None
+            if not prov or prov.page_no != number:
+                continue
+            box = _box(result.document, prov)
+            if not box:
+                continue
+            name = f"{number}-{len(pictures) + 1}.jpg"
+            image.crop(
+                (
+                    math.floor(box.left * image.width),
+                    math.floor(box.top * image.height),
+                    math.ceil(box.right * image.width),
+                    math.ceil(box.bottom * image.height),
+                )
+            ).save(output / name, quality=90)
+            caption = _clean(picture.caption_text(result.document)).strip()
+            pictures.append(
+                ConvertedPicture(image=name, box=box, caption=caption or None)
+            )
+        image.thumbnail((IMAGE_SIZE, IMAGE_SIZE))
+        image.save(output / f"{number}.jpg", quality=85)
+        text, text_boxes = build_text(result.document, number)
+        if source.suffix != ".pdf" and not text_boxes and not pictures:
+            # References need a target, also in a drawing without text.
+            full = Box(left=0, top=0, right=1, bottom=1)
+            pictures.append(
+                ConvertedPicture(image=f"{number}.jpg", box=full, caption=None)
+            )
+        pages.append(
+            ConvertedPage(
+                page_number=number,
+                text=text,
+                text_boxes=text_boxes,
+                image=f"{number}.jpg",
+                pictures=pictures,
+            )
+        )
+    (output / RESULT_FILE).write_bytes(PAGES.dump_json(pages))
+
+
+if __name__ == "__main__":
+    _run_docling(Path(sys.argv[1]), Path(sys.argv[2]))

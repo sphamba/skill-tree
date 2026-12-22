@@ -2,7 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Annotated
 
-from pydantic import AfterValidator, BeforeValidator, SecretStr
+from pydantic import AfterValidator, BeforeValidator, PositiveInt, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
@@ -34,6 +34,10 @@ class Settings(BaseSettings):
     llm_model: OptionalStr = None
     llm_effort: OptionalStr = None
     llm_api_key: OptionalSecret = None
+
+    orchestrator_model: OptionalStr = None
+    orchestrator_effort: OptionalStr = None
+    ingestion_parallel_calls: PositiveInt = 3
 
     embedding_endpoint: OptionalStr = None
     embedding_model: OptionalStr = None

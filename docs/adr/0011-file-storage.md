@@ -8,6 +8,7 @@ The app stores uploaded documents, page images, extracted pictures, icons and dr
 
 - The files are in one folder on disk. `STORAGE_DIR` sets its location, and the default is `./storage`.
 - The database stores paths relative to this folder. The JSON validation refuses paths that leave the folder.
+- A source has the folder `sources/<sha256>/` with the original file and the page images. The deletion of a source deletes this folder.
 - A file is deleted after the commit, so that a rollback cannot lose a file.
 - The hash of a source is unique, so that the same document is stored only once.
 
@@ -15,5 +16,5 @@ The app stores uploaded documents, page images, extracted pictures, icons and dr
 
 - The folder can move without a change in the database.
 - A backup must include the database and the folder.
-- A new attempt of an exercise deletes the older drawing. The deletion of a row does not delete its file.
+- A new attempt of an exercise deletes the older drawing. Except for sources, the deletion of a row does not delete its file.
 - More than one server needs a shared folder or a different storage.

@@ -1,3 +1,4 @@
+from enum import StrEnum
 from pathlib import PurePosixPath
 from typing import Annotated, Any
 
@@ -10,7 +11,7 @@ from pydantic import (
     TypeAdapter,
     model_validator,
 )
-from sqlalchemy import Dialect, Identity
+from sqlalchemy import Dialect, Enum, Identity
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.types import TypeDecorator
 from sqlmodel import Field as Column
@@ -86,6 +87,17 @@ class ValidatedJSON(TypeDecorator[Any]):
 
 def primary_key() -> Any:
     return Column(default=None, primary_key=True, sa_column_args=[Identity()])
+
+
+def enum_type(values: type[StrEnum], name: str) -> Any:
+    return Enum(
+        values,
+        name=name,
+        native_enum=False,
+        create_constraint=True,
+        length=16,
+        values_callable=lambda members: [member.value for member in members],
+    )
 
 
 def embedding() -> Any:
