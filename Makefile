@@ -2,7 +2,7 @@ LEFTHOOK := npx --yes lefthook@2.3.2
 
 .DEFAULT_GOAL := help
 .PHONY: help setup env hooks db-up db-stop migrate ingest run-all dev-backend dev-frontend \
-	api-types api-types-check check fix test test-e2e
+	sandbox-check api-types api-types-check check fix test test-e2e
 
 help: ## Show the available commands
 	@grep -hE '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-18s %s\n", $$1, $$2}'
@@ -32,13 +32,16 @@ ingest: migrate ## Ingest a document: make ingest file=book.pdf subject="Mathema
 
 run-all: ## Start the database, backend and frontend, and stop all on Ctrl+C
 	@trap 'docker compose stop' EXIT; trap 'exit 130' INT TERM; \
-	$(MAKE) migrate && $(MAKE) --jobs=2 dev-backend dev-frontend
+	$(MAKE) migrate && $(MAKE) --jobs=3 sandbox-check dev-backend dev-frontend
 
 dev-backend:
 	$(MAKE) -C backend dev
 
 dev-frontend:
 	$(MAKE) -C frontend dev
+
+sandbox-check:
+	@$(MAKE) -s --no-print-directory -C backend sandbox-check
 
 api-types: ## Generate the frontend API types from the backend
 	@set -e; schema=$$(mktemp); trap 'rm -f "$$schema"' EXIT; \

@@ -31,6 +31,8 @@ class Settings(BaseSettings):
 
     allowed_hosts: str = ""
 
+    scripts_without_sandbox: bool = False
+
     storage_dir: RootPath = ROOT / "storage"
 
     llm_endpoint: OptionalStr = None

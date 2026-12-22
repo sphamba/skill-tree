@@ -30,3 +30,4 @@ Each file records one decision and its reasons. The records always describe the 
 | [0016](0016-markdown-and-equations.md) | Markdown and equations |
 | [0017](0017-lessons.md) | Lessons |
 | [0018](0018-skill-tree-display.md) | Skill tree display |
+| [0019](0019-script-sandbox.md) | Sandbox for scripts |

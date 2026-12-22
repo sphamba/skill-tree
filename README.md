@@ -11,6 +11,7 @@ The app is in development. See [TODO.md](TODO.md) for the planned functions.
 - [Node.js](https://nodejs.org/) 24
 - [pnpm](https://pnpm.io/) 12
 - GNU Make
+- Optional: [bubblewrap](https://github.com/containers/bubblewrap) 0.8 or later on Linux, or `sandbox-exec` on macOS (a part of the system). They isolate the Python scripts that an LLM writes for the exercises, so that a script cannot read your files or use the network.
 
 ## Start
 
@@ -22,6 +23,8 @@ make run-all
 `make setup` creates `.env` from `.env.example` if `.env` does not exist. It also installs the dependencies and the git hooks.
 
 `make run-all` starts the database, applies the migrations, and starts the backend and the frontend. The servers reload when a file changes. Press Ctrl+C to stop all parts. The database keeps its data.
+
+`make setup` and `make run-all` show a warning if the sandbox for scripts does not work. Ubuntu 24.04 can block bubblewrap with AppArmor, and a container can also block it. The app then runs no scripts. If the app runs in your own container or virtual machine, you can set `SCRIPTS_WITHOUT_SANDBOX=true` in `.env`. The scripts then run with the rights of your user.
 
 | Part | Address |
 | --- | --- |
