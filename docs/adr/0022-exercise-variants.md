@@ -52,7 +52,7 @@ The writer of the exercises marks each question whose answer the values determin
 - A second call for each exercise writes the script, not the call that writes the five exercises. Python code in a large JSON answer has many problems with backslashes. An error in one script also does not repeat the full answer, and the calls run in parallel.
 - The [sandbox](0019-script-sandbox.md) runs each script with 10 seeds before the app accepts it. All outputs must be valid, and 7 must be different. A run of more than 10 seconds is refused. The errors go back to the LLM. After three failures, the exercise has no script.
 - The first output of the script becomes the first variant.
-- The output is JSON with the structure of an exercise. The app examines it as text from an unknown source: the structure, the length, control characters, LaTeX, equal choices, and one or more correct choices.
+- The output is JSON with the structure of an exercise. The app examines it as text from an unknown source: the structure, the length, control characters, LaTeX, equal choices, and one or more correct choices. For a number or a formula, it also examines the solution.
 - A seed with an incorrect output is skipped. After five seeds without a new question, the present variant stays.
 - If the sandbox does not work, new exercises get no script. Exercises with a script keep their present variant.
 
@@ -64,13 +64,14 @@ The writer of the exercises marks each question whose answer the values determin
 
 ### Types of questions
 
-Two or more of the five exercises of a concept are multiple choice, and one or more are open.
+Two or more of the five exercises of a concept are multiple choice, and one or more are open. If the concept teaches a calculation, the others can have a [number or a formula](0023-number-and-formula-answers.md) as the answer. The writer writes such an exercise as an open question, and the script makes the exact solution.
 
 ### Reports of errors
 
 - The writer gets the variant that the learner saw, and its origin: the script or the first variant.
 - It corrects the cause. If only the variant from the LLM is wrong, the app removes only this variant. If the first variant or the script is wrong, the app replaces it. A new script has the same tests as the first script.
 - If the sandbox does not work, an exercise with an incorrect script loses the script, and the LLM writes its next variants.
+- An exercise with a number or a formula also gets a new script. Without a sandbox, it becomes an open question.
 - After a correction, a task makes a new variant.
 - The exercise keeps its attempts, because they are for different variants in all cases.
 

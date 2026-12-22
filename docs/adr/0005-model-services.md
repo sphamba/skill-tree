@@ -17,7 +17,7 @@ The application must work with different model providers, hosted or local.
   | Writer | Writes concept descriptions, [lessons](0017-lessons.md), exercises and their scripts | `WRITER_*` |
   | Drawer | Makes the [drawings](0014-drawings.md) | `DRAWER_*` |
   | Recipe | Writes the [variants](0022-exercise-variants.md) of exercises without a script | `RECIPE_*` |
-  | Scorer | Scores the texts and drawings of a learner | `SCORER_*` |
+  | Scorer | Scores the texts and drawings of a learner, and reads drawings of [numbers and formulas](0023-number-and-formula-answers.md) | `SCORER_*` |
 
 - Each role has its own optional endpoint, API key, model and effort. A variable without a value uses the `LLM_*` value.
 - `LLM_API_KEY` is only for `LLM_ENDPOINT`. If a role has its own endpoint, the application sends only the key of the role.
@@ -25,7 +25,7 @@ The application must work with different model providers, hosted or local.
 - Structured answers use the `json_schema` response format. The code also validates them, because not all servers enforce the schema.
 - `PARALLEL_CALLS` is one limit for the calls of the backend process to all services: all LLM roles, embeddings and reranker. The default is 5, because some hosted services refuse more calls of one user.
 - The limit is in the HTTP transport of the clients, in `api/services/calls.py`. Each request has its own place, so a call cannot wait for a different call that waits for a place. A stream keeps its place until its end. A call that waits before a new attempt has no place during this time.
-- A free place goes to the call with the highest priority: first the calls that a learner waits for (the score of an answer, and the approval of a draft), then the lessons that a learner requested and the variants of exercises, then the ingestions. A running call is not stopped, so an answer can wait for the end of one call.
+- A free place goes to the call with the highest priority: first the calls that a learner waits for (the score of an answer, the text of a drawing, and the approval of a draft), then the lessons that a learner requested and the variants of exercises, then the ingestions. A running call is not stopped, so an answer can wait for the end of one call.
 - The scorer uses the temperature 0, so that the same answer gets almost always the same score. If the model refuses the parameter, the application sends the call again without it. The other roles use the default of the model.
 - A call waits and tries again for approximately 45 seconds after a connection error, a timeout, or the status 5xx. After the status 429 (busy), it tries again for up to approximately 10 minutes. The scorer tries again only two times, because the learner waits.
 - An answer can have a maximum of 32,000 tokens, with the reasoning, because the LLM sometimes writes an answer that does not end. The parameter is `max_completion_tokens`. If the model refuses it, the application sends the call again without it.

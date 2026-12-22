@@ -34,3 +34,4 @@ Each file records one decision and its reasons. The records always describe the 
 | [0020](0020-repetition.md) | Repetition of completed concepts |
 | [0021](0021-motion.md) | Motion |
 | [0022](0022-exercise-variants.md) | Variants of exercises |
+| [0023](0023-number-and-formula-answers.md) | Number and formula answers |
