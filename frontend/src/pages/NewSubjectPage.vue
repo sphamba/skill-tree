@@ -53,7 +53,7 @@
         </p>
         <ol class="q-pl-lg q-gutter-y-sm">
           <li>
-            <b>The app reads the pages.</b> This can take some minutes. You can
+            <b>The app reads the pages.</b> This can take a few minutes. You can
             close the app.
           </li>
           <li>

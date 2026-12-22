@@ -42,7 +42,7 @@
           <q-spinner size="40px" class="q-mb-md" />
           <h2 class="text-h5 q-mb-md">The model writes this lesson</h2>
           <p>
-            This can take some minutes. You can leave this page. The work
+            This can take a few minutes. You can leave this page. The work
             continues.
           </p>
         </div>

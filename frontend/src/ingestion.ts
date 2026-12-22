@@ -120,7 +120,7 @@ export function ingestionStage(
   switch (ingestion.step) {
     case "reading": {
       const read = pagesRead(ingestion);
-      const note = `The draft can stay empty for some minutes, and then grow in large steps. ${LEAVE}`;
+      const note = `The draft can stay empty for a few minutes, and then grow in large steps. ${LEAVE}`;
       if (!pages) {
         return {
           step: 1,
@@ -157,7 +157,7 @@ export function ingestionStage(
         step: 2,
         title: "The app condenses the draft",
         text: "It merges related concepts and writes their descriptions.",
-        note: `This can take some minutes. ${LEAVE}`
+        note: `This can take a few minutes. ${LEAVE}`
       };
     case "exercises":
       return {

@@ -40,7 +40,7 @@ Set the `LLM_` and `EMBEDDING_` variables in `.env`, and start the app again. Th
 1. In the app, select "New subject". Write a name, add a document (PDF, PNG, JPEG or WebP), and start to read.
 2. The app reads the document and shows a draft of themes and concepts. The first document also downloads the docling models (about 1.1 GB).
 3. Examine the draft. You can condense, approve or reject it.
-4. After the approval, the app writes the lessons and exercises. This can take 30 minutes or more for a large document, but you can start with the first concepts after some minutes.
+4. After the approval, the app writes the lessons and exercises. This can take 30 minutes or more for a large document, but you can start with the first concepts after a few minutes.
 
 To add a document to a subject, open its references.
 

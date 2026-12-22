@@ -85,7 +85,7 @@
               class="row no-wrap items-center q-px-md q-pb-md"
             >
               <q-spinner size="24px" class="q-mr-md" style="flex: none" />
-              The model writes the content. This can take some minutes.
+              The model writes the content. This can take a few minutes.
             </div>
             <p
               v-else-if="concept.content_state === 'failed'"

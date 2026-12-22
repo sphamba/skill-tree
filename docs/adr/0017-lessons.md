@@ -2,7 +2,7 @@
 
 ## Context
 
-Each concept needs a lesson that a learner can read on a phone, and exercises. A large document gives more than 100 concepts, and the writer needs some minutes for each one. The learner can also request content while the app runs.
+Each concept needs a lesson that a learner can read on a phone, and exercises. A large document gives more than 100 concepts, and the writer needs a few minutes for each one. The learner can also request content while the app runs.
 
 ## Decision
 
