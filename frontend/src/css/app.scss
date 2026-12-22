@@ -543,6 +543,8 @@ p:last-child {
   &--scale,
   &--slide-up,
   &--slide-down,
+  &--slide-left,
+  &--slide-right,
   &--jump-left,
   &--jump-right {
     &-enter-active {
@@ -584,9 +586,13 @@ p:last-child {
   pointer-events: none !important;
 }
 
-/* The drawer goes too far up. Its shadow fills the space below it. */
+/* The drawer goes too far. Its shadow fills the space behind it. */
 .q-dialog__inner--bottom > .q-card {
   box-shadow: 0 60px 0 var(--surface);
+}
+
+.q-dialog__inner--right > .q-card {
+  box-shadow: 60px 0 0 var(--surface);
 }
 
 .q-menu {
@@ -793,39 +799,33 @@ p:last-child {
   }
 }
 
-/* The slide between two pages. src/motion.ts names the elements. */
+/* The slide between two pages. src/motion.ts sets the class for the picture of the old page. */
 :root {
   view-transition-name: none;
+
+  &.slides {
+    view-transition-name: root;
+
+    /* The header must not be above a dialog. */
+    &:not(:has(.q-dialog)) {
+      .q-header {
+        view-transition-name: header;
+      }
+
+      .q-footer {
+        view-transition-name: footer;
+      }
+    }
+  }
 }
 
 .q-page-container {
   overflow-x: clip;
 }
 
-.share-title {
-  display: inline-block;
-  max-width: 100%;
-  vertical-align: top;
-}
-
 /* The user can click the new page immediately. */
 ::view-transition {
   pointer-events: none;
-}
-
-::view-transition-group(*) {
-  z-index: 1;
-  animation-duration: var(--move-time);
-  animation-timing-function: var(--spring-soft);
-}
-
-::view-transition-group(root) {
-  z-index: 0;
-}
-
-::view-transition-old(*),
-::view-transition-new(*) {
-  animation-duration: var(--move-time);
 }
 
 ::view-transition-old(root) {

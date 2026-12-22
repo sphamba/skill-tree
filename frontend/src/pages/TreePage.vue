@@ -7,7 +7,6 @@
     <app-header
       :title="subject?.title ?? 'Skill tree'"
       :icon="subject"
-      :share="`subject-${subjectId}`"
       :style="subject && subjectColor(subject)"
       :subtitle="
         progress.concepts

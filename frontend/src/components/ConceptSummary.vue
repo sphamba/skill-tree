@@ -6,14 +6,9 @@
         size="60px"
         :class="{ 'q-avatar--outlined': status !== 'completed' }"
         class="panel-icon"
-        :data-share="`concept-${concept.id}-icon`"
       />
       <div class="col q-ml-md">
-        <h2 class="text-h5 break-word">
-          <span class="share-title" :data-share="`concept-${concept.id}-title`">
-            {{ concept.title }}
-          </span>
-        </h2>
+        <h2 class="text-h5 break-word">{{ concept.title }}</h2>
         <div
           class="text-weight-medium q-mt-xs"
           :class="

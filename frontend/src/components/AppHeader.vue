@@ -32,18 +32,13 @@
       </router-link>
 
       <app-icon
-        v-if="icon"
+        v-if="icon && $q.screen.gt.sm"
         :item="icon"
-        :size="$q.screen.gt.sm ? '40px' : '32px'"
+        size="40px"
         class="q-ml-xs"
-        :data-share="`${share}-icon`"
       />
       <div class="col ellipsis q-px-sm text-left">
-        <h1 class="q-toolbar__title q-pa-none">
-          <span class="share-title ellipsis" :data-share="`${share}-title`">
-            {{ title }}
-          </span>
-        </h1>
+        <h1 class="q-toolbar__title ellipsis q-pa-none">{{ title }}</h1>
         <div v-if="subtitle" class="text-body2 text-secondary ellipsis">
           {{ subtitle }}
         </div>
@@ -140,15 +135,12 @@ const {
   title,
   subtitle = "",
   icon = undefined,
-  share = "page",
   back = undefined,
   backLabel = "Back"
 } = defineProps<{
   title: string;
   subtitle?: string | undefined;
   icon?: InstanceType<typeof AppIcon>["$props"]["item"] | undefined;
-  /** The name of the icon and the title in the animation between two pages. */
-  share?: string;
   /** The page of the Back button. Without it, the logo is there. */
   back?: RouteLocationRaw;
   backLabel?: string;

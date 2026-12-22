@@ -7,14 +7,9 @@
     :aria-label="reference.source_title"
     @keydown.left="move(-1)"
     @keydown.right="move(1)"
-    transition-show="fade"
-    transition-hide="fade"
-    @before-show="grow"
-    @before-hide="
-      morph(card!.$el, origin.getBoundingClientRect(), { closes: true })
-    "
+    @before-show="page = reference.page_number"
   >
-    <q-card ref="card" class="column no-wrap" style="width: 640px">
+    <q-card class="column no-wrap" style="width: 640px">
       <q-card-section class="row no-wrap items-start q-pb-sm">
         <div class="col">
           <h2 class="text-h6 break-word">{{ reference.source_title }}</h2>
@@ -97,23 +92,17 @@ import {
   symRoundedChevronRight,
   symRoundedClose
 } from "@quasar/extras/material-symbols-rounded";
-import type { QCard } from "quasar";
-import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
+import { computed, ref, useTemplateRef, watch } from "vue";
 
 import { api } from "@/api/client";
 import { useLoad } from "@/composables/load";
-import { morph } from "@/motion";
 import { passageBoxes, type PageReference } from "@/references";
 
 import LoadState from "./LoadState.vue";
 import ZoomView from "./ZoomView.vue";
 
 /** Shows the page image of a source with the highlighted text of a reference. */
-const { reference, origin } = defineProps<{
-  reference: PageReference;
-  /** The viewer grows from this element. */
-  origin: HTMLElement;
-}>();
+const { reference } = defineProps<{ reference: PageReference }>();
 const open = defineModel<boolean>({ required: true });
 
 const page = ref(reference.page_number);
@@ -138,13 +127,6 @@ const boxes = computed(() => {
     : known;
 });
 watch([page, () => reference.source_id], load, { immediate: true });
-
-const card = useTemplateRef<QCard>("card");
-async function grow() {
-  page.value = reference.page_number;
-  await nextTick();
-  if (card.value) void morph(card.value.$el, origin.getBoundingClientRect());
-}
 
 function move(step: number) {
   const next = page.value + step;

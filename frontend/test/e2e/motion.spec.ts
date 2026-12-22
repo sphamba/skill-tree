@@ -166,9 +166,7 @@ test("fast navigation gives no error and ends on the last page", async ({
   });
   await expect(page).toHaveURL("/subjects/20/tree");
   await expect(page.getByRole("button", { name: /^Vector\./ })).toBeVisible();
-  await expect
-    .poll(() => page.locator("[style*='view-transition-name']").count())
-    .toBe(0);
+  await expect.poll(() => page.locator("html.slides").count()).toBe(0);
   expect(errors).toEqual([]);
 });
 

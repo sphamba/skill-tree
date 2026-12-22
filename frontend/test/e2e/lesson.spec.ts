@@ -131,6 +131,10 @@ test("the learner reads the pages with the buttons, the dots and the keyboard", 
   await expect(page.getByRole("dialog")).toContainText("Page 4 of 9");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toBeHidden();
+  await page.getByText("Lecture notes").click();
+  await expect(page.getByRole("dialog")).toContainText("Page 3 of 9");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeHidden();
   await expect(page).toHaveURL("/subjects/2/concepts/5/lesson");
 
   await button(page, "Next page").click();
@@ -425,6 +429,16 @@ test("each page of a concept without a source has a mark", async ({ page }) => {
 
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 360, height: 740 }, hasTouch: true });
+
+  test("the header shows the title without the icon", async ({ page }) => {
+    await openLesson(page);
+    await expect(heading(page, "A linear map")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    const icon = page.locator(".q-header .q-avatar");
+    await expect(icon).toHaveCount(0);
+    await page.setViewportSize({ width: 1280, height: 740 });
+    await expect(icon).toBeVisible();
+  });
 
   test("the footer has one row, also with 12 pages", async ({ page }) => {
     const pages = [1, 4, 7, 10].flatMap(id => lessonPages("A linear map", id));

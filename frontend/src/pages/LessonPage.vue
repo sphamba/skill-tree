@@ -3,7 +3,6 @@
     <app-header
       :title="concept?.title ?? 'Lesson'"
       :icon="concept"
-      :share="`concept-${conceptId}`"
       :subtitle="themeTitle"
       :back="treeLink"
       back-label="Back to the skill tree"

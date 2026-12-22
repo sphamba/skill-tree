@@ -76,7 +76,6 @@
                   :item="node.concept"
                   :size="`${node.radius * 2}px`"
                   class="block circle"
-                  :data-share="`concept-${node.concept.id}-icon`"
                 />
                 <span
                   v-if="STATUS[node.concept.status].badge"
@@ -103,7 +102,6 @@
               <span
                 class="break-word title"
                 :style="{ width: `${node.title.width}px` }"
-                :data-share="`concept-${node.concept.id}-title`"
               >
                 {{ node.concept.title }}
               </span>

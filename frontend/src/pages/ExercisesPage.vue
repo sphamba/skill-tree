@@ -3,7 +3,6 @@
     <app-header
       :title="concept?.title ?? 'Exercises'"
       :icon="concept"
-      :share="`concept-${conceptId}`"
       :subtitle
       :back="{ name: 'tree', params: { subjectId, conceptId } }"
       back-label="Back to the skill tree"

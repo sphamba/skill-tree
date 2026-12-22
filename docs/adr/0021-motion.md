@@ -26,9 +26,9 @@ The app must feel lively: each interaction and each change of a page has a short
 
 - `slidePages()` animates the router with the [View Transitions API](https://developer.mozilla.org/en-US/docs/Web/API/View_Transition_API). `pageDirection()` finds the direction from the order of the routes. The code of a page loads before its slide starts.
 - Only the old page is a picture. The new page is live, and its content slides with the Web Animations API. The reason is that the user cannot click an element that is part of a view transition.
-- An element with `data-share` moves to the element with the same name on the new page. These are the icon and the title of a concept or a subject. Only the elements of the present navigation get a `view-transition-name`, because each name must be unique.
-- `morph()` moves a picture into its zoom layer and a reference into the source viewer, and back. A view transition would stop the clicks on the open layer.
-- The library store keeps the last tree of each subject. Thus, the tree is there when the shared elements arrive, and the tree page can find the concepts that became available. It shows them one time.
+- No element moves from its place on the old page to a place on the new page. The title and the icon in the header change with a fade.
+- `morph()` moves a picture into its zoom layer and back. A view transition would stop the clicks on the open layer.
+- The library store keeps the last tree of each subject. Thus, a page can show the tree and the titles immediately, and the tree page can find the concepts that became available. It shows them one time.
 
 ### Reduced motion
 
@@ -41,7 +41,7 @@ If the system asks for reduced motion, only fades of 150 ms or less stay. The ap
 
 ## Consequences
 
-- Shared elements need Chrome 111, Firefox 144 or Safari 18. In an older browser, the new page slides in without the old one.
+- The slide of the old page needs Chrome 111, Firefox 144 or Safari 18. In an older browser, the new page slides in without the old one.
 - A page change starts a few milliseconds later, because the browser first takes a picture of the old page. On a slow phone, this is 50 to 100 ms.
 - A new route must have its place in the order of `routes.ts`.
 - A test that measures a position or a size must ask for reduced motion.

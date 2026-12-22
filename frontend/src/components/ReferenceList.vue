@@ -5,7 +5,7 @@
       :key="`${page.source_id}/${page.page_number}`"
       clickable
       class="q-px-sm"
-      @click="show(page, $event)"
+      @click="show(page)"
     >
       <q-item-section avatar>
         <q-icon :name="symRoundedDescription" />
@@ -16,12 +16,7 @@
       </q-item-section>
     </q-item>
   </q-list>
-  <source-viewer
-    v-if="selected && origin"
-    v-model="open"
-    :reference="selected"
-    :origin
-  />
+  <source-viewer v-if="selected" v-model="open" :reference="selected" />
 </template>
 
 <script setup lang="ts">
@@ -37,10 +32,8 @@ defineProps<{ references: PageReference[] }>();
 
 const open = ref(false);
 const selected = shallowRef<PageReference>();
-const origin = shallowRef<HTMLElement>();
 
-function show(page: PageReference, event: Event) {
-  origin.value = event.currentTarget as HTMLElement;
+function show(page: PageReference) {
   selected.value = page;
   open.value = true;
 }

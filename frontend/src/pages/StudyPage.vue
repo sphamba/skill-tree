@@ -76,20 +76,11 @@
                 :aria-expanded="wide ? undefined : isSelected(subject)"
               >
                 <q-item-section avatar>
-                  <app-icon
-                    :item="subject"
-                    :style="subjectColor(subject)"
-                    :data-share="`subject-${subject.id}-icon`"
-                  />
+                  <app-icon :item="subject" :style="subjectColor(subject)" />
                 </q-item-section>
                 <q-item-section>
                   <q-item-label class="text-subtitle1 break-word">
-                    <span
-                      class="share-title"
-                      :data-share="`subject-${subject.id}-title`"
-                    >
-                      {{ subject.title }}
-                    </span>
+                    {{ subject.title }}
                   </q-item-label>
                   <q-linear-progress
                     v-if="progress.concepts"
