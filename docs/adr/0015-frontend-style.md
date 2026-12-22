@@ -17,11 +17,12 @@ All pages need the same look, in light and dark mode, on phones and desktops. Qu
 - The learner draws an answer as lines, and the app shows them as SVG in the color of the text. Thus, they stay sharp after a rotation or a change of the mode. The app makes the PNG for the API only when it sends the answer.
 - On a phone, the page becomes smaller when the keyboard opens (`interactive-widget=resizes-content`), so that a footer stays above it. Safari does not have this function, and `useKeyboardHeight()` gives the height of the keyboard.
 - The icons are SVG paths from `@quasar/extras` (Material Symbols Rounded). The build contains only the imported icons.
-- The font stack uses fonts of the system. The app makes no request to a font service.
+- The app contains its fonts: TeX Gyre Adventor for headings and Noto Sans for text, as WOFF2 files with Latin and Greek letters. The app makes no request to a font service. `src/css/fonts/` contains their sources and licenses.
 
 ## Consequences
 
-- The headings do not have the same font on all systems.
+- The fonts add approximately 440 kB to the build. The browser loads only the files that a page uses, and shows a system font until they are there.
 - With many themes, two colors can look similar. The name of the theme is always visible.
 - The colors need a browser with OKLCH: Chrome 111, Firefox 113 or Safari 15.4.
+- Code, other scripts and some mathematical signs use a font of the system.
 - An SVG drawing must come from the backend. A drawing from a different origin can run scripts.

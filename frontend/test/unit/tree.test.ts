@@ -76,7 +76,7 @@ test("a long title gets more width, and a long word stays complete", () => {
   });
   expect(measureText("Diagonalization", size).height).toBe(20);
   expect(measureText("one two three four five six seven", size)).toEqual({
-    width: 190,
+    width: 196,
     height: 40
   });
 });

@@ -178,7 +178,7 @@ const sizes = computed(() => {
         radius: 28,
         hubRadius: 38,
         concept: { widths: [116, 170], character: 8.2, line: 19 },
-        theme: { widths: [150, 250], character: 12.5, line: 29 }
+        theme: { widths: [150, 250], character: 13.2, line: 29 }
       }
     : {
         maxWidth: width - 16,
@@ -186,7 +186,7 @@ const sizes = computed(() => {
         radius: 24,
         hubRadius: 32,
         concept: { widths: [108, 150], character: 7.8, line: 18 },
-        theme: { widths: [150, 230], character: 12, line: 27 }
+        theme: { widths: [150, 230], character: 12.1, line: 27 }
       };
 });
 

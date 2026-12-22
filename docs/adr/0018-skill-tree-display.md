@@ -31,7 +31,7 @@ The app shows the concepts of a subject as a tree, for the learner and for the r
 
 ## Consequences
 
-- The size of a title is an estimate from its number of characters. A font with wide characters can make a title one line longer.
+- The size of a title is an estimate from its number of characters, for the fonts of the app. Wide letters such as "m" count more. A different font can make a title one line longer.
 - A tree with many themes is wider than the screen. The user moves it with the mouse or with the horizontal scroll.
 - The dotted lines between themes can cross other lines.
 - The lines move with an animation only in browsers that support the CSS property `d`. In other browsers, they go directly to the new position.

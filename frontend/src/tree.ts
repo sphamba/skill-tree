@@ -132,21 +132,25 @@ export function neighborsOutside(
   );
 }
 
+/** The number of characters of average width that need the same space as the word. */
+const wordLength = (word: string) =>
+  word.length + (word.match(/[mw@]/gi)?.length ?? 0) * 0.6;
+
 /** The lines that a text needs, with the length of the longest line in characters. */
 export function wrapText(text: string, max: number) {
   let lines = 1;
   let used = 0;
   let longest = 0;
   let hasLongWord = false;
-  for (const word of text.split(/\s+/)) {
-    if (used && used + 1 + word.length > max) {
+  for (const word of text.split(/\s+/).map(wordLength)) {
+    if (used && used + 1 + word > max) {
       lines++;
       used = 0;
     }
-    used += (used ? 1 : 0) + word.length;
+    used += (used ? 1 : 0) + word;
     // The browser divides a word that is longer than the line.
     lines += Math.ceil(used / max) - 1;
-    hasLongWord ||= word.length > max;
+    hasLongWord ||= word > max;
     longest = Math.max(longest, Math.min(used, max));
     used = used % max || max;
   }
