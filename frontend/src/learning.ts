@@ -23,23 +23,30 @@ export function subjectProgress({ themes }: Pick<Subject, "themes">) {
   return { concepts, completed, ratio: concepts ? completed / concepts : 0 };
 }
 
+/** The progress counts a concept without a source only if it has exercises. */
+export const isCounted = ({ from_sources, exercises }: Concept) =>
+  from_sources || exercises > 0;
+
 /**
- * The concepts that the learner can start: not completed, and all required concepts
- * are completed. The app cannot teach concepts outside the sources, so they are not in
- * the result and do not block other concepts.
+ * A concept without a source never blocks other concepts. Thus, a request for its
+ * content does not lock a concept that was available.
+ */
+const isBlocking = ({ from_sources, completed }: Concept) =>
+  from_sources && !completed;
+
+/**
+ * The concepts that the learner can start: not completed, with content, and without
+ * a required concept that blocks them.
  */
 export function availableConcepts({ themes, concepts }: Tree): Concept[] {
-  const blocking = new Set(
-    concepts
-      .filter(concept => concept.from_sources && !concept.completed)
-      .map(concept => concept.id)
-  );
+  const blocking = new Set(concepts.filter(isBlocking).map(({ id }) => id));
   const themeOrder = themes.map(theme => theme.id);
   return concepts
     .filter(
-      ({ id, parent_ids, prerequisite_ids }) =>
-        blocking.has(id) &&
-        ![...parent_ids, ...prerequisite_ids].some(required =>
+      concept =>
+        isCounted(concept) &&
+        !concept.completed &&
+        ![...concept.parent_ids, ...concept.prerequisite_ids].some(required =>
           blocking.has(required)
         )
     )
@@ -54,13 +61,13 @@ export function availableConcepts({ themes, concepts }: Tree): Concept[] {
 export function conceptStatuses(tree: Tree) {
   const available = new Set(availableConcepts(tree).map(({ id }) => id));
   return new Map(
-    tree.concepts.map(({ id, completed, from_sources }) => [
-      id,
-      completed
+    tree.concepts.map(concept => [
+      concept.id,
+      concept.completed
         ? ("completed" as const)
-        : !from_sources
+        : !isCounted(concept)
           ? ("outside" as const)
-          : available.has(id)
+          : available.has(concept.id)
             ? ("available" as const)
             : ("locked" as const)
     ])
@@ -77,8 +84,7 @@ export const missingConcepts = (
   { parent_ids, prerequisite_ids }: Concept
 ) =>
   concepts.filter(
-    ({ id, from_sources, completed }) =>
-      from_sources &&
-      !completed &&
-      (parent_ids.includes(id) || prerequisite_ids.includes(id))
+    concept =>
+      isBlocking(concept) &&
+      (parent_ids.includes(concept.id) || prerequisite_ids.includes(concept.id))
   );

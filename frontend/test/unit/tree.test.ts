@@ -48,7 +48,7 @@ test("the phone shows the neighbors in other themes, in both directions", () => 
   ]);
 });
 
-test("a theme counts only the concepts that the documents explain", () => {
+test("a theme counts a concept without a source only if it has exercises", () => {
   const tree = sampleTree(60, 5);
   const { themes: read, concepts } = progressTree(tree);
   const own = concepts.filter(
@@ -57,6 +57,14 @@ test("a theme counts only the concepts that the documents explain", () => {
   const completed = own.filter(({ status }) => status === "completed");
   expect(own.length).toBeLessThan(12);
   expect(read[0]!.note).toBe(`${completed.length} of ${own.length}`);
+
+  const outside = tree.concepts.find(
+    ({ theme_id, from_sources }) => theme_id === 1 && !from_sources
+  )!;
+  outside.exercises = 5;
+  expect(progressTree(tree).themes[0]!.note).toBe(
+    `${completed.length} of ${own.length + 1}`
+  );
 });
 
 test("a long title gets more width, and a long word stays complete", () => {

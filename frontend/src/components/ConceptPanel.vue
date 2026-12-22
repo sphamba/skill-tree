@@ -1,43 +1,7 @@
 <template>
   <section :class="color" :aria-label="concept.title">
-    <header class="row no-wrap items-start q-pa-md">
-      <app-icon
-        :item="concept"
-        size="60px"
-        :class="{ 'q-avatar--outlined': status !== 'completed' }"
-        class="panel-icon"
-      />
-      <div class="col q-ml-md">
-        <h2 class="text-h5 break-word">{{ concept.title }}</h2>
-        <div
-          class="text-weight-medium q-mt-xs"
-          :class="
-            status === 'locked' || status === 'outside'
-              ? 'text-secondary'
-              : 'text-theme'
-          "
-        >
-          <q-icon :name="STATUS[status].icon" size="xs" />
-          {{ STATUS[status].label }}
-        </div>
-      </div>
-      <q-btn
-        flat
-        round
-        :icon="symRoundedClose"
-        aria-label="Close"
-        @click="emit('close')"
-      />
-    </header>
-
-    <div class="q-px-md column gap-md">
-      <markdown-text :text="concept.description" />
-
-      <p v-if="status === 'outside'" class="note">
-        Your documents mention this concept, but do not explain it. Thus, it has
-        no lesson and no exercises. Read a document that explains it.
-      </p>
-      <div v-else-if="status === 'locked'" class="note">
+    <concept-summary :concept :status @close="emit('close')">
+      <div v-if="status === 'locked'" class="note">
         Learn this first:
         <ul>
           <li v-for="item in missing" :key="item.id">
@@ -49,51 +13,86 @@
           </li>
         </ul>
       </div>
+      <div v-else-if="canRequest" class="note">
+        Your documents mention this concept, but do not explain it. Read a
+        document that explains it, or let the model write the lesson and the
+        exercises from its general knowledge. The model can make errors.
+      </div>
 
       <div class="row gap-md">
         <q-btn
-          v-if="status === 'outside'"
+          v-if="concept.from_sources || concept.lesson_pages"
           color="primary"
+          :icon="symRoundedMenuBook"
+          label="Open the lesson"
+          :to="{ name: 'lesson', params }"
+        />
+        <q-btn
+          v-if="concept.exercises"
+          outline
+          :icon="status === 'completed' ? symRoundedReplay : symRoundedEditNote"
+          :label="
+            status === 'completed' ? 'Practice again' : 'Do the exercises'
+          "
+          :to="{ name: 'exercises', params }"
+        />
+        <q-btn
+          v-if="!concept.from_sources"
+          :color="canRequest ? 'primary' : undefined"
+          :outline="!canRequest"
           :icon="symRoundedDescription"
           label="Read one more document"
           :to="{ name: 'references', params: { subjectId } }"
         />
-        <template v-else>
-          <q-btn
-            color="primary"
-            :icon="symRoundedMenuBook"
-            label="Open the lesson"
-            :to="{ name: 'lesson', params }"
-          />
-          <q-btn
-            v-if="concept.exercises"
-            outline
-            :icon="
-              status === 'completed' ? symRoundedReplay : symRoundedEditNote
-            "
-            :label="
-              status === 'completed' ? 'Practice again' : 'Do the exercises'
-            "
-            :to="{ name: 'exercises', params }"
-          />
-        </template>
+        <q-btn
+          v-if="canRequest"
+          outline
+          :loading="requesting"
+          :icon="symRoundedEditNote"
+          :label="
+            concept.content_state === 'failed'
+              ? 'Try again'
+              : 'Write without a document'
+          "
+          @click="request"
+        />
       </div>
-    </div>
+    </concept-summary>
 
     <load-state :ready="!!data" :error @retry="load">
       <q-list v-if="data" class="q-mt-md">
-        <template v-if="status !== 'outside'">
+        <template
+          v-if="concept.from_sources || concept.content_state !== 'none'"
+        >
           <q-separator />
           <q-expansion-item default-opened header-class="text-subtitle1">
             <template #header>
               <q-item-section>Lesson</q-item-section>
             </template>
-            <p class="q-px-md q-pb-md">
-              <template v-if="data.lesson">
-                {{ data.lesson.pages.length }} short
-                {{ data.lesson.pages.length === 1 ? "page" : "pages" }}
-              </template>
-              <template v-else>This concept has no lesson yet.</template>
+            <p v-if="concept.lesson_pages" class="q-px-md q-pb-md">
+              {{ concept.lesson_pages }} short
+              {{ concept.lesson_pages === 1 ? "page" : "pages" }}
+            </p>
+            <p
+              v-else-if="concept.content_state === 'none'"
+              class="q-px-md q-pb-md"
+            >
+              This concept has no lesson yet.
+            </p>
+            <div
+              v-if="concept.content_state === 'writing'"
+              role="status"
+              class="row no-wrap items-center q-px-md q-pb-md"
+            >
+              <q-spinner size="24px" class="q-mr-md" style="flex: none" />
+              The model writes the content. This can take some minutes.
+            </div>
+            <p
+              v-else-if="concept.content_state === 'failed'"
+              class="q-px-md q-pb-md text-negative lines break-word"
+            >
+              <q-icon :name="symRoundedWarning" size="xs" />
+              The content is not complete. {{ data.lesson.error }}
             </p>
           </q-expansion-item>
           <q-separator />
@@ -149,7 +148,7 @@
           <q-separator />
           <div class="q-pa-md">
             <h3 class="text-subtitle1">
-              {{ status === "outside" ? "Mentioned in" : "Sources" }}
+              {{ concept.from_sources ? "Sources" : "Mentioned in" }}
             </h3>
             <reference-list :references="data.details.references" />
           </div>
@@ -162,22 +161,21 @@
 <script setup lang="ts">
 import {
   symRoundedCheck,
-  symRoundedClose,
   symRoundedDescription,
   symRoundedEditNote,
   symRoundedMenuBook,
-  symRoundedReplay
+  symRoundedReplay,
+  symRoundedWarning
 } from "@quasar/extras/material-symbols-rounded";
-import { computed, onMounted } from "vue";
+import { computed, ref, watch } from "vue";
 
-import { api, ApiError, type Schemas } from "@/api/client";
+import { api, notifyError, type Schemas } from "@/api/client";
 import { useLoad } from "@/composables/load";
 import { isPassed } from "@/session";
-import { STATUS, type ConceptStatus } from "@/tree";
+import type { ConceptStatus } from "@/tree";
 
-import AppIcon from "./AppIcon.vue";
+import ConceptSummary from "./ConceptSummary.vue";
 import LoadState from "./LoadState.vue";
-import MarkdownText from "./MarkdownText.vue";
 import ReferenceList from "./ReferenceList.vue";
 
 /** The details of a concept, and the buttons to learn it. */
@@ -190,7 +188,11 @@ const { subjectId, concept } = defineProps<{
   /** The required concepts that the learner did not complete. */
   missing: Schemas["ConceptNode"][];
 }>();
-const emit = defineEmits<{ close: [] }>();
+const emit = defineEmits<{
+  close: [];
+  /** The app requested content for the concept. */
+  requested: [];
+}>();
 
 const params = computed(() => ({ subjectId, conceptId: concept.id }));
 
@@ -199,27 +201,43 @@ const { data, error, load } = useLoad(async () => {
   const [details, exercises, lesson] = await Promise.all([
     api("get", "/api/concepts/{concept_id}", options),
     api("get", "/api/concepts/{concept_id}/exercises", options),
-    api("get", "/api/concepts/{concept_id}/lesson", options).catch(reason => {
-      if (reason instanceof ApiError && reason.status === 404) return undefined;
-      throw reason;
-    })
+    api("get", "/api/concepts/{concept_id}/lesson", options)
   ]);
   return { details, exercises, lesson };
 });
-onMounted(load);
+watch(() => [concept.content_state, concept.exercises], load, {
+  immediate: true
+});
+
+const canRequest = computed(
+  () =>
+    !concept.from_sources &&
+    !concept.lesson_pages &&
+    concept.content_state !== "writing"
+);
+const requesting = ref(false);
+watch(
+  () => concept,
+  () => (requesting.value = false)
+);
+
+async function request() {
+  requesting.value = true;
+  try {
+    await api("post", "/api/concepts/{concept_id}/lesson", {
+      path: { concept_id: concept.id },
+      body: { instruction: "" }
+    });
+  } catch (reason) {
+    requesting.value = false;
+    notifyError(reason);
+  }
+  emit("requested");
+}
 </script>
 
 <style scoped lang="scss">
-.panel-icon.q-avatar--outlined {
-  color: var(--theme-text);
-}
-
 .note {
-  margin: 0;
-  padding: 10px 14px;
-  background: var(--raised);
-  border-radius: $generic-border-radius;
-
   ul {
     margin: 0;
     padding: 0;

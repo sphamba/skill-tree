@@ -7,7 +7,7 @@
     <app-header
       :title="subject?.title ?? 'Skill tree'"
       :subtitle="
-        progress?.concepts
+        progress.concepts
           ? `${progress.completed} of ${progress.concepts} concepts completed`
           : ''
       "
@@ -59,7 +59,12 @@
       class="side-panel concept-panel"
       tabindex="-1"
     >
-      <concept-panel v-bind="panel" :key="panel.concept.id" @close="close" />
+      <concept-panel
+        v-bind="panel"
+        :key="panel.concept.id"
+        @close="close"
+        @requested="load"
+      />
     </aside>
 
     <template v-if="!wide">
@@ -86,6 +91,7 @@
             v-bind="panel"
             :key="panel.concept.id"
             @close="close"
+            @requested="load"
           />
         </q-card>
       </q-dialog>
@@ -108,11 +114,12 @@ import ConceptPanel from "@/components/ConceptPanel.vue";
 import LoadState from "@/components/LoadState.vue";
 import SkillTree from "@/components/SkillTree.vue";
 import { useLoad } from "@/composables/load";
+import { usePolling } from "@/composables/polling";
 import {
   conceptStatuses,
+  isCounted,
   missingConcepts,
   nextConcept,
-  subjectProgress,
   themeClass
 } from "@/learning";
 import { useLibraryStore } from "@/stores/library";
@@ -133,10 +140,6 @@ void library.load();
 const subject = computed(() =>
   library.subjects.find(({ id }) => id === subjectId)
 );
-const progress = computed(
-  () => subject.value && subjectProgress(subject.value)
-);
-
 const { data, error, load } = useLoad(async () => {
   const tree = await api("get", "/api/subjects/{subject_id}/tree", {
     path: { subject_id: subjectId }
@@ -144,7 +147,21 @@ const { data, error, load } = useLoad(async () => {
   return { tree, view: progressTree(tree), statuses: conceptStatuses(tree) };
 });
 void load();
+usePolling(load, () =>
+  Boolean(
+    data.value?.tree.concepts.some(
+      ({ content_state }) => content_state === "writing"
+    )
+  )
+);
 
+const progress = computed(() => {
+  const counted = data.value?.tree.concepts.filter(isCounted) ?? [];
+  return {
+    concepts: counted.length,
+    completed: counted.filter(({ completed }) => completed).length
+  };
+});
 const next = computed(() => data.value && nextConcept(data.value.tree));
 const concept = computed(() =>
   data.value?.tree.concepts.find(({ id }) => id === conceptId)
@@ -194,7 +211,7 @@ function close() {
 const skillTree = useTemplateRef("skillTree");
 const aside = useTemplateRef("aside");
 watch(concept, async (value, old) => {
-  if (!wide.value) return;
+  if (!wide.value || value?.id === old?.id) return;
   await nextTick();
   if (value) aside.value?.focus({ preventScroll: true });
   else if (old) {

@@ -12,7 +12,7 @@ type JsonOf<T> = T extends { content: { "application/json": infer Json } }
   ? Json
   : undefined;
 type Result<Operation> = Operation extends { responses: infer Responses }
-  ? JsonOf<Responses[keyof Responses & (200 | 201 | 204)]>
+  ? JsonOf<Responses[keyof Responses & (200 | 201 | 202 | 204)]>
   : never;
 type Input<Operation> = (Operation extends {
   parameters: { path: infer Path };

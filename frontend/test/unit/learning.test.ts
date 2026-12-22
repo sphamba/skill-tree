@@ -18,6 +18,7 @@ const concept = (id: number, changes: Partial<Concept> = {}) =>
     theme_id: 1,
     title: `Concept ${id}`,
     from_sources: true,
+    exercises: 0,
     completed: false,
     parent_ids: [],
     prerequisite_ids: [],
@@ -49,6 +50,26 @@ test("a concept outside the sources is not proposed and does not block", () => {
       concept(2, { parent_ids: [1] })
     )
   ).toEqual([2]);
+});
+
+test("a concept outside the sources with exercises is normal, but does not block", () => {
+  const written = { from_sources: false, exercises: 5 };
+  const all = tree(
+    concept(1),
+    concept(2, { ...written, theme_id: 2 }),
+    concept(3, { ...written, parent_ids: [1] }),
+    concept(4, { ...written, completed: true }),
+    concept(5, { theme_id: 2, prerequisite_ids: [2, 4] })
+  );
+  expect([...conceptStatuses(all)]).toEqual([
+    [1, "available"],
+    [2, "available"],
+    [3, "locked"],
+    [4, "completed"],
+    [5, "available"]
+  ]);
+  expect(nextConcept(all)?.id).toBe(2);
+  expect(missingConcepts(all, all.concepts[4]!)).toEqual([]);
 });
 
 test("the missing concepts are from the sources and not completed", () => {

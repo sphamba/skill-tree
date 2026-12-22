@@ -8,7 +8,7 @@ import {
 } from "@quasar/extras/material-symbols-rounded";
 
 import type { Schemas } from "@/api/client";
-import { conceptStatuses } from "@/learning";
+import { conceptStatuses, isCounted } from "@/learning";
 import type { Box } from "@/tree-layout";
 
 export type Key = string | number;
@@ -78,7 +78,7 @@ export function progressTree(tree: Schemas["SubjectTree"]) {
   const statuses = conceptStatuses(tree);
   const themes: TreeTheme[] = tree.themes.map(theme => {
     const own = tree.concepts.filter(
-      ({ theme_id, from_sources }) => theme_id === theme.id && from_sources
+      concept => concept.theme_id === theme.id && isCounted(concept)
     );
     const completed = own.filter(concept => concept.completed);
     return { ...theme, note: `${completed.length} of ${own.length}` };

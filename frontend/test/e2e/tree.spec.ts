@@ -18,8 +18,19 @@ const concept = (
   exercises: 5,
   exercises_passed: 0,
   completed: false,
+  content_state: "none",
+  lesson_pages: 0,
+  new_information: false,
   ...changes
 });
+
+const noLesson = {
+  state: "none",
+  error: null,
+  new_information: false,
+  id: null,
+  pages: []
+};
 
 const tree = {
   themes: [
@@ -72,7 +83,8 @@ const answers = {
       [
         `GET /api/concepts/${id}/exercises`,
         id === 3 ? [] : [exercise(1, 1), exercise(2, 0.4), exercise(3, null)]
-      ]
+      ],
+      [`GET /api/concepts/${id}/lesson`, noLesson]
     ])
   )
 };
@@ -139,6 +151,66 @@ test("each status has its own buttons", async ({ page }) => {
   await page.goBack();
   await expect(page).toHaveURL("/subjects/1/tree/5");
   await expect(page.getByRole("region", { name: "Determinant" })).toBeVisible();
+});
+
+test("the model writes the content of a concept without a source", async ({
+  page
+}) => {
+  const outside = tree.concepts[2]!;
+  let state = "none";
+  let exercises = 0;
+  await mockApi(page, {
+    ...answers,
+    "GET /api/subjects/1/tree": route =>
+      route.fulfill({
+        json: {
+          ...tree,
+          concepts: tree.concepts.with(2, {
+            ...outside,
+            exercises,
+            content_state: state,
+            lesson_pages: state === "ready" ? 4 : 0
+          })
+        }
+      }),
+    "GET /api/concepts/3/lesson": route =>
+      route.fulfill({
+        json: {
+          ...noLesson,
+          state,
+          error: state === "failed" ? "The LLM service did not answer." : null
+        }
+      }),
+    "POST /api/concepts/3/lesson": route => {
+      state = "writing";
+      return route.fulfill({ status: 202, json: { ...noLesson, state } });
+    }
+  });
+  await page.goto("/subjects/1/tree/3");
+  const panel = page.getByRole("region", { name: "Cross product" });
+  await panel.getByRole("button", { name: "Write without a document" }).click();
+  await expect(panel.getByRole("status")).toContainText(
+    "The model writes the content."
+  );
+  await expect(panel.getByRole("button", { name: /Write/ })).toBeHidden();
+
+  state = "failed";
+  await expect(panel.getByText("did not answer")).toBeVisible();
+  await panel.getByRole("button", { name: "Try again" }).click();
+  await expect(panel.getByRole("status")).toBeVisible();
+
+  state = "ready";
+  exercises = 5;
+  await expect(panel.getByText("4 short pages")).toBeVisible();
+  await expect(panel.getByText("Not explained in your")).toBeVisible();
+  await expect(panel.getByText("Learn this first")).toBeVisible();
+  await expect(
+    panel.getByRole("link", { name: "Open the lesson" })
+  ).toBeVisible();
+  await expect(
+    panel.getByRole("link", { name: "Read one more document" })
+  ).toBeVisible();
+  await expect(page.getByText("1 of 5 concepts completed")).toBeVisible();
 });
 
 test("the mouse moves the tree and does not open a concept", async ({
