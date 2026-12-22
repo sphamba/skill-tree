@@ -35,6 +35,7 @@ class IngestionSummary(BaseModel):
     error: str | None
     pages: int
     pages_done: int
+    pages_failed: int
     concepts: int
     """The concepts of the subject that the sources explain. They get a lesson."""
     concepts_ready: int
@@ -58,12 +59,13 @@ async def summaries(
     session: SessionDep, ingestions: Sequence[Ingestion]
 ) -> list[IngestionSummary]:
     pages = {
-        ingestion_id: {"pages": count, "pages_done": done}
-        for ingestion_id, count, done in await session.exec(
+        ingestion_id: {"pages": count, "pages_done": done, "pages_failed": failed}
+        for ingestion_id, count, done, failed in await session.exec(
             select(
                 IngestionPage.ingestion_id,
                 func.count(),
                 func.count().filter(col(IngestionPage.in_draft)),
+                func.count(col(IngestionPage.error)),
             )
             .where(
                 col(IngestionPage.ingestion_id).in_(
@@ -98,7 +100,7 @@ async def summaries(
             .group_by(col(Theme.subject_id))
         )
     }
-    no_pages = {"pages": 0, "pages_done": 0}
+    no_pages = {"pages": 0, "pages_done": 0, "pages_failed": 0}
     no_concepts = {"concepts": 0, "concepts_ready": 0, "concepts_failed": 0}
     return [
         IngestionSummary(

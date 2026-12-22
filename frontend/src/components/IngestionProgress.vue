@@ -53,14 +53,12 @@ import type { Schemas } from "@/api/client";
 import { ingestionStage, isPaused, isWorking } from "@/ingestion";
 
 /** What the app does in an ingestion, with the progress. */
-const { ingestion, failedPages } = defineProps<{
+const { ingestion } = defineProps<{
   ingestion: Schemas["IngestionSummary"];
-  /** The number of pages that the app could not read. */
-  failedPages: number;
   busy: boolean;
 }>();
 const emit = defineEmits<{ resume: [] }>();
 
 const paused = computed(() => isPaused(ingestion));
-const stage = computed(() => ingestionStage(ingestion, failedPages));
+const stage = computed(() => ingestionStage(ingestion));
 </script>

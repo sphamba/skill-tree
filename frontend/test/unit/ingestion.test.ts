@@ -17,6 +17,7 @@ const ingestion = (changes: Partial<Ingestion> = {}): Ingestion => ({
   error: null,
   pages: 0,
   pages_done: 0,
+  pages_failed: 0,
   concepts: 0,
   concepts_ready: 0,
   concepts_failed: 0,
@@ -26,7 +27,8 @@ const ingestion = (changes: Partial<Ingestion> = {}): Ingestion => ({
 test.each([
   [{}, "Preparing the document"],
   [{ pages: 24, pages_done: 8 }, "Reading page 9 of 24"],
-  [{ pages: 24, pages_done: 24 }, "Completing the draft"],
+  [{ pages: 24, pages_done: 8, pages_failed: 2 }, "Reading page 11 of 24"],
+  [{ pages: 24, pages_done: 22, pages_failed: 2 }, "Completing the draft"],
   [{ error: "No answer." }, "Paused: No answer."],
   [
     { step: "exercises", concepts: 150, concepts_ready: 12 },
@@ -39,12 +41,12 @@ test.each([
 });
 
 test("the progress is unknown until the first page is in the draft", () => {
-  const stage = (changes: Partial<Ingestion>, failedPages = 0) =>
-    ingestionStage(ingestion(changes), failedPages);
+  const stage = (changes: Partial<Ingestion>) =>
+    ingestionStage(ingestion(changes));
   expect(stage({}).title).toBe("The app prepares the document");
   expect(stage({ pages: 24 }).value).toBeUndefined();
-  expect(stage({ pages: 24, pages_done: 5 }, 1).value).toBe(0.25);
-  const complete = stage({ pages: 24, pages_done: 23 }, 1);
+  expect(stage({ pages: 24, pages_done: 5, pages_failed: 1 }).value).toBe(0.25);
+  const complete = stage({ pages: 24, pages_done: 23, pages_failed: 1 });
   expect(complete.title).toBe("The app completes the draft");
   expect(complete.value).toBeUndefined();
   expect(stage({ step: "exercises" }).value).toBeUndefined();

@@ -44,6 +44,7 @@ from api.services import (
 )
 from api.services.ingestion import IngestionStateError, new_session
 from api.services.sources import SourceInUseError
+from api.views.ingestions import summaries
 
 pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("database")]
 
@@ -574,6 +575,10 @@ async def test_failed_page_can_be_read_again(
             select(IngestionPage).where(col(IngestionPage.error).is_not(None))
         )
         assert "cites block 9" in (failed.one().error or "")
+        row = await session.get_one(Ingestion, ingestion_id)
+        [summary] = await summaries(session, [row])
+        assert summary.pages_failed == 1
+        assert summary.pages_done + summary.pages_failed == summary.pages
 
     model.answer = answer
     model.calls.clear()

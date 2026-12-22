@@ -694,6 +694,8 @@ export interface components {
             pages: number;
             /** Pages Done */
             pages_done: number;
+            /** Pages Failed */
+            pages_failed: number;
             /** Concepts */
             concepts: number;
             /** Concepts Ready */
@@ -735,6 +737,8 @@ export interface components {
             pages: number;
             /** Pages Done */
             pages_done: number;
+            /** Pages Failed */
+            pages_failed: number;
             /** Concepts */
             concepts: number;
             /** Concepts Ready */

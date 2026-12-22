@@ -151,7 +151,7 @@
             complete lesson and exercises
           </h3>
           <p class="text-body2 text-secondary">Open a concept to try again.</p>
-          <q-list separator>
+          <q-list role="none" separator>
             <q-item
               v-for="{ id, title } in state.failedConcepts"
               :key="id"
@@ -327,9 +327,7 @@ const sourceOrId = computed(() => ({
   id: state.value!.ingestion.source_id,
   title: source.value?.title ?? "Document"
 }));
-const failedPages = computed(
-  () => state.value?.draft?.details.failed_pages.length ?? 0
-);
+const failedPages = computed(() => state.value?.ingestion.pages_failed ?? 0);
 const draftSize = computed(
   () => Object.keys(state.value?.draft?.details.draft.concepts ?? {}).length
 );
@@ -337,7 +335,6 @@ const draftSize = computed(
 const busy = ref(false);
 const progress = computed(() => ({
   ingestion: state.value!.ingestion,
-  failedPages: failedPages.value,
   busy: busy.value
 }));
 

@@ -25,16 +25,21 @@ export const currentIngestion = (
   return own.find(isOpen) ?? own.find(({ step }) => step === "exercises");
 };
 
+/** A page that failed is not in `pages_done`. */
+const pagesRead = ({ pages_done, pages_failed }: Ingestion) =>
+  pages_done + pages_failed;
+
 export function ingestionText(ingestion: Ingestion): string {
-  const { step, error, pages, pages_done, concepts, concepts_ready } =
-    ingestion;
+  const { step, error, pages, concepts, concepts_ready } = ingestion;
   if (isPaused(ingestion)) return `Paused: ${error}`;
   switch (step) {
-    case "reading":
+    case "reading": {
       if (pages === 0) return "Preparing the document";
-      return pages_done < pages
-        ? `Reading page ${pages_done + 1} of ${pages}`
+      const read = pagesRead(ingestion);
+      return read < pages
+        ? `Reading page ${read + 1} of ${pages}`
         : "Completing the draft";
+    }
     case "review":
       return "A draft is ready for review";
     case "condensing":
@@ -60,16 +65,13 @@ export interface Stage {
 
 const LEAVE = "You can leave this page. The work continues.";
 
-/** The texts of the ingestion page. A page that failed is not in `pages_done`. */
-export function ingestionStage(
-  ingestion: Ingestion,
-  failedPages: number
-): Stage {
+/** The texts of the ingestion page. */
+export function ingestionStage(ingestion: Ingestion): Stage {
   const { pages, pages_done, concepts, concepts_ready } = ingestion;
   const ready = `${concepts_ready} of ${plural(concepts, "concept")} of the subject`;
   switch (ingestion.step) {
     case "reading": {
-      const read = pages_done + failedPages;
+      const read = pagesRead(ingestion);
       const note = `The draft can stay empty for some minutes, and then grow in large steps. ${LEAVE}`;
       if (!pages) {
         return {
