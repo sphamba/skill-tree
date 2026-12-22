@@ -266,13 +266,39 @@ async def test_temperature(
     assert received == temperatures
 
 
+@pytest.mark.parametrize("refused", [False, True])
+async def test_output_limit(monkeypatch: pytest.MonkeyPatch, refused: bool) -> None:
+    monkeypatch.setenv("LLM_ENDPOINT", "http://llm.test/v1")
+    monkeypatch.setenv("LLM_MODEL", "test-model")
+    received = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        received.append(json.loads(request.content).get("max_completion_tokens"))
+        if refused and received[-1]:
+            message = "max_completion_tokens=32000 cannot be greater than 16384."
+            return httpx2.Response(400, json={"error": {"message": message}})
+        return httpx2.Response(200, content=completion("Hello"))
+
+    mock_network(monkeypatch, handler)
+    assert await complete([{"role": "user", "content": "Hi"}], role="writer") == "Hello"
+    assert received == ([32_000, None] if refused else [32_000])
+
+
 class CutStream(httpx2.AsyncByteStream):
     async def __aiter__(self) -> AsyncIterator[bytes]:
         yield completion("Hel").partition(b"\n\n")[0] + b"\n\n"
         raise httpx2.ReadError("The connection stopped.")
 
 
-@pytest.mark.parametrize("cut", [CutStream(), b"data: {oops\n\n", b"data: 1\n\n"])
+@pytest.mark.parametrize(
+    "cut",
+    [
+        CutStream(),
+        b"data: {oops\n\n",
+        b"data: 1\n\n",
+        completion("Hel", finish_reason="length"),
+    ],
+)
 @pytest.mark.parametrize(
     ("role", "failures", "calls"),
     [("reader", 2, 3), ("reader", 3, 3), ("scorer", 1, 1)],

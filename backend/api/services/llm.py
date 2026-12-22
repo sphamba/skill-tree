@@ -2,7 +2,7 @@ import json
 import logging
 import re
 from collections.abc import AsyncIterable, Callable, Iterable, Iterator
-from typing import Annotated, Literal, cast
+from typing import Annotated, Any, Literal, cast
 
 from openai import (
     APIError,
@@ -27,6 +27,8 @@ MAX_ATTEMPTS = 3
 BUSY_ROUNDS = 15
 # The library does not repeat a call that stops after the start of its stream.
 STREAM_ATTEMPTS = 3
+# Some answers do not end. This is more than the longest correct answers need.
+MAX_OUTPUT_TOKENS = 32_000
 
 type Role = Literal["reader", "orchestrator", "writer", "drawer", "recipe", "scorer"]
 
@@ -56,8 +58,10 @@ async def complete(
     max_retries, rounds, streams = (
         (2, 1, 1) if role == "scorer" else (MAX_RETRIES, BUSY_ROUNDS, STREAM_ATTEMPTS)
     )
-    # The same answer of a learner must get the same score.
-    temperature = 0 if role == "scorer" else omit
+    options: dict[str, Any] = {"max_completion_tokens": MAX_OUTPUT_TOKENS}
+    if role == "scorer":
+        # The same answer of a learner must get the same score.
+        options["temperature"] = 0
     async with openai_client(endpoint, api_key, max_retries) as client:
         while True:
             try:
@@ -68,15 +72,17 @@ async def complete(
                     messages=messages,
                     reasoning_effort=cast(ReasoningEffort, effort) if effort else omit,
                     response_format=response_format or omit,
-                    temperature=temperature,
                     stream=True,
                     stream_options={"include_usage": True},
+                    **options,
                 )
             except (BadRequestError, UnprocessableEntityError) as error:
-                # Some models accept only their default temperature.
-                if temperature is omit or "temperature" not in str(error):
+                # Some models accept only their default temperature or a lower limit.
+                refused = [name for name in options if name in str(error)]
+                if not refused:
                     raise
-                temperature = omit
+                for name in refused:
+                    del options[name]
                 continue
             except RateLimitError:
                 rounds -= 1
@@ -86,24 +92,20 @@ async def complete(
                 continue
             try:
                 async with chunks:
-                    text, finish_reason = await _read(chunks, f"{model} ({role})")
+                    text = await _read(chunks, f"{model} ({role})")
                 break
             except (APIError, InvalidAnswerError) as error:
                 streams -= 1
                 if not streams:
                     raise
                 logger.info("The stream for the %s stopped: %s", role, error)
-    if finish_reason == "length":
-        raise InvalidAnswerError("The answer of the LLM is too long.")
     if not text:
         raise InvalidAnswerError("The LLM returned no text.")
     return text
 
 
-async def _read(
-    chunks: AsyncIterable[ChatCompletionChunk], name: str
-) -> tuple[str, str]:
-    """Return the text and the finish reason of a stream."""
+async def _read(chunks: AsyncIterable[ChatCompletionChunk], name: str) -> str:
+    """Return the text of a complete stream."""
     text, finish_reason = "", None
     try:
         async for chunk in chunks:
@@ -122,7 +124,9 @@ async def _read(
         raise InvalidAnswerError("The LLM service sent an invalid event.") from error
     if finish_reason is None:
         raise InvalidAnswerError("The LLM returned only a part of its answer.")
-    return text, finish_reason
+    if finish_reason == "length":
+        raise InvalidAnswerError("The answer of the LLM is too long.")
+    return text
 
 
 # A single backslash before b, f, n, r or t in JSON makes one of these characters.
