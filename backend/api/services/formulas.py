@@ -20,7 +20,8 @@ You write the display formulas of a document page as LaTeX.
 
 You get the page image and the raw text of each formula, which can have wrong or \
 missing symbols. Find each formula in the image and copy it exactly.
-- Return each formula number one time.
+- Each formula has a key, for example F1. It is not the number of the equation. \
+Return each key one time.
 - Do not simplify, correct or explain a formula.
 - Write the number of an equation, for example (3), as \\tag{{3}}.
 - Use LaTeX that KaTeX supports, without $ signs.
@@ -28,7 +29,7 @@ missing symbols. Find each formula in the image and copy it exactly.
 
 
 class Formula(Content):
-    number: int
+    key: str
     latex: str
 
 
@@ -42,7 +43,7 @@ async def add_latex(pages: list[ConvertedPage], folder: Path) -> list[ConvertedP
 
     async def correct(page: ConvertedPage) -> ConvertedPage:
         formulas = {
-            index: page.text[block.start : block.end]
+            f"F{index}": page.text[block.start : block.end]
             for index, block in enumerate(page.text_boxes)
             if _is_formula(page.text[block.start : block.end])
         }
@@ -62,7 +63,7 @@ async def add_latex(pages: list[ConvertedPage], folder: Path) -> list[ConvertedP
                     error,
                 )
                 return page
-        return replace_blocks(page, latex)
+        return replace_blocks(page, {int(key[1:]): text for key, text in latex.items()})
 
     tasks = [asyncio.create_task(correct(page)) for page in pages]
     try:
@@ -77,14 +78,14 @@ def _is_formula(text: str) -> bool:
     return len(text) > 4 and text.startswith(SIGN) and text.endswith(SIGN)
 
 
-async def _read_formulas(formulas: dict[int, str], image: Path) -> dict[int, str]:
-    def accept(answer: FormulaAnswer) -> dict[int, str]:
-        numbers = [formula.number for formula in answer.formulas]
-        if sorted(numbers) != sorted(formulas):
-            raise ValueError(f"Return these formula numbers: {sorted(formulas)}.")
-        return {item.number: _check(item) for item in answer.formulas}
+async def _read_formulas(formulas: dict[str, str], image: Path) -> dict[str, str]:
+    def accept(answer: FormulaAnswer) -> dict[str, str]:
+        keys = [formula.key for formula in answer.formulas]
+        if sorted(keys) != sorted(formulas):
+            raise ValueError(f"Return these keys: {', '.join(formulas)}.")
+        return {item.key: _check(item) for item in answer.formulas}
 
-    raw = "\n".join(f"[{number}] {text}" for number, text in formulas.items())
+    raw = "\n".join(f"[{key}] {text}" for key, text in formulas.items())
     return await ask(
         [
             {"role": "system", "content": PROMPT},
@@ -111,7 +112,7 @@ def _check(formula: Formula) -> str:
         or braces.count("{") != braces.count("}")
         or latex.count(r"\begin{") != latex.count(r"\end{")
     ):
-        raise ValueError(f"The LaTeX of formula {formula.number} is not valid.")
+        raise ValueError(f"The LaTeX of formula {formula.key} is not valid.")
     return f"{SIGN}{latex}{SIGN}"
 
 

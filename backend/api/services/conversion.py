@@ -1,7 +1,8 @@
 """Conversion of documents to pages with docling.
 
-docling runs in a separate process. Thus, it can be stopped, its memory is free after
-the conversion, and the API does not load PyTorch.
+docling runs in separate processes, and each one converts a part of the pages. Thus,
+the conversion can be stopped, its memory is free afterwards, and the API does not load
+PyTorch.
 """
 
 import asyncio
@@ -10,6 +11,8 @@ import math
 import os
 import re
 import sys
+from functools import cache
+from itertools import groupby
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -19,13 +22,21 @@ from api.models.source import TextBox
 from api.models.types import Box, StoredPath
 
 if TYPE_CHECKING:
+    from docling.document_converter import DocumentConverter
     from docling_core.types.doc import DoclingDocument, ProvenanceItem
 
 logger = logging.getLogger(__name__)
 
 BACKEND = Path(__file__).resolve().parents[2]
-RESULT_FILE = "pages.json"
 IMAGE_SIZE = 1600
+# A process keeps the full images of this number of pages in memory.
+PAGES_PER_RUN = 10
+# More threads do not make docling faster.
+THREADS = 2
+MEMORY_PER_PROCESS = 4 * 1024**3
+# A page with less text, or with larger pictures, can be a scan.
+MIN_TEXT = 200
+MAX_PICTURE_AREA = 0.5
 BULLET = re.compile(r"^[•◦▪■●◼‣·]\s+")
 # Surrogates, and private characters of fonts without a Unicode table.
 UNKNOWN_CHARACTERS = re.compile("[\ud800-\uf8ff]")
@@ -54,14 +65,46 @@ class ConvertedPage(BaseModel):
 PAGES = TypeAdapter(list[ConvertedPage])
 
 
+def count_processes() -> int:
+    """Use half of the processors, because docling also runs its stages in parallel."""
+    memory = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    processors = (os.cpu_count() or 1) // (2 * THREADS)
+    return max(1, min(processors, memory // MEMORY_PER_PROCESS))
+
+
 async def convert(source: Path, output: Path) -> list[ConvertedPage]:
     """Convert a PDF file or an image, and write the page images to the folder."""
+    count = count_processes()
+    tasks = [
+        asyncio.create_task(_convert_part(source, output, index, count))
+        for index in range(count)
+    ]
+    try:
+        parts = [await task for task in tasks]
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+    pages = sorted(
+        (page for part in parts for page in part), key=lambda page: page.page_number
+    )
+    if not pages:
+        raise ConversionError("The document has no pages.")
+    return pages
+
+
+async def _convert_part(
+    source: Path, output: Path, index: int, count: int
+) -> list[ConvertedPage]:
+    result = output / f"pages-{index}.json"
     process = await asyncio.create_subprocess_exec(
         sys.executable,
         "-m",
         "api.services.conversion",
         str(source),
-        str(output),
+        str(result),
+        str(index),
+        str(count),
         cwd=BACKEND,
         env={**os.environ, "TQDM_DISABLE": "1"},
         stdin=asyncio.subprocess.DEVNULL,
@@ -82,11 +125,8 @@ async def convert(source: Path, output: Path) -> list[ConvertedPage]:
             f"docling cannot convert the document (exit code {process.returncode}): "
             f"{reason}"
         )
-    result = output / RESULT_FILE
     pages = PAGES.validate_json(await asyncio.to_thread(result.read_bytes))
     await asyncio.to_thread(result.unlink)
-    if not pages:
-        raise ConversionError("The document has no pages.")
     return pages
 
 
@@ -191,9 +231,53 @@ def _box(document: DoclingDocument, prov: ProvenanceItem) -> Box | None:
     return Box(left=left, top=top, right=right, bottom=bottom)
 
 
-def _run_docling(source: Path, output: Path) -> None:
+def _pages_with_ocr(source: Path) -> list[bool]:
+    """Tell for each page if its text layer is not sufficient."""
+    if source.suffix != ".pdf":
+        return [True]
+    import pypdfium2
+    from docling.utils.text_quality import is_broken_text_layer
+    from pypdfium2.raw import FPDF_PAGEOBJ_IMAGE
+
+    def needs_ocr(page: pypdfium2.PdfPage) -> bool:
+        text = page.get_textpage().get_text_bounded()
+        if len(text) < MIN_TEXT:
+            return any(page.get_objects(max_depth=1))
+        width, height = page.get_size()
+        area = 0.0
+        for picture in page.get_objects(filter=[FPDF_PAGEOBJ_IMAGE]):
+            left, bottom, right, top = picture.get_bounds()
+            area += (right - left) * (top - bottom)
+        return area > MAX_PICTURE_AREA * width * height or is_broken_text_layer(text)
+
+    with pypdfium2.PdfDocument(source) as document:
+        return [needs_ocr(page) for page in document]
+
+
+def _run_docling(source: Path, result: Path, index: int, count: int) -> None:
+    """Convert each run of pages that belongs to this process."""
+    with_ocr = _pages_with_ocr(source)
+    pages: list[ConvertedPage] = []
+    for start in range(index * PAGES_PER_RUN, len(with_ocr), count * PAGES_PER_RUN):
+        numbers = range(start, min(start + PAGES_PER_RUN, len(with_ocr)))
+        for ocr, group in groupby(numbers, key=with_ocr.__getitem__):
+            run = list(group)
+            pages += _convert_run(source, result.parent, run[0] + 1, run[-1] + 1, ocr)
+    result.write_bytes(PAGES.dump_json(pages))
+
+
+@cache
+def _converter(*, ocr: bool) -> DocumentConverter:
+    from docling.datamodel.accelerator_options import AcceleratorOptions
     from docling.datamodel.base_models import InputFormat
-    from docling.datamodel.pipeline_options import PdfPipelineOptions, RapidOcrOptions
+    from docling.datamodel.object_detection_engine_options import (
+        OnnxRuntimeObjectDetectionEngineOptions,
+    )
+    from docling.datamodel.pipeline_options import (
+        LayoutObjectDetectionOptions,
+        PdfPipelineOptions,
+        RapidOcrOptions,
+    )
     from docling.document_converter import (
         DocumentConverter,
         ImageFormatOption,
@@ -202,19 +286,30 @@ def _run_docling(source: Path, output: Path) -> None:
 
     logging.disable(logging.WARNING)
     options = PdfPipelineOptions(
+        accelerator_options=AcceleratorOptions(num_threads=THREADS),
+        # The same layout model is faster with ONNX Runtime than with PyTorch.
+        layout_options=LayoutObjectDetectionOptions(
+            engine_options=OnnxRuntimeObjectDetectionEngineOptions()
+        ),
+        do_ocr=ocr,
         # OCR also reads the pages that have fonts without a Unicode table.
         ocr_options=RapidOcrOptions(replace_broken_text_layer=True),
         generate_page_images=True,
         images_scale=2.5,
     )
-    converter = DocumentConverter(
+    return DocumentConverter(
         allowed_formats=[InputFormat.PDF, InputFormat.IMAGE],
         format_options={
             InputFormat.PDF: PdfFormatOption(pipeline_options=options),
             InputFormat.IMAGE: ImageFormatOption(pipeline_options=options),
         },
     )
-    result = converter.convert(source)
+
+
+def _convert_run(
+    source: Path, output: Path, first: int, last: int, ocr: bool
+) -> list[ConvertedPage]:
+    result = _converter(ocr=ocr).convert(source, page_range=(first, last))
     for error in result.errors:
         print(error.error_message, file=sys.stderr)
 
@@ -264,8 +359,10 @@ def _run_docling(source: Path, output: Path) -> None:
                 pictures=pictures,
             )
         )
-    (output / RESULT_FILE).write_bytes(PAGES.dump_json(pages))
+    return pages
 
 
 if __name__ == "__main__":
-    _run_docling(Path(sys.argv[1]), Path(sys.argv[2]))
+    _run_docling(
+        Path(sys.argv[1]), Path(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
+    )

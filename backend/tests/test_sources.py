@@ -312,13 +312,16 @@ def replace_docling(
     return replace
 
 
-async def test_convert_reads_result(
-    replace_docling: Callable[[str], None], tmp_path: Path
+async def test_convert_reads_result_of_each_process(
+    replace_docling: Callable[[str], None],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
-    result = conversion.PAGES.dump_json(PAGES)
+    monkeypatch.setattr(conversion, "count_processes", lambda: 2)
+    results = [conversion.PAGES.dump_json([page]) for page in reversed(PAGES)]
     replace_docling(
         "import pathlib, sys\n"
-        f"pathlib.Path(sys.argv[2], 'pages.json').write_bytes({result!r})"
+        f"pathlib.Path(sys.argv[2]).write_bytes({results!r}[int(sys.argv[3])])"
     )
     assert await convert(tmp_path / "book.pdf", tmp_path) == PAGES
 
@@ -331,26 +334,71 @@ async def test_convert_reports_failure(
         await convert(tmp_path / "book.pdf", tmp_path)
 
 
-async def test_cancelled_convert_stops_process(
+async def test_cancelled_convert_stops_all_processes(
     replace_docling: Callable[[str], None],
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
     replace_docling("import time; time.sleep(60)")
-    started: asyncio.Future[asyncio.subprocess.Process] = asyncio.Future()
+    monkeypatch.setattr(conversion, "count_processes", lambda: 2)
+    processes: list[asyncio.subprocess.Process] = []
+    all_started = asyncio.Event()
     create = asyncio.create_subprocess_exec
 
     async def spy(*args: Any, **options: Any) -> asyncio.subprocess.Process:
-        started.set_result(await create(*args, **options))
-        return started.result()
+        processes.append(await create(*args, **options))
+        if len(processes) == 2:
+            all_started.set()
+        return processes[-1]
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", spy)
     task = asyncio.create_task(convert(tmp_path / "book.pdf", tmp_path))
-    process = await started
+    await all_started.wait()
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
-    assert process.returncode
+    assert all(process.returncode for process in processes)
+
+
+def make_pdf(path: Path, *contents: str) -> None:
+    """Write a PDF with one page for each content stream. The image /I is black."""
+    pages = [
+        f"{2 * i + 5} 0 obj <</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Contents "
+        f"{2 * i + 6} 0 R/Resources<</Font<</F 3 0 R>>/XObject<</I 4 0 R>>>>>> endobj\n"
+        f"{2 * i + 6} 0 obj <</Length {len(content)}>> stream\n{content}\nendstream "
+        "endobj\n"
+        for i, content in enumerate(contents)
+    ]
+    kids = " ".join(f"{2 * i + 5} 0 R" for i in range(len(contents)))
+    path.write_text(
+        "%PDF-1.4\n1 0 obj <</Type/Catalog/Pages 2 0 R>> endobj\n"
+        f"2 0 obj <</Type/Pages/Count {len(contents)}/Kids[{kids}]>> endobj\n"
+        "3 0 obj <</Type/Font/Subtype/Type1/BaseFont/Helvetica>> endobj\n"
+        "4 0 obj <</Type/XObject/Subtype/Image/Width 1/Height 1/ColorSpace/DeviceGray"
+        "/BitsPerComponent 8/Length 1>> stream\n0\nendstream endobj\n"
+        + "".join(pages)
+        + "trailer <</Root 1 0 R>>\n"
+    )
+
+
+def test_ocr_only_for_possible_scans(tmp_path: Path) -> None:
+    long_text = f"BT /F 1 Tf 5 100 Td ({'A vector has a length. ' * 12}) Tj ET"
+    small_image, large_image = (
+        "q 50 0 0 50 0 0 cm /I Do Q",
+        "q 200 0 0 200 0 0 cm /I Do Q",
+    )
+    path = tmp_path / "book.pdf"
+    make_pdf(
+        path,
+        "",
+        long_text,
+        f"{long_text} {small_image}",
+        f"{long_text} {large_image}",
+        small_image,
+    )
+    needs_ocr = [False, False, False, True, True]
+    assert conversion._pages_with_ocr(path) == needs_ocr
+    assert conversion._pages_with_ocr(tmp_path / "drawing.png") == [True]
 
 
 def position(

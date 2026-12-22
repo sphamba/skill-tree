@@ -37,13 +37,13 @@ def block_texts(page: ConvertedPage) -> list[str]:
 
 
 @pytest.fixture
-def answers(monkeypatch: pytest.MonkeyPatch) -> list[dict[int, str]]:
-    answers: list[dict[int, str]] = []
+def answers(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, str]]:
+    answers: list[dict[str, str]] = []
 
     async def complete(*_: Any, **__: Any) -> str:
         formulas = answers.pop(0)
         return json.dumps(
-            {"formulas": [{"number": n, "latex": x} for n, x in formulas.items()]}
+            {"formulas": [{"key": n, "latex": x} for n, x in formulas.items()]}
         )
 
     get_settings.cache_clear()
@@ -52,10 +52,10 @@ def answers(monkeypatch: pytest.MonkeyPatch) -> list[dict[int, str]]:
 
 
 async def test_latex_replaces_only_the_formulas(
-    answers: list[dict[int, str]], tmp_path: Path
+    answers: list[dict[str, str]], tmp_path: Path
 ) -> None:
     (tmp_path / "1.jpg").write_bytes(b"image")
-    answers += [{1: "x"}, {1: r"S^t = \sum A \tag{3}", 3: "x^{2}"}]
+    answers += [{"F3": "x"}, {"F1": r"S^t = \sum A \tag{3}", "F3": "x^{2}"}]
     pages = [make_page(1, BLOCKS), make_page(2, ["No formula"])]
     first, second = await add_latex(pages, tmp_path)
     latex = [r"$$S^t = \sum A \tag{3}$$", "$$x^{2}$$"]
@@ -68,9 +68,9 @@ async def test_latex_replaces_only_the_formulas(
 
 @pytest.mark.parametrize("latex", ["", "$x$", "x^{2", r"\begin{cases} 1"])
 async def test_invalid_latex_keeps_the_raw_text(
-    answers: list[dict[int, str]], tmp_path: Path, latex: str
+    answers: list[dict[str, str]], tmp_path: Path, latex: str
 ) -> None:
     (tmp_path / "1.jpg").write_bytes(b"image")
-    answers += [{1: latex, 3: "x"}] * llm.MAX_ATTEMPTS
+    answers += [{"F1": latex, "F3": "x"}] * llm.MAX_ATTEMPTS
     page = make_page(1, BLOCKS)
     assert await add_latex([page], tmp_path) == [page]
