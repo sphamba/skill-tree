@@ -39,27 +39,34 @@ async def complete(
         api_key = api_key or settings.llm_api_key
     model = model or settings.require("llm_model")
     effort = effort or settings.llm_effort
+    text, finish_reason = "", None
     async with openai_client(endpoint, api_key) as client:
-        completion = await client.chat.completions.create(
+        # A stream sends data immediately. Without it, a gateway can stop a long call.
+        chunks = await client.chat.completions.create(
             model=model,
             messages=messages,
             reasoning_effort=cast(ReasoningEffort, effort) if effort else omit,
             response_format=response_format or omit,
+            stream=True,
+            stream_options={"include_usage": True},
         )
-    if usage := completion.usage:
-        logger.info(
-            "%s (%s): %d input and %d output tokens",
-            model,
-            role,
-            usage.prompt_tokens,
-            usage.completion_tokens,
-        )
-    choice = completion.choices[0]
-    if choice.finish_reason == "length":
+        async for chunk in chunks:
+            if usage := chunk.usage:
+                logger.info(
+                    "%s (%s): %d input and %d output tokens",
+                    model,
+                    role,
+                    usage.prompt_tokens,
+                    usage.completion_tokens,
+                )
+            for choice in chunk.choices:
+                text += choice.delta.content or ""
+                finish_reason = choice.finish_reason or finish_reason
+    if finish_reason == "length":
         raise InvalidAnswerError("The answer of the LLM is too long.")
-    if choice.message.content is None:
-        raise InvalidAnswerError("The LLM returned no text.")
-    return choice.message.content
+    if not text or finish_reason is None:
+        raise InvalidAnswerError("The LLM returned no text, or only a part of it.")
+    return text
 
 
 async def ask[T: BaseModel, R](

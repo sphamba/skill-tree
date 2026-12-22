@@ -83,7 +83,14 @@ export interface paths {
         /** Read Lesson */
         get: operations["read_lesson_api_concepts__concept_id__lesson_get"];
         put?: never;
-        post?: never;
+        /**
+         * Write Lesson
+         * @description Write the lesson in the background, or write it again, and add missing exercises.
+         *
+         *     The old lesson stays available until the new one is ready. After a failure without
+         *     a new instruction, only the missing part is written.
+         */
+        post: operations["write_lesson_api_concepts__concept_id__lesson_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -302,7 +309,7 @@ export interface paths {
         put?: never;
         /**
          * Approve
-         * @description Add the draft to the subject, and start to generate the missing exercises.
+         * @description Add the draft to the subject, and start to write its lessons and exercises.
          */
         post: operations["approve_api_ingestions__ingestion_id__approve_post"];
         delete?: never;
@@ -468,6 +475,24 @@ export interface components {
             exercises_passed: number;
             /** Completed */
             completed: boolean;
+            content_state: components["schemas"]["ContentState"];
+            /** Lesson Pages */
+            lesson_pages: number;
+            /** New Information */
+            new_information: boolean;
+        };
+        /**
+         * ContentState
+         * @enum {string}
+         */
+        ContentState: "none" | "writing" | "ready" | "failed";
+        /** ContentStatus */
+        ContentStatus: {
+            state: components["schemas"]["ContentState"];
+            /** Error */
+            error: string | null;
+            /** New Information */
+            new_information: boolean;
         };
         /** DiagramIllustration */
         DiagramIllustration: {
@@ -637,7 +662,10 @@ export interface components {
              */
             database: "ok" | "unavailable";
         };
-        /** ImageIllustration */
+        /**
+         * ImageIllustration
+         * @description A picture of a source page. The page also has a reference to it.
+         */
         ImageIllustration: {
             /** Alt */
             alt: string;
@@ -646,8 +674,10 @@ export interface components {
              * @enum {string}
              */
             type: "image";
-            /** Path */
-            path: string;
+            /** Source Id */
+            source_id: number;
+            /** Source Image Id */
+            source_image_id: number;
         };
         /** IngestionDetails */
         IngestionDetails: {
@@ -664,6 +694,12 @@ export interface components {
             pages: number;
             /** Pages Done */
             pages_done: number;
+            /** Concepts */
+            concepts: number;
+            /** Concepts Ready */
+            concepts_ready: number;
+            /** Concepts Failed */
+            concepts_failed: number;
             /** Failed Pages */
             failed_pages: components["schemas"]["FailedPage"][];
             draft: components["schemas"]["Draft"];
@@ -695,6 +731,16 @@ export interface components {
             step: components["schemas"]["IngestionStep"];
             /** Error */
             error: string | null;
+            /** Pages */
+            pages: number;
+            /** Pages Done */
+            pages_done: number;
+            /** Concepts */
+            concepts: number;
+            /** Concepts Ready */
+            concepts_ready: number;
+            /** Concepts Failed */
+            concepts_failed: number;
         };
         /** LessonPageRead */
         LessonPageRead: {
@@ -709,10 +755,23 @@ export interface components {
         };
         /** LessonRead */
         LessonRead: {
+            state: components["schemas"]["ContentState"];
+            /** Error */
+            error: string | null;
+            /** New Information */
+            new_information: boolean;
             /** Id */
-            id: number;
+            id: number | null;
             /** Pages */
             pages: components["schemas"]["LessonPageRead"][];
+        };
+        /** LessonRequest */
+        LessonRequest: {
+            /**
+             * Instruction
+             * @default
+             */
+            instruction: string;
         };
         /** MultipleChoiceQuestion */
         MultipleChoiceQuestion: {
@@ -1098,6 +1157,48 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["LessonRead"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    write_lesson_api_concepts__concept_id__lesson_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                concept_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LessonRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContentStatus"];
+                };
+            };
+            /** @description The lesson is being written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

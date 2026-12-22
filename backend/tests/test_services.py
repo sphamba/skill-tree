@@ -10,7 +10,7 @@ from openai import AsyncOpenAI
 from api.config import ConfigurationError
 from api.services import openai_client, reranker
 from api.services.embeddings import EMBEDDING_DIMENSIONS, embed
-from api.services.llm import Role, complete
+from api.services.llm import InvalidAnswerError, Role, complete
 from api.services.reranker import rerank
 
 pytestmark = pytest.mark.anyio
@@ -28,6 +28,8 @@ def mock_openai(monkeypatch: pytest.MonkeyPatch) -> MockOpenAI:
 
         def handler(request: httpx2.Request) -> httpx2.Response:
             requests.append(request)
+            if isinstance(body, bytes):
+                return httpx2.Response(200, content=body)
             return httpx2.Response(200, json=body)
 
         http_client = httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
@@ -39,9 +41,15 @@ def mock_openai(monkeypatch: pytest.MonkeyPatch) -> MockOpenAI:
     return mock
 
 
-def completion(content: str) -> dict[str, object]:
-    message = {"role": "assistant", "content": content}
-    return {"choices": [{"index": 0, "finish_reason": "stop", "message": message}]}
+def completion(*parts: str, finish_reason: str | None = "stop") -> bytes:
+    """A stream that sends the text in parts."""
+    choices: list[dict[str, object]] = [
+        {"index": 0, "finish_reason": None, "delta": {"content": part}}
+        for part in parts
+    ]
+    choices.append({"index": 0, "finish_reason": finish_reason, "delta": {}})
+    chunks = [json.dumps({"choices": [choice]}) for choice in choices]
+    return "".join(f"data: {chunk}\n\n" for chunk in [*chunks, "[DONE]"]).encode()
 
 
 @pytest.mark.parametrize("effort", ["", "high"])
@@ -51,7 +59,7 @@ async def test_complete(
     monkeypatch.setenv("LLM_ENDPOINT", "http://llm.test/v1")
     monkeypatch.setenv("LLM_MODEL", "test-model")
     monkeypatch.setenv("LLM_EFFORT", effort)
-    requests = mock_openai(completion("Hello"))
+    requests = mock_openai(completion("Hel", "lo"))
 
     messages: list[Any] = [{"role": "user", "content": "Hi"}]
     assert await complete(messages, role="reader") == "Hello"
@@ -61,6 +69,17 @@ async def test_complete(
     body = json.loads(requests[0].content)
     assert body["model"] == "test-model"
     assert body.get("reasoning_effort", "") == effort
+
+
+@pytest.mark.parametrize("finish_reason", ["length", None])
+async def test_incomplete_answer_is_refused(
+    monkeypatch: pytest.MonkeyPatch, mock_openai: MockOpenAI, finish_reason: str | None
+) -> None:
+    monkeypatch.setenv("LLM_ENDPOINT", "http://llm.test/v1")
+    monkeypatch.setenv("LLM_MODEL", "test-model")
+    mock_openai(completion("Hel", finish_reason=finish_reason))
+    with pytest.raises(InvalidAnswerError):
+        await complete([{"role": "user", "content": "Hi"}], role="reader")
 
 
 GENERAL = {
