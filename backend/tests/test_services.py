@@ -1,15 +1,14 @@
 import json
 from collections.abc import AsyncIterator, Callable
-from functools import partial
 from typing import Any, get_args
 
 import httpx2
 import pytest
-from openai import APIConnectionError, AsyncOpenAI, RateLimitError
+from openai import APIConnectionError, RateLimitError
 from pydantic import BaseModel
 
 from api.config import ConfigurationError
-from api.services import llm, openai_client, reranker
+from api.services import llm
 from api.services.embeddings import EMBEDDING_DIMENSIONS, embed
 from api.services.llm import InvalidAnswerError, Role, complete
 from api.services.reranker import rerank
@@ -17,6 +16,17 @@ from api.services.reranker import rerank
 pytestmark = pytest.mark.anyio
 
 type MockOpenAI = Callable[[object], list[httpx2.Request]]
+
+
+def mock_network(
+    monkeypatch: pytest.MonkeyPatch,
+    handler: Callable[[httpx2.Request], httpx2.Response],
+) -> None:
+    async def handle(_: object, request: httpx2.Request) -> httpx2.Response:
+        await request.aread()
+        return handler(request)
+
+    monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", handle)
 
 
 @pytest.fixture
@@ -33,10 +43,7 @@ def mock_openai(monkeypatch: pytest.MonkeyPatch) -> MockOpenAI:
                 return httpx2.Response(200, content=body)
             return httpx2.Response(200, json=body)
 
-        http_client = httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
-        monkeypatch.setattr(
-            openai_client, "AsyncOpenAI", partial(AsyncOpenAI, http_client=http_client)
-        )
+        mock_network(monkeypatch, handler)
         return requests
 
     return mock
@@ -175,11 +182,7 @@ def mock_reranker(
 
     monkeypatch.setenv("RERANKER_ENDPOINT", "http://reranker.test/v1/rerank")
     monkeypatch.setenv("RERANKER_MODEL", "test-model")
-    monkeypatch.setattr(
-        reranker.httpx2,
-        "AsyncClient",
-        partial(httpx2.AsyncClient, transport=httpx2.MockTransport(handler)),
-    )
+    mock_network(monkeypatch, handler)
     return requests
 
 
@@ -226,10 +229,7 @@ async def test_busy_llm_service(
             return httpx2.Response(429, headers={"retry-after-ms": "1"})
         return httpx2.Response(200, content=completion("Hello"))
 
-    http_client = httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
-    monkeypatch.setattr(
-        openai_client, "AsyncOpenAI", partial(AsyncOpenAI, http_client=http_client)
-    )
+    mock_network(monkeypatch, handler)
     if role == "scorer":
         with pytest.raises(RateLimitError):
             await complete([{"role": "user", "content": "Hi"}], role=role)
@@ -269,10 +269,7 @@ async def test_stream_that_stops(
             return httpx2.Response(200, content=cut)
         return httpx2.Response(200, stream=cut)
 
-    http_client = httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
-    monkeypatch.setattr(
-        openai_client, "AsyncOpenAI", partial(AsyncOpenAI, http_client=http_client)
-    )
+    mock_network(monkeypatch, handler)
     messages: list[Any] = [{"role": "user", "content": "Hi"}]
     if failures < calls:
         assert await complete(messages, role=role) == "Hello"

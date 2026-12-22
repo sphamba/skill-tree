@@ -34,6 +34,7 @@ from api.models.ingestion import ConceptEdit, Draft, DraftReference, IngestionSt
 from api.models.source import SourceKind
 from api.models.types import EMBEDDING_DIMENSIONS, Box
 from api.services import content, ingestion, lessons, llm
+from api.services.calls import Priority, priority
 from api.services.completions import record_dont_know
 from api.services.ingestion import new_session
 
@@ -83,7 +84,8 @@ class FakeModel:
         }
         self.calls: list[str] = []
         self.prompts: list[str] = []
-        self.active = self.most_active = 0
+        self.active = 0
+        self.priorities: dict[str, Priority] = {}
         self.gate = asyncio.Event()
         self.gate.set()
 
@@ -99,8 +101,8 @@ class FakeModel:
         prompt = str(list(messages)[1:])
         self.calls.append(kind)
         self.prompts.append(prompt)
+        self.priorities[kind] = priority.get()
         self.active += 1
-        self.most_active = max(self.active, self.most_active)
         try:
             await asyncio.sleep(0.01)
             await self.gate.wait()
@@ -579,8 +581,6 @@ async def test_approved_ingestion_writes_missing_content(
         assert subject_id == data.subject
 
     monkeypatch.setattr(ingestion, "add_missing_icons", add_missing_icons)
-    monkeypatch.setenv("INGESTION_PARALLEL_CALLS", "2")
-    get_settings.cache_clear()
     async with new_session() as session:
         content_row = FixedExercise(
             question=OpenQuestion(text="Why?", reference_answer="Because.")
@@ -603,7 +603,6 @@ async def test_approved_ingestion_writes_missing_content(
         *[{"pages": []}] * llm.MAX_ATTEMPTS,
     ]
     await ingestion.run(ingestion_id)
-    assert model.most_active == 2
     assert await progress() == (2, 1, 1)
     row = (await http.get(f"/ingestions/{ingestion_id}")).json()
     assert row["step"] == "done"
@@ -626,7 +625,7 @@ async def test_basic_concepts_come_first(
         )
         advanced.title = "Advanced"
         await session.commit()
-    monkeypatch.setenv("INGESTION_PARALLEL_CALLS", "1")
+    monkeypatch.setenv("PARALLEL_CALLS", "1")
     get_settings.cache_clear()
     assert await content.write_missing(data.subject) == []
     lessons = [
@@ -764,6 +763,7 @@ async def test_report_changes_only_the_pages_with_the_error(
     assert "[Page 2]" in prompt and "<circle" in prompt
     assert 'was on page 2. Report of the learner: "The \\\\"sum\\\\" is 3"' in prompt
     assert set(model.calls) == {"LessonCorrection"}
+    assert model.priorities["LessonCorrection"] == Priority.LEARNER
     body = await read(http, data.concept)
     assert (body["state"], body["correcting"]) == ("ready", False)
     assert body["new_information"]
@@ -857,6 +857,7 @@ async def test_report_without_an_error_keeps_the_exercise(
     assert (await http.post(f"/exercises/{old.id}/report", json={})).status_code == 202
     await content._corrections[old.id or 0]
     assert await list_exercises(http, data.concept) == before
+    assert model.priorities["ExerciseCorrection"] == Priority.LEARNER
 
 
 async def test_deletion_of_a_subject_stops_its_work(

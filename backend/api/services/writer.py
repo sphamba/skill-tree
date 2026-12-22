@@ -1,12 +1,9 @@
-import asyncio
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from functools import lru_cache
 
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from api.config import get_settings
 from api.db import get_engine
 from api.models import (
     Concept,
@@ -85,12 +82,6 @@ async def write_description(
         accept,
         role="writer",
     )
-
-
-@lru_cache
-def call_limit() -> asyncio.Semaphore:
-    """The limit that all lessons, exercises and drawings of the process share."""
-    return asyncio.Semaphore(get_settings().ingestion_parallel_calls)
 
 
 @dataclass

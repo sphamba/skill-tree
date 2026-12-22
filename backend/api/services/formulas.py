@@ -1,12 +1,11 @@
-import asyncio
 import logging
 from pathlib import Path
 
 from openai import BadRequestError, UnprocessableEntityError
 
-from api.config import get_settings
 from api.models.source import TextBox
 from api.models.types import Content
+from api.services.calls import for_each
 from api.services.conversion import ConvertedPage, PageState
 from api.services.extraction import DOCUMENT_IS_DATA, image_url
 from api.services.llm import InvalidAnswerError, Latex, ask
@@ -41,44 +40,36 @@ async def add_latex(
     pages: list[ConvertedPage], folder: Path, states: list[PageState]
 ) -> list[ConvertedPage]:
     """Replace the raw text of the formulas with LaTeX from the page images."""
-    limit = asyncio.Semaphore(get_settings().ingestion_parallel_calls)
+    corrected = list(pages)
 
-    async def correct(page: ConvertedPage) -> ConvertedPage:
+    async def correct(index: int) -> None:
+        page = pages[index]
         formulas = {
             f"F{index}": page.text[block.start : block.end]
             for index, block in enumerate(page.text_boxes)
             if _is_formula(page.text[block.start : block.end])
         }
         if not formulas:
-            return page
-        async with limit:
-            try:
-                latex = await _read_formulas(formulas, folder / page.image)
-            except (
-                InvalidAnswerError,
-                BadRequestError,
-                UnprocessableEntityError,
-            ) as error:
-                logger.warning(
-                    "Page %d keeps the raw text of its formulas: %s",
-                    page.page_number,
-                    error,
-                )
-                return page
-        return replace_blocks(page, {int(key[1:]): text for key, text in latex.items()})
+            return
+        try:
+            latex = await _read_formulas(formulas, folder / page.image)
+        except (InvalidAnswerError, BadRequestError, UnprocessableEntityError) as error:
+            logger.warning(
+                "Page %d keeps the raw text of its formulas: %s",
+                page.page_number,
+                error,
+            )
+            return
+        corrected[index] = replace_blocks(
+            page, {int(key[1:]): text for key, text in latex.items()}
+        )
 
-    async def prepare(page: ConvertedPage) -> ConvertedPage:
-        result = await correct(page)
-        states[page.page_number - 1] = PageState.PREPARED
-        return result
+    async def prepare(index: int) -> None:
+        await correct(index)
+        states[pages[index].page_number - 1] = PageState.PREPARED
 
-    tasks = [asyncio.create_task(prepare(page)) for page in pages]
-    try:
-        return [await task for task in tasks]
-    finally:
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+    await for_each(prepare, range(len(pages)))
+    return corrected
 
 
 def _is_formula(text: str) -> bool:

@@ -20,6 +20,7 @@ from api.db import exists, get_engine, when_available
 from api.models import Concept, Exercise, Ingestion, Lesson, LessonPage, Theme
 from api.models.concept import ContentRequest
 from api.models.ingestion import IngestionStep
+from api.services.calls import Priority, priority
 from api.services.exercises import (
     EXERCISES_PER_CONCEPT,
     add_exercises,
@@ -118,7 +119,9 @@ def start_correction(exercise_id: int) -> asyncio.Task[None]:
     return task
 
 
-def start(concept_id: int) -> asyncio.Task[Exception | None]:
+def start(
+    concept_id: int, order: Priority = Priority.REQUEST
+) -> asyncio.Task[Exception | None]:
     """Do the request of the concept after its previous run."""
     previous = _tasks.get(concept_id)
 
@@ -134,7 +137,8 @@ def start(concept_id: int) -> asyncio.Task[Exception | None]:
             else:
                 del _tasks[concept_id]
 
-    task = asyncio.create_task(write_after_previous())
+    with priority.set(order):
+        task = asyncio.create_task(write_after_previous())
     _tasks[concept_id] = task
     task.add_done_callback(forget)
     return task
@@ -200,7 +204,8 @@ async def _write(concept_id: int) -> Exception | None:
             if name == "Exercises":
                 await add_exercises(concept_id)
             elif request.report:
-                await correct_lesson(concept_id, request.report, request.page_id)
+                with priority.set(Priority.LEARNER):
+                    await correct_lesson(concept_id, request.report, request.page_id)
             else:
                 await write_lesson(concept_id, request.instruction)
         except (InvalidAnswerError, OpenAIError, ConfigurationError) as error:
@@ -233,7 +238,8 @@ async def _write(concept_id: int) -> Exception | None:
 
 async def _correct(exercise_id: int) -> None:
     try:
-        await correct_exercise(exercise_id)
+        with priority.set(Priority.LEARNER):
+            await correct_exercise(exercise_id)
         return
     except (InvalidAnswerError, OpenAIError, ConfigurationError) as error:
         message = str(error)
@@ -285,11 +291,11 @@ async def _write_requests(subject_id: int) -> list[str]:
             if concept_id in titles and required_id in titles:
                 required[concept_id].append(required_id)
     # Without this limit, all concepts wait for their diagrams, and none is ready early.
-    limit = asyncio.Semaphore(get_settings().ingestion_parallel_calls)
+    limit = asyncio.Semaphore(get_settings().parallel_calls)
 
     async def write(concept_id: int, title: str) -> tuple[str, Exception | None]:
         async with limit:
-            return title, await start(concept_id)
+            return title, await start(concept_id, Priority.BACKGROUND)
 
     tasks = [
         # The learner starts with the basic concepts.

@@ -2,6 +2,7 @@ import httpx2
 from pydantic import BaseModel
 
 from api.config import get_settings
+from api.services.calls import LimitedTransport
 
 
 class RerankResult(BaseModel):
@@ -20,7 +21,7 @@ async def rerank(query: str, documents: list[str], top_n: int) -> list[RerankRes
     headers = {}
     if key := settings.reranker_api_key:
         headers["Authorization"] = f"Bearer {key.get_secret_value()}"
-    async with httpx2.AsyncClient(timeout=30) as client:
+    async with httpx2.AsyncClient(transport=LimitedTransport(), timeout=30) as client:
         response = await client.post(
             endpoint,
             headers=headers,

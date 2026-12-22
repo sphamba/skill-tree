@@ -598,7 +598,7 @@ async def test_parallel_sections_make_one_concept_for_one_title(
 async def test_many_failures_stop_the_reading(
     model: FakeModel, ids: tuple[int, int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("INGESTION_PARALLEL_CALLS", "1")
+    monkeypatch.setenv("PARALLEL_CALLS", "1")
     get_settings.cache_clear()
     monkeypatch.setattr(ingestion, "MAX_FAILURES", 1)
     model.answer = lambda kind, prompt: {}
@@ -678,7 +678,7 @@ async def test_service_error_pauses_and_keeps_the_work(
 async def test_service_error_keeps_the_written_descriptions(
     model: FakeModel, ids: tuple[int, int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("INGESTION_PARALLEL_CALLS", "1")
+    monkeypatch.setenv("PARALLEL_CALLS", "1")
     get_settings.cache_clear()
 
     def fail_on_map(kind: str, prompt: str) -> dict[str, Any]:
@@ -825,7 +825,7 @@ async def test_ingestion_pauses_if_all_pages_fail(
 async def test_only_one_run_and_limited_parallel_calls(
     model: FakeModel, ids: tuple[int, int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("INGESTION_PARALLEL_CALLS", "2")
+    monkeypatch.setenv("PARALLEL_CALLS", "2")
     get_settings.cache_clear()
     async with new_session() as session:
         row = await ingestion.create_ingestion(session, *ids)

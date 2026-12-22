@@ -34,7 +34,7 @@ from api.services.drawings import draw
 from api.services.extraction import DOCUMENT_IS_DATA, image_url
 from api.services.llm import InvalidAnswerError, Latex, ask
 from api.services.references import copy_reference
-from api.services.writer import ConceptContext, call_limit, load_context
+from api.services.writer import ConceptContext, load_context
 
 logger = logging.getLogger(__name__)
 
@@ -249,18 +249,15 @@ async def write_lesson(concept_id: int, instruction: str = "") -> None:
         {"type": "text", "text": text},
         *await _show_pictures(pictures),
     ]
-    async with call_limit():
-        pages = await ask(
-            [
-                {"role": "system", "content": PROMPT},
-                {"role": "user", "content": content},
-            ],
-            LessonAnswer,
-            lambda answer: convert(
-                answer, titles.keys(), len(context.passages), pictures
-            ),
-            role="writer",
-        )
+    pages = await ask(
+        [
+            {"role": "system", "content": PROMPT},
+            {"role": "user", "content": content},
+        ],
+        LessonAnswer,
+        lambda answer: convert(answer, titles.keys(), len(context.passages), pictures),
+        role="writer",
+    )
     await _save(
         context,
         dict(enumerate(await _illustrate_all(context, pages, pages, pictures))),
@@ -297,18 +294,17 @@ async def correct_lesson(concept_id: int, report: str, page_id: int | None) -> N
         {"type": "text", "text": text},
         *await _show_pictures(pictures),
     ]
-    async with call_limit():
-        pages = await ask(
-            [
-                {"role": "system", "content": CORRECTION_PROMPT},
-                {"role": "user", "content": content},
-            ],
-            LessonCorrection,
-            lambda answer: convert_correction(
-                answer, present, titles.keys(), len(context.passages), pictures
-            ),
-            role="writer",
-        )
+    pages = await ask(
+        [
+            {"role": "system", "content": CORRECTION_PROMPT},
+            {"role": "user", "content": content},
+        ],
+        LessonCorrection,
+        lambda answer: convert_correction(
+            answer, present, titles.keys(), len(context.passages), pictures
+        ),
+        role="writer",
+    )
     others = [page for position, page in present.items() if position not in pages]
     corrected = await _illustrate_all(
         context, list(pages.values()), [*others, *pages.values()], pictures
@@ -581,16 +577,15 @@ async def _illustrate(
         *await _show_pictures(pictures),
     ]
     try:
-        async with call_limit():
-            illustration = await ask(
-                [
-                    {"role": "system", "content": REPLACEMENT_PROMPT},
-                    {"role": "user", "content": content},
-                ],
-                NewIllustration,
-                accept,
-                role="writer",
-            )
+        illustration = await ask(
+            [
+                {"role": "system", "content": REPLACEMENT_PROMPT},
+                {"role": "user", "content": content},
+            ],
+            NewIllustration,
+            accept,
+            role="writer",
+        )
         if isinstance(illustration, Diagram):
             return await _draw(context, page, illustration)
         return illustration
@@ -602,14 +597,13 @@ async def _illustrate(
 async def _draw(
     context: ConceptContext, page: Page, diagram: Diagram
 ) -> DiagramIllustration:
-    async with call_limit():
-        source = await draw(
-            "diagram",
-            f"Language of the labels: {context.subject.language}\n"
-            f"Lesson: {context.concept.title}\n\n"
-            f"Diagram:\n{diagram.request}\n\n"
-            f"Text next to the diagram, for context:\n{page.text}",
-        )
+    source = await draw(
+        "diagram",
+        f"Language of the labels: {context.subject.language}\n"
+        f"Lesson: {context.concept.title}\n\n"
+        f"Diagram:\n{diagram.request}\n\n"
+        f"Text next to the diagram, for context:\n{page.text}",
+    )
     return DiagramIllustration(source=source, alt=diagram.alt)
 
 

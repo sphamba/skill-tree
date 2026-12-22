@@ -11,7 +11,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from api.config import Settings, get_settings
 from api.db import get_engine
 from api.main import app
-from api.services.writer import call_limit
+from api.services.calls import call_limit
 
 TEST_DATABASE = f"{Settings().postgres_db}_test"
 

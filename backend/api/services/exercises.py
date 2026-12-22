@@ -27,7 +27,7 @@ from api.services.extraction import (
 )
 from api.services.llm import InvalidAnswerError, ask
 from api.services.references import copy_reference
-from api.services.writer import call_limit, load_context
+from api.services.writer import load_context
 
 logger = logging.getLogger(__name__)
 
@@ -124,16 +124,15 @@ async def add_exercises(concept_id: int) -> None:
 
     failure = None
     try:
-        async with call_limit():
-            await ask(
-                [
-                    {"role": "system", "content": PROMPT},
-                    {"role": "user", "content": content},
-                ],
-                ExerciseAnswer,
-                accept,
-                role="writer",
-            )
+        await ask(
+            [
+                {"role": "system", "content": PROMPT},
+                {"role": "user", "content": content},
+            ],
+            ExerciseAnswer,
+            accept,
+            role="writer",
+        )
     except InvalidAnswerError as error:
         failure = error
     await _save(concept_id, best, passages)
@@ -213,27 +212,26 @@ async def correct_exercise(exercise_id: int) -> None:
         new.difficulty = old.difficulty
         return new, numbers
 
-    async with call_limit():
-        correction = await ask(
-            [
-                {"role": "system", "content": CORRECTION_PROMPT},
-                {
-                    "role": "user",
-                    "content": "\n\n".join(
-                        [
-                            *context.describe(),
-                            "Existing questions:\n" + ("\n".join(others) or "(none)"),
-                            f"Exercise, difficulty {old.difficulty}:\n{present}",
-                            "Report of the learner: "
-                            + json.dumps(old.report, ensure_ascii=False),
-                        ]
-                    ),
-                },
-            ],
-            ExerciseCorrection,
-            accept,
-            role="writer",
-        )
+    correction = await ask(
+        [
+            {"role": "system", "content": CORRECTION_PROMPT},
+            {
+                "role": "user",
+                "content": "\n\n".join(
+                    [
+                        *context.describe(),
+                        "Existing questions:\n" + ("\n".join(others) or "(none)"),
+                        f"Exercise, difficulty {old.difficulty}:\n{present}",
+                        "Report of the learner: "
+                        + json.dumps(old.report, ensure_ascii=False),
+                    ]
+                ),
+            },
+        ],
+        ExerciseCorrection,
+        accept,
+        role="writer",
+    )
     async with AsyncSession(get_engine()) as session:
         # The number of exercises must stay the same for a parallel request.
         await session.get_one(Concept, old.concept_id, with_for_update=True)

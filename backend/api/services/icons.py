@@ -11,7 +11,6 @@ from api.db import get_engine
 from api.models import Concept, Subject, Theme
 from api.services.drawings import draw
 from api.services.sources import SourceNotFoundError, find_file
-from api.services.writer import call_limit
 
 logger = logging.getLogger(__name__)
 
@@ -56,13 +55,12 @@ async def add_missing_icons(subject_id: int) -> None:
     ]
 
     async def add(row: Subject | Theme | Concept, request: str) -> None:
-        async with call_limit():
-            try:
-                await _save(row, await draw("icon", request))
-            except Exception as error:
-                logger.warning("No icon for %s: %s", row.title, error)
-            else:
-                logger.info("Icon added: %s", row.title)
+        try:
+            await _save(row, await draw("icon", request))
+        except Exception as error:
+            logger.warning("No icon for %s: %s", row.title, error)
+        else:
+            logger.info("Icon added: %s", row.title)
 
     async with asyncio.TaskGroup() as group:
         for row, request in requests:

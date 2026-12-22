@@ -11,7 +11,7 @@ from sqlalchemy.orm import defer
 from sqlmodel import col, delete, func, select, update
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from api.config import ConfigurationError, get_settings
+from api.config import ConfigurationError
 from api.db import exists, get_engine, when_available
 from api.models import (
     Concept,
@@ -37,6 +37,7 @@ from api.models.ingestion import (
     IngestionStep,
     PageResult,
 )
+from api.services.calls import Priority, for_each, priority
 from api.services.concepts import add_requirement
 from api.services.content import write_missing
 from api.services.conversion import ConversionError
@@ -336,7 +337,6 @@ async def _read(ingestion: Ingestion, subject: Subject) -> None:
         tree = await load_tree(session, ingestion.subject_id, ingestion.draft)
         vectors = await _approved_vectors(session, ingestion.subject_id)
 
-    limit = asyncio.Semaphore(get_settings().ingestion_parallel_calls)
     document = make_pages(parts, images)
     characters = sum(len(part.text) for part in parts)
     concepts_per_character = best_tree_size(characters) / max(characters, 1)
@@ -352,10 +352,7 @@ async def _read(ingestion: Ingestion, subject: Subject) -> None:
                 if result
             ]
         try:
-            async with limit:
-                results = await extract(
-                    subject, make_group(source.title, document, pages)
-                )
+            results = await extract(subject, make_group(source.title, document, pages))
         except PAGE_ERRORS as error:
             if len(pages) == 1:
                 return [(pages[0], error)]
@@ -435,11 +432,10 @@ async def _read(ingestion: Ingestion, subject: Subject) -> None:
     ]
     count = max(1, min(MAX_SECTIONS, len(groups) // MIN_SECTION_GROUPS))
     size = max(1, ceil(len(groups) / count))
-    # The first groups of all sections are read first.
-    reads = {
-        index: asyncio.create_task(read(groups[index]))
-        for index in sorted(range(len(groups)), key=lambda index: index % size)
-    }
+    reads = [asyncio.get_running_loop().create_future() for _ in groups]
+
+    async def read_group(index: int) -> None:
+        reads[index].set_result(await read(groups[index]))
 
     async def add_section(indexes: Iterable[int]) -> None:
         batch: list[tuple[Page, PageResult]] = []
@@ -461,10 +457,12 @@ async def _read(ingestion: Ingestion, subject: Subject) -> None:
         asyncio.create_task(add_section(indexes))
         for indexes in batched(range(len(groups)), size, strict=False)
     ]
+    # The first groups of all sections are read first.
+    order = sorted(range(len(groups)), key=lambda index: index % size)
+    tasks = [asyncio.create_task(for_each(read_group, order)), *sections]
     try:
-        await asyncio.gather(*sections)
+        await asyncio.gather(*tasks)
     finally:
-        tasks = [*reads.values(), *sections]
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
@@ -550,20 +548,17 @@ async def _write_descriptions(
         start = reference.start or 0
         return texts[reference.source_part_id][start : start + (reference.length or 0)]
 
-    limit = asyncio.Semaphore(get_settings().ingestion_parallel_calls)
-
     async def write(key: str, concept: DraftConcept) -> tuple[str, str | None]:
-        async with limit:
-            try:
-                return key, await write_description(
-                    subject,
-                    concept,
-                    tree.approved.get(key),
-                    [passage(reference) for reference in concept.references],
-                )
-            except PAGE_ERRORS as error:
-                logger.warning("%s keeps its description: %s", concept.title, error)
-                return key, None
+        try:
+            return key, await write_description(
+                subject,
+                concept,
+                tree.approved.get(key),
+                [passage(reference) for reference in concept.references],
+            )
+        except PAGE_ERRORS as error:
+            logger.warning("%s keeps its description: %s", concept.title, error)
+            return key, None
 
     tasks = [
         asyncio.create_task(write(key, concept))
@@ -704,7 +699,8 @@ async def approve(session: AsyncSession, ingestion_id: int) -> Ingestion:
     await session.rollback()
     changed = {key: tree.concepts[key] for key in (*draft.concepts, *draft.edits)}
     texts = [_concept_text(item.title, item.description) for item in changed.values()]
-    vectors = dict(zip(changed, await embed(texts), strict=True))
+    with priority.set(Priority.LEARNER):
+        vectors = dict(zip(changed, await embed(texts), strict=True))
 
     ingestion = await _lock(session, ingestion_id, IngestionStep.REVIEW)
     if ingestion.draft != draft:

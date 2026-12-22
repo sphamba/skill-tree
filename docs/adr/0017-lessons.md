@@ -49,7 +49,7 @@ flowchart LR
 - After the approval of a draft, the step `exercises` of the [ingestion](0013-llm-ingestion.md) makes requests for all concepts that the sources explain and that have no lesson or fewer than five exercises.
 - The basic concepts come first: the work on a concept starts after the start of the work on its parents and prerequisites. A concept is ready immediately after its own lesson, so that the learner can start before the end of the work.
 - A failed concept does not stop the others. If the service fails for five concepts in sequence, or for all concepts, the ingestion pauses. Its waiting requests get the error, but a request of the learner that is in work continues.
-- `INGESTION_PARALLEL_CALLS` is one limit for all lessons, exercises, diagrams and icons. The same number limits the concepts that are in work in an ingestion. Without this second limit, all concepts wait for their diagrams, and none is ready early.
+- `PARALLEL_CALLS` limits the [calls to all services](0005-model-services.md). The same number limits the concepts that are in work in an ingestion. Without this second limit, all concepts wait for their diagrams, and none is ready early.
 - A test with a hosted service, 8 parallel calls and a document of 981 pages with 107 concepts gave these times after the approval:
 
   | Result | Time |

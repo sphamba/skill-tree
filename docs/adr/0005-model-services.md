@@ -23,15 +23,20 @@ The application must work with different model providers, hosted or local.
 - `LLM_API_KEY` is only for `LLM_ENDPOINT`. If a role has its own endpoint, the application sends only the key of the role.
 - The LLM service sends its answer as a stream. In a test with a hosted service, calls without a stream failed after 120 seconds with the status 504, and calls with a stream continued for more than 160 seconds.
 - Structured answers use the `json_schema` response format. The code also validates them, because not all servers enforce the schema.
+- `PARALLEL_CALLS` is one limit for the calls of the backend process to all services: all LLM roles, embeddings and reranker. The default is 5, because some hosted services refuse more calls of one user.
+- The limit is in the HTTP transport of the clients, in `api/services/calls.py`. Each request has its own place, so a call cannot wait for a different call that waits for a place. A stream keeps its place until its end. A call that waits before a new attempt has no place during this time.
+- A free place goes to the call with the highest priority: first the calls that a learner waits for (the score of an answer, and the approval of a draft), then the lessons that a learner requested, then the ingestions. A running call is not stopped, so an answer can wait for the end of one call.
+- The scorer uses the temperature 0, so that the same answer gets almost always the same score. If the model refuses the parameter, the application sends the call again without it. The other roles use the default of the model.
 - A call waits and tries again for approximately 45 seconds after a connection error, a timeout, or the status 5xx. After the status 429 (busy), it tries again for up to approximately 10 minutes. The scorer tries again only two times, because the learner waits.
 - If a stream stops before its end or has an invalid event, the application makes the full call again, for a maximum of three calls. The scorer does not do this.
 - `ask()` refuses control characters and tabs in the texts of an answer, and line breaks in the name of a LaTeX command. They show that the LLM wrote a backslash of LaTeX only one time in JSON, for example `\frac` as a form feed and `rac`. PostgreSQL also refuses U+0000. This check is not for drawings, because an SVG has no LaTeX and can contain tabs. The LLM gets the problem and corrects its answer.
-- The embedding service uses the `openai` library. The texts go in batches of 32, and some batches run at the same time. It rejects vectors that do not have 4096 dimensions.
+- The embedding service uses the `openai` library. The texts go in batches of 32. It rejects vectors that do not have 4096 dimensions.
 - The reranker service sends an HTTP request in the Cohere and Jina format, because the `openai` library has no rerank function.
 - All variables are optional. A call to a service without configuration raises an error.
 
 ## Consequences
 
+- The command `make ingest` is a separate process, so it has its own limit.
 - Contributors can start the application without a model provider.
 - The LLM server must support streams.
 - At the start of a line in a block equation, the code cannot see the difference between a damaged `\nu`, `\ne` or `\ni` and a variable. It accepts the text.

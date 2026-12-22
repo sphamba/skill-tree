@@ -15,14 +15,12 @@ async def embed(texts: list[str]) -> list[list[float]]:
     settings = get_settings()
     endpoint = settings.require("embedding_endpoint")
     model = settings.require("embedding_model")
-    limit = asyncio.Semaphore(settings.ingestion_parallel_calls)
     async with openai_client(endpoint, settings.embedding_api_key) as client:
 
         async def embed_batch(batch: Sequence[str]) -> list[list[float]]:
-            async with limit:
-                response = await client.embeddings.create(
-                    model=model, input=list(batch), encoding_format="float"
-                )
+            response = await client.embeddings.create(
+                model=model, input=list(batch), encoding_format="float"
+            )
             ordered = sorted(response.data, key=lambda item: item.index)
             return [item.embedding for item in ordered]
 

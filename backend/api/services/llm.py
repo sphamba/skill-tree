@@ -70,7 +70,8 @@ async def complete(
                 logger.info("The LLM service is busy. The %s waits.", role)
                 continue
             try:
-                text, finish_reason = await _read(chunks, f"{model} ({role})")
+                async with chunks:
+                    text, finish_reason = await _read(chunks, f"{model} ({role})")
                 break
             except (APIError, InvalidAnswerError) as error:
                 streams -= 1
