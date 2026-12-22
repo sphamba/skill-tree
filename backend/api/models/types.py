@@ -29,6 +29,7 @@ SQLModel.metadata.naming_convention = {
 EMBEDDING_DIMENSIONS = 4096
 
 Text = Annotated[str, Field(min_length=1)]
+ShortText = Annotated[Text, Field(max_length=200)]
 Fraction = Annotated[float, Field(ge=0, le=1)]
 
 

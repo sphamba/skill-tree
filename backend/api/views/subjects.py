@@ -1,7 +1,8 @@
 from collections import defaultdict
+from typing import Annotated
 
 from fastapi import APIRouter, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import or_
 from sqlalchemy.orm import defer
 from sqlmodel import SQLModel, col, func, select
@@ -17,7 +18,7 @@ from api.models import (
     SubjectSource,
     Theme,
 )
-from api.models.types import Text
+from api.models.types import ShortText
 from api.services.completions import concept_progress
 from api.services.content import ContentState, content_state
 from api.services.icons import read_icon
@@ -27,9 +28,9 @@ router = APIRouter(prefix="/subjects", tags=["subjects"])
 
 
 class SubjectInput(SQLModel):
-    title: Text
-    description: str = ""
-    language: Text = "English"
+    title: ShortText
+    description: Annotated[str, Field(max_length=2000)] = ""
+    language: ShortText = "English"
 
 
 class ThemeRead(BaseModel):

@@ -29,6 +29,8 @@ make run-all
 | API documentation | <http://localhost:8000/api/docs> |
 | PostgreSQL | `localhost:5432` |
 
+To open the app from a phone or a different computer, set its address in `ALLOWED_HOSTS` in `.env`, for example `ALLOWED_HOSTS=192.168.1.5`. Then start the frontend with `pnpm dev -H 0.0.0.0` in `frontend/`. The app has no login, so do this only in a network that you trust.
+
 Change the ports in `.env`. Run `make` to see all commands.
 
 ## Ingest a document

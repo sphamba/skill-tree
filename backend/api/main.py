@@ -2,18 +2,58 @@ import asyncio
 import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, FastAPI, Request, status
 from fastapi.responses import JSONResponse
 from openai import OpenAIError
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import DataError, SQLAlchemyError
+from starlette.types import ASGIApp, Receive, Scope, Send
 
-from api.config import ConfigurationError
+from api.config import ConfigurationError, get_settings
 from api.db import get_engine, when_available
 from api.services import content, ingestion
 from api.views import concepts, exercises, health, ingestions, sources, subjects
 
 logger = logging.getLogger(__name__)
+
+# The routes for files and drawings have their own limits.
+MAX_BODY_SIZE = 64 * 1024
+SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+
+class AccessMiddleware:
+    """Refuse unknown host names (DNS rebinding) and changes from other websites."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        app = self.app
+        if scope["type"] == "http":
+            request = Request(scope)
+            origin = request.headers.get("origin")
+            if not _is_allowed(f"//{request.headers.get('host', '')}"):
+                app = _forbidden("The host name is not in ALLOWED_HOSTS.")
+            elif (
+                request.method not in SAFE_METHODS
+                and origin is not None
+                and not _is_allowed(origin)
+            ):
+                app = _forbidden("The website is not in ALLOWED_HOSTS.")
+        await app(scope, receive, send)
+
+
+def _is_allowed(url: str) -> bool:
+    """Ignore the port, because the development proxy has a different one."""
+    try:
+        return urlsplit(url).hostname in get_settings().known_hosts
+    except ValueError:
+        return False
+
+
+def _forbidden(detail: str) -> JSONResponse:
+    return JSONResponse({"detail": detail}, status.HTTP_403_FORBIDDEN)
 
 
 async def continue_work() -> None:
@@ -43,7 +83,9 @@ app = FastAPI(
     docs_url="/api/docs",
     redoc_url=None,
     swagger_ui_oauth2_redirect_url=None,
+    max_body_size=MAX_BODY_SIZE,
 )
+app.add_middleware(AccessMiddleware)
 
 api_router = APIRouter(prefix="/api")
 for view in (health, subjects, concepts, exercises, sources, ingestions):
@@ -55,6 +97,15 @@ app.include_router(api_router)
 @app.exception_handler(content.ContentStateError)
 async def handle_wrong_state(request: Request, error: Exception) -> JSONResponse:
     return JSONResponse({"detail": str(error)}, status.HTTP_409_CONFLICT)
+
+
+@app.exception_handler(DataError)
+async def handle_refused_value(request: Request, error: Exception) -> JSONResponse:
+    logger.warning("The database refused a value: %s", error)
+    return JSONResponse(
+        {"detail": "The request has a value that the database cannot store."},
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+    )
 
 
 @app.exception_handler(ConfigurationError)

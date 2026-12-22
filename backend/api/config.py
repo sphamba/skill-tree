@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from pydantic import AfterValidator, BeforeValidator, PositiveInt, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -27,6 +28,8 @@ class Settings(BaseSettings):
     postgres_db: str
     postgres_host: str
     postgres_port: int
+
+    allowed_hosts: str = ""
 
     storage_dir: RootPath = ROOT / "storage"
 
@@ -80,6 +83,11 @@ class Settings(BaseSettings):
             port=self.postgres_port,
             database=self.postgres_db,
         )
+
+    @property
+    def known_hosts(self) -> set[str | None]:
+        names = ["localhost", "127.0.0.1", "[::1]", *self.allowed_hosts.split(",")]
+        return {urlsplit(f"//{name.strip()}").hostname for name in names} - {None}
 
     def require(self, name: str) -> str:
         value = getattr(self, name)

@@ -94,7 +94,7 @@ async def http(session: AsyncSession) -> AsyncIterator[httpx2.AsyncClient]:
     app.dependency_overrides[get_session] = lambda: session
     transport = httpx2.ASGITransport(app)
     async with httpx2.AsyncClient(
-        transport=transport, base_url="http://test/api"
+        transport=transport, base_url="http://localhost/api"
     ) as client:
         yield client
     app.dependency_overrides.clear()
@@ -798,3 +798,35 @@ async def test_image_files(
         page.part.image_path = path
         await save(session, page.part)
         assert (await http.get(f"{source}/pages/1/image")).status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("data", "status"),
+    [
+        ({"title": "a" * 200}, 201),
+        ({"title": "a" * 201}, 422),
+        ({"title": "a", "description": "a" * 2001}, 422),
+        ({"title": "a", "language": "a" * 201}, 422),
+        ({"title": "a\0"}, 422),
+        ({"title": "a", "description": "a" * 64 * 1024}, 413),
+    ],
+)
+async def test_subject_limits(
+    http: httpx2.AsyncClient, data: dict[str, str], status: int
+) -> None:
+    response = await http.post("/subjects", json=data)
+    assert response.status_code == status
+
+
+@pytest.mark.parametrize("number", [2**31, 2**63, 10**30])
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [("GET", "/concepts/{}"), ("DELETE", "/sources/{}"), ("POST", "/ingestions")],
+)
+async def test_large_id_is_refused(
+    http: httpx2.AsyncClient, method: str, path: str, number: int
+) -> None:
+    data = {"subject_id": number, "source_id": 1} if method == "POST" else None
+    response = await http.request(method, path.format(number), json=data)
+    assert response.status_code == 422
+    assert isinstance(response.json()["detail"], str)

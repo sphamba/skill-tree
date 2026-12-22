@@ -212,7 +212,7 @@ async def data() -> AsyncIterator[Data]:
 async def http() -> AsyncIterator[httpx2.AsyncClient]:
     transport = httpx2.ASGITransport(app)
     async with httpx2.AsyncClient(
-        transport=transport, base_url="http://test/api"
+        transport=transport, base_url="http://localhost/api"
     ) as client:
         yield client
 
