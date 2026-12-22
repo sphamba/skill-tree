@@ -17,7 +17,16 @@
 
     <load-state :ready="!!session" :error="error" @retry="start">
       <div v-if="!session!.exercises.length" class="q-pa-xl text-center">
-        <h2 class="text-h5 q-mb-md">This concept has no exercises yet</h2>
+        <div v-if="correcting" role="status">
+          <q-spinner size="40px" class="q-mb-md" />
+          <h2 class="text-h5 q-mb-md">The model examines your report</h2>
+          <p class="q-mb-md">
+            The exercise comes back here when the model is ready.
+          </p>
+        </div>
+        <h2 v-else class="text-h5 q-mb-md">
+          This concept has no exercises yet
+        </h2>
         <q-btn
           outline
           :icon="symRoundedAccountTree"
@@ -26,14 +35,23 @@
         />
       </div>
 
-      <exercise-results
-        v-else-if="!exercise"
-        class="content q-py-lg"
-        :subject-id
-        :concept-id
-        :session="session!"
-        @restart="start"
-      />
+      <div v-else-if="!exercise" class="content q-py-lg">
+        <div
+          v-if="correcting"
+          role="status"
+          class="note row no-wrap items-center q-mb-lg"
+        >
+          <q-spinner size="24px" class="q-mr-md" style="flex: none" />
+          The model examines your report. When it is ready, you can try the
+          exercise again.
+        </div>
+        <exercise-results
+          :subject-id
+          :concept-id
+          :session="session!"
+          @restart="start"
+        />
+      </div>
 
       <div v-else class="content q-pb-lg">
         <exercise-steps
@@ -57,7 +75,24 @@
             :class="{ 'level--on': level <= exercise.difficulty }"
           />
           <span class="q-ml-sm">Difficulty {{ exercise.difficulty }} of 5</span>
+          <q-btn
+            v-if="!result"
+            flat
+            class="q-ml-auto"
+            :disable="busy"
+            :icon="symRoundedFlag"
+            label="Report an error"
+            @click="report"
+          />
         </div>
+        <p
+          v-if="exercise.correction_error"
+          class="note text-negative lines break-word"
+        >
+          <q-icon :name="symRoundedWarning" size="sm" />
+          The model did not correct this exercise. To try again, report the
+          error again. {{ exercise.correction_error }}
+        </p>
         <div
           ref="question"
           tabindex="-1"
@@ -102,6 +137,7 @@
             :result
             :confidence="answer.confidence"
             :dont-know
+            @report="report"
           />
         </div>
         <div v-if="sendError" role="alert" class="text-negative q-mb-sm">
@@ -173,9 +209,10 @@
 import {
   symRoundedAccountTree,
   symRoundedArrowForward,
+  symRoundedFlag,
   symRoundedWarning
 } from "@quasar/extras/material-symbols-rounded";
-import { useQuasar, type QBtn } from "quasar";
+import { Notify, useQuasar, type QBtn } from "quasar";
 import {
   computed,
   nextTick,
@@ -183,7 +220,8 @@ import {
   onMounted,
   ref,
   shallowRef,
-  useTemplateRef
+  useTemplateRef,
+  watch
 } from "vue";
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
 
@@ -205,12 +243,16 @@ import MissingConcepts from "@/components/MissingConcepts.vue";
 import OpenAnswer from "@/components/OpenAnswer.vue";
 import { useKeyboardHeight } from "@/composables/keyboard";
 import { useLoad } from "@/composables/load";
+import { usePolling } from "@/composables/polling";
 import { drawingPng, type Stroke } from "@/drawing";
 import { missingConcepts, themeClass } from "@/learning";
+import { askReport } from "@/report";
 import {
+  addExercises,
   exerciseState,
   isPassed,
   recordScore,
+  removeExercise,
   startSession,
   type Session
 } from "@/session";
@@ -220,7 +262,7 @@ const { subjectId, conceptId } = defineProps<{
   conceptId: number;
 }>();
 
-const { data, error, load } = useLoad(async () => {
+const { data, error, load, refresh } = useLoad(async () => {
   const [tree, exercises] = await Promise.all([
     api("get", "/api/subjects/{subject_id}/tree", {
       path: { subject_id: subjectId }
@@ -248,6 +290,11 @@ const theme = computed(() =>
 const missing = computed(() =>
   concept.value ? missingConcepts(data.value!.tree, concept.value) : []
 );
+
+const correcting = computed(
+  () => !!data.value?.exercises.some(item => item.correcting)
+);
+usePolling(refresh, () => correcting.value);
 
 const session = shallowRef<Session>();
 const exercise = computed(() => session.value?.queue[0]);
@@ -341,6 +388,75 @@ async function send(unknown: boolean) {
   (continueButton.value ?? checkButton.value)?.$el.focus();
 }
 
+async function showQuestion() {
+  reset();
+  await nextTick();
+  window.scrollTo({ top: 0 });
+  question.value?.focus({ preventScroll: true });
+}
+
+/** The learner continues with the other exercises during the correction. */
+function report() {
+  const { id } = exercise.value!;
+  askReport(
+    "The model compares the exercise with the sources. If it finds an error, a corrected exercise replaces this one. You can continue with the other exercises.",
+    false
+  ).onOk(async (text: string) => {
+    try {
+      await api("post", "/api/exercises/{exercise_id}/report", {
+        path: { exercise_id: id },
+        body: { text }
+      });
+    } catch (reason) {
+      notifyError(reason);
+      return;
+    }
+    if (!data.value) return;
+    data.value = {
+      ...data.value,
+      exercises: data.value.exercises.map(item =>
+        item.id === id ? { ...item, correcting: true } : item
+      )
+    };
+    void load();
+    session.value = removeExercise(session.value!, id);
+    await showQuestion();
+  });
+}
+
+watch(data, (value, old) => {
+  if (!value) {
+    session.value = undefined;
+    return;
+  }
+  const ready = old?.exercises.filter(
+    ({ id, correcting }) =>
+      correcting &&
+      !value.exercises.some(item => item.id === id && item.correcting)
+  );
+  if (!session.value || !ready?.length) return;
+  for (const { id } of ready) {
+    const kept = value.exercises.find(item => item.id === id);
+    if (kept?.correction_error) {
+      notifyError(
+        new ApiError(
+          `The model did not correct the exercise. ${kept.correction_error}`
+        )
+      );
+    } else {
+      Notify.create(
+        kept
+          ? "The model found no error, so the exercise did not change. If you are sure, report the error again with more details."
+          : "The corrected exercise is ready."
+      );
+    }
+  }
+  // The results stay until the learner starts again.
+  if (exercise.value || !session.value.exercises.length) {
+    session.value = addExercises(session.value, value.exercises);
+  }
+});
+
 const nextLabel = computed(() => {
   const left = session.value!.queue.length;
   return left === 1 && isPassed(result.value!.score)
@@ -360,10 +476,7 @@ async function next(event: Event) {
   // The second click of a double click on "Check the answer" must not hide the feedback.
   if ((event as MouseEvent).detail > 1) return;
   record();
-  reset();
-  await nextTick();
-  window.scrollTo({ top: 0 });
-  question.value?.focus({ preventScroll: true });
+  await showQuestion();
 }
 
 const $q = useQuasar();

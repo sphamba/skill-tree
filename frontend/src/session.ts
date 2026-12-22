@@ -15,11 +15,42 @@ export interface Session {
   scores: Record<number, number[]>;
 }
 
-/** Contains the exercises that are not passed, or all exercises if all are passed. */
+const isOpen = ({ last_score, correcting }: Exercise) =>
+  !correcting && !isPassed(last_score ?? 0);
+
+/**
+ * Contains the exercises that are not passed, or all exercises if all are passed. An
+ * exercise that the model corrects comes later.
+ */
 export function startSession(all: Exercise[]): Session {
-  const open = all.filter(({ last_score }) => !isPassed(last_score ?? 0));
-  const exercises = open.length ? open : all;
+  const isDone = all.every(({ last_score }) => isPassed(last_score ?? 0));
+  const exercises = all.filter(item =>
+    isDone ? !item.correcting : isOpen(item)
+  );
   return { exercises, queue: exercises, scores: {} };
+}
+
+/** Takes an exercise and its scores out of the session, while the model corrects it. */
+export function removeExercise(session: Session, removed: number): Session {
+  const isOther = ({ id }: Exercise) => id !== removed;
+  const { [removed]: _, ...scores } = session.scores;
+  return {
+    exercises: session.exercises.filter(isOther),
+    queue: session.queue.filter(isOther),
+    scores
+  };
+}
+
+/** Adds the open exercises that the session does not have to the end. */
+export function addExercises(session: Session, all: Exercise[]): Session {
+  const added = all.filter(
+    item => isOpen(item) && !session.exercises.some(({ id }) => id === item.id)
+  );
+  return {
+    ...session,
+    exercises: [...session.exercises, ...added],
+    queue: [...session.queue, ...added]
+  };
 }
 
 /** Saves the score of the present exercise. A failed exercise goes to the end. */

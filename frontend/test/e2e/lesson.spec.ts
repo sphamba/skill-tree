@@ -209,21 +209,63 @@ test("the old lesson stays until the new one is ready", async ({ page }) => {
     new_information: true
   });
   await expect(page.getByText("New information is available")).toBeVisible();
-  await button(page, "Write again").first().click();
+  await button(page, "Rewrite lesson").first().click();
   const field = page.getByLabel("What do you want to change?");
   await expect(field).toHaveAttribute("maxlength", "500");
   await field.fill("Use shorter pages.");
-  await page.getByRole("dialog").getByRole("button", { name: "Write" }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Rewrite" })
+    .click();
   await expect(page.getByText("The model writes new content.")).toBeVisible();
   await expect(page.getByRole("dialog")).toBeHidden();
   expect(server.instructions).toEqual(["Use shorter pages."]);
-  await expect(button(page, "Write again")).toBeDisabled();
+  await expect(button(page, "Rewrite lesson")).toBeDisabled();
   await expect(heading(page, "The rule")).toBeVisible();
 
   server.lesson = { ...ready, pages: lessonPages("The new lesson", 11) };
   await expect(heading(page, "The new lesson")).toBeVisible();
   await expect(page).toHaveURL("/subjects/2/concepts/5/lesson/1");
   await expect(page.getByText("The new content is ready.")).toBeVisible();
+});
+
+test("a report corrects a page, and the learner stays on it", async ({
+  page
+}) => {
+  const server = await openLesson(page, "/2");
+  const reports: object[] = [];
+  await page.route("**/api/concepts/5/lesson/report", route => {
+    reports.push(route.request().postDataJSON());
+    server.lesson = { ...server.lesson, state: "writing", correcting: true };
+    return route.fulfill({ status: 202, json: server.lesson });
+  });
+  const report = async () => {
+    await button(page, "Report an error").click();
+    const send = button(page, "Send the report");
+    await expect(send).toBeDisabled();
+    await page.getByLabel("What is wrong?").fill("The sum is wrong.");
+    await send.click();
+    await expect(
+      page.getByText("The model examines your report")
+    ).toBeVisible();
+    await expect(button(page, "Report an error")).toBeDisabled();
+  };
+  await report();
+  expect(reports).toEqual([{ page_id: 2, text: "The sum is wrong." }]);
+  const [first, second, third] = lessonPages("A linear map");
+  const pages = [
+    first,
+    { ...second, id: 12, text: "## The rule\n\nThe corrected text." },
+    third
+  ];
+  server.lesson = { ...ready, pages };
+  await expect(page.getByText("The corrected text.")).toBeVisible();
+  await expect(page.getByText("The lesson is corrected.")).toBeVisible();
+  await expect(page).toHaveURL("/subjects/2/concepts/5/lesson/2");
+
+  await report();
+  server.lesson = { ...ready, pages };
+  await expect(page.getByText("The model found no error")).toBeVisible();
 });
 
 test("a missing lesson can be written, also after a failure", async ({

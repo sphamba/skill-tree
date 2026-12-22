@@ -12,9 +12,9 @@
         :round="!$q.screen.gt.sm"
         :disable="busy || lesson!.state === 'writing'"
         :icon="symRoundedEditNote"
-        :label="$q.screen.gt.sm ? 'Write again' : undefined"
-        aria-label="Write again"
-        @click="writeAgain"
+        :label="$q.screen.gt.sm ? 'Rewrite lesson' : undefined"
+        aria-label="Rewrite lesson"
+        @click="rewrite"
       />
     </app-header>
 
@@ -96,8 +96,11 @@
             class="note row no-wrap items-center"
           >
             <q-spinner size="24px" class="q-mr-md" style="flex: none" />
-            The model writes new content. You can read this lesson until it is
-            ready.
+            {{
+              lesson.correcting
+                ? "The model examines your report. You can read this lesson until the correction is ready."
+                : "The model writes new content. You can read this lesson until it is ready."
+            }}
           </div>
           <div v-else-if="lesson.error" role="alert" class="note">
             <p class="text-negative lines break-word">
@@ -122,8 +125,8 @@
             <q-btn
               outline
               :disable="busy"
-              label="Write again"
-              @click="writeAgain"
+              label="Rewrite lesson"
+              @click="rewrite"
             />
           </div>
           <missing-concepts
@@ -144,6 +147,15 @@
             <q-icon :name="STATUS.outside.icon" size="xs" />
             {{ NO_SOURCE }}
           </p>
+          <q-btn
+            flat
+            color="secondary"
+            class="self-start"
+            :icon="symRoundedFlag"
+            label="Report an error"
+            :disable="busy || lesson.state === 'writing'"
+            @click="report(shown.id)"
+          />
         </article>
       </div>
     </load-state>
@@ -210,6 +222,7 @@ import {
   symRoundedArrowBackIosNew,
   symRoundedArrowForwardIos,
   symRoundedEditNote,
+  symRoundedFlag,
   symRoundedInfo,
   symRoundedWarning
 } from "@quasar/extras/material-symbols-rounded";
@@ -238,6 +251,7 @@ import ReferenceList from "@/components/ReferenceList.vue";
 import { useLoad } from "@/composables/load";
 import { usePolling } from "@/composables/polling";
 import { conceptStatuses, missingConcepts, themeClass } from "@/learning";
+import { askReport } from "@/report";
 import { STATUS } from "@/tree";
 
 const NO_SOURCE =
@@ -344,13 +358,10 @@ onMounted(() => window.addEventListener("keydown", turnWithKey));
 onBeforeUnmount(() => window.removeEventListener("keydown", turnWithKey));
 
 const busy = ref(false);
-async function write(instruction: string) {
+async function send(request: Promise<unknown>) {
   busy.value = true;
   try {
-    await api("post", "/api/concepts/{concept_id}/lesson", {
-      path: { concept_id: conceptId },
-      body: { instruction }
-    });
+    await request;
   } catch (reason) {
     notifyError(reason);
   }
@@ -358,10 +369,31 @@ async function write(instruction: string) {
   busy.value = false;
 }
 
-const writeAgain = () =>
+const write = (instruction: string) =>
+  send(
+    api("post", "/api/concepts/{concept_id}/lesson", {
+      path: { concept_id: conceptId },
+      body: { instruction }
+    })
+  );
+
+const report = (page_id: number) =>
+  askReport(
+    "The model compares your report with the sources, and corrects only the pages with the error.",
+    true
+  ).onOk((text: string) =>
+    send(
+      api("post", "/api/concepts/{concept_id}/lesson/report", {
+        path: { concept_id: conceptId },
+        body: { page_id, text }
+      })
+    )
+  );
+
+const rewrite = () =>
   $q
     .dialog({
-      title: "Write this lesson again?",
+      title: "Rewrite this lesson?",
       message:
         "The new lesson replaces this one. You can read this lesson until the new one is ready.",
       prompt: {
@@ -372,15 +404,23 @@ const writeAgain = () =>
         maxlength: 500,
         counter: true
       },
-      ok: { label: "Write again", color: "primary" },
+      ok: { label: "Rewrite lesson", color: "primary" },
       cancel: { label: "Cancel", outline: true, color: "primary" }
     })
     .onOk(write);
 
 watch(lesson, (value, old) => {
   if (!value || value.state === "writing" || old?.state !== "writing") return;
-  if (value.pages[0]?.id !== old.pages[0]?.id) void router.replace(pageLink(1));
-  if (value.state === "ready") Notify.create("The new content is ready.");
+  const isSame = value.pages.every(({ id }, i) => id === old.pages[i]?.id);
+  if (!isSame && !old.correcting) void router.replace(pageLink(1));
+  if (value.state !== "ready") return;
+  Notify.create(
+    !old.correcting
+      ? "The new content is ready."
+      : isSame
+        ? "The model found no error, so the lesson did not change. If you are sure, report the error again with more details."
+        : "The lesson is corrected."
+  );
 });
 
 const cardOpen = ref(false);

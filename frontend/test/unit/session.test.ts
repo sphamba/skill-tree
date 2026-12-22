@@ -1,9 +1,11 @@
 import { expect, test } from "vitest";
 
 import {
+  addExercises,
   confidenceText,
   exerciseState,
   recordScore,
+  removeExercise,
   sessionResults,
   startSession,
   verdict,
@@ -48,6 +50,23 @@ test("a failed exercise comes back at the end until it is passed", () => {
   expect(exercises.map(({ tries }) => tries)).toEqual([3, 1, 2]);
   expect(passed).toBe(3);
   expect(firstScore).toBe(50);
+});
+
+test("a reported exercise leaves the session, and its correction comes at the end", () => {
+  let session = recordScore(startSession([1, 2, 3].map(id => exercise(id))), 0);
+  session = removeExercise(session, 1);
+  expect(session.scores).toEqual({});
+  const [two, three] = session.queue;
+  const waiting = { ...exercise(1), correcting: true };
+  const all = [waiting, two!, three!, exercise(5, 1)];
+  expect(addExercises(session, all)).toEqual(session);
+  session = addExercises(session, [two!, three!, exercise(4)]);
+  expect(ids(session.exercises)).toEqual([2, 3, 4]);
+  expect(ids(session.queue)).toEqual([2, 3, 4]);
+
+  expect(ids(startSession([waiting, exercise(2)]).queue)).toEqual([2]);
+  // The other exercises are passed, so the session waits for the correction.
+  expect(startSession([waiting, exercise(2, 1)]).queue).toEqual([]);
 });
 
 test("a session that stops early has open and failed exercises", () => {

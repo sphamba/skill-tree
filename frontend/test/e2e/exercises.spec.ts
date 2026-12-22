@@ -434,6 +434,58 @@ test("a concept without exercises has a way back", async ({ page }) => {
   ).toBeVisible();
 });
 
+test("a reported exercise leaves the session until its correction is ready", async ({
+  page
+}) => {
+  const lists = { exercises: [choiceQuestion, openQuestion] as object[] };
+  await openPage(page, lists.exercises);
+  await page.route("**/api/concepts/5/exercises", route =>
+    route.fulfill({ json: lists.exercises })
+  );
+  const reports: string[] = [];
+  await page.route("**/api/exercises/*/report", route => {
+    reports.push(route.request().postDataJSON().text);
+    const id = Number(route.request().url().split("/").at(-2));
+    lists.exercises = lists.exercises.map(item =>
+      "id" in item && item.id === id ? { ...item, correcting: true } : item
+    );
+    return route.fulfill({ status: 202, json: null });
+  });
+  const question = page.getByRole("heading", { level: 2 }).first();
+
+  // From the feedback, with a text
+  await page.getByRole("checkbox", { name: "A translation" }).click();
+  await button(page, "Check the answer").click();
+  await button(page, "Report an error").click();
+  await page.getByLabel("What is wrong?").fill("A translation is linear.");
+  await button(page, "Send the report").click();
+  await expect(question).toContainText("Give the matrix");
+  await expect(question).toBeFocused();
+  await expect(page.getByText("Exercise 1 of 1")).toBeVisible();
+
+  // Before the answer, without a text
+  await button(page, "Report an error").click();
+  await button(page, "Send the report").click();
+  await expect(question).toHaveText("The model examines your report");
+  expect(reports).toEqual(["A translation is linear.", ""]);
+
+  const corrected = { ...choiceQuestion, id: 13, text: "Which are linear?" };
+  lists.exercises = [{ ...openQuestion, correcting: true }, corrected];
+  await expect(
+    page.getByText("The corrected exercise is ready.")
+  ).toBeVisible();
+  await expect(question).toHaveText("Which are linear?");
+
+  lists.exercises = [
+    { ...openQuestion, correction_error: "The LLM did not answer." },
+    corrected
+  ];
+  await expect(
+    page.getByText("The model did not correct the exercise.")
+  ).toBeVisible();
+  await expect(page.getByText("Exercise 1 of 2")).toBeVisible();
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 360, height: 740 } });
 

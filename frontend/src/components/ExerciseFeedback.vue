@@ -26,6 +26,13 @@
       v-if="result.references.length"
       :references="result.references"
     />
+    <q-btn
+      flat
+      color="secondary"
+      :icon="symRoundedFlag"
+      label="Report an error"
+      @click="emit('report')"
+    />
   </div>
 </template>
 
@@ -33,6 +40,7 @@
 import {
   symRoundedCheck,
   symRoundedClose,
+  symRoundedFlag,
   symRoundedMenuBook,
   symRoundedRemove
 } from "@quasar/extras/material-symbols-rounded";
@@ -51,6 +59,7 @@ const { result, dontKnow } = defineProps<{
   confidence: number;
   dontKnow: boolean;
 }>();
+const emit = defineEmits<{ report: [] }>();
 
 const shown = computed(() => verdict(result, dontKnow));
 
