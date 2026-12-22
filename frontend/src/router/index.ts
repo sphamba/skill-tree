@@ -3,6 +3,8 @@ import { createRouter, createWebHistory } from "vue-router";
 
 import { ApiError, notifyError } from "@/api/client";
 
+import { slidePages } from "@/motion";
+
 import routes from "./routes";
 
 export default defineRouter(() => {
@@ -12,6 +14,7 @@ export default defineRouter(() => {
     scrollBehavior: (to, from, savedPosition) =>
       savedPosition ?? (to.name === from.name ? undefined : { top: 0 })
   });
+  slidePages(router);
   router.onError((error, to) => {
     console.error(error);
     notifyError(new ApiError("The app cannot open this page. Load it again."), {

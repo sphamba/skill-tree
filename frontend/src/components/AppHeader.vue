@@ -31,8 +31,19 @@
         </svg>
       </router-link>
 
+      <app-icon
+        v-if="icon"
+        :item="icon"
+        :size="$q.screen.gt.sm ? '40px' : '32px'"
+        class="q-ml-xs"
+        :data-share="`${share}-icon`"
+      />
       <div class="col ellipsis q-px-sm text-left">
-        <h1 class="q-toolbar__title q-pa-none ellipsis">{{ title }}</h1>
+        <h1 class="q-toolbar__title q-pa-none">
+          <span class="share-title ellipsis" :data-share="`${share}-title`">
+            {{ title }}
+          </span>
+        </h1>
         <div v-if="subtitle" class="text-body2 text-secondary ellipsis">
           {{ subtitle }}
         </div>
@@ -51,7 +62,13 @@
       </nav>
       <slot />
       <q-btn flat round :icon="symRoundedMoreVert" aria-label="Menu">
-        <q-menu role="menu" auto-close anchor="bottom right" self="top right">
+        <q-menu
+          role="menu"
+          auto-close
+          anchor="bottom right"
+          self="top right"
+          style="transform-origin: top right"
+        >
           <q-list role="none" style="min-width: 220px">
             <template v-if="$slots.menu">
               <slot name="menu" />
@@ -108,6 +125,8 @@ import { useRoute, type RouteLocationRaw } from "vue-router";
 
 import { appearance, type Appearance } from "@/composables/appearance";
 
+import AppIcon from "./AppIcon.vue";
+
 defineSlots<{
   /** The buttons of the page. */
   default?: () => unknown;
@@ -120,11 +139,16 @@ const APP = "Skill tree";
 const {
   title,
   subtitle = "",
+  icon = undefined,
+  share = "page",
   back = undefined,
   backLabel = "Back"
 } = defineProps<{
   title: string;
   subtitle?: string | undefined;
+  icon?: InstanceType<typeof AppIcon>["$props"]["item"] | undefined;
+  /** The name of the icon and the title in the animation between two pages. */
+  share?: string;
   /** The page of the Back button. Without it, the logo is there. */
   back?: RouteLocationRaw;
   backLabel?: string;

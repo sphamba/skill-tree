@@ -13,6 +13,14 @@
           :class="classes"
           :style="color"
         />
+        <path
+          v-for="{ from, to, path } in unlockedLines"
+          :key="`unlock ${from} ${to}`"
+          class="line-unlock"
+          pathLength="1"
+          :d="path"
+          :style="colors.get(byId.get(to)!.theme)"
+        />
       </svg>
 
       <section
@@ -42,16 +50,22 @@
           >
             <button
               type="button"
-              class="absolute row no-wrap items-center concept"
+              class="absolute row no-wrap items-center concept pressable"
               :class="[
                 `concept--${node.concept.status}`,
                 {
                   'concept--filled': isFilled(node.concept.status),
                   'concept--current': node.concept.id === current,
-                  'concept--next': node.concept.id === next
+                  'concept--next': node.concept.id === next,
+                  'concept--unlocked': unlocked.includes(node.concept.id)
                 }
               ]"
-              :style="{ left: `${-node.radius}px`, gap: `${TITLE_GAP}px` }"
+              :style="{
+                left: `${-node.radius}px`,
+                gap: `${TITLE_GAP}px`,
+                transformOrigin: `${node.radius}px 0`,
+                '--order': Math.min(4, unlocked.indexOf(node.concept.id))
+              }"
               :data-concept="node.concept.id"
               :aria-label="describe(node.concept)"
               :aria-current="node.concept.id === current ? 'true' : undefined"
@@ -62,6 +76,7 @@
                   :item="node.concept"
                   :size="`${node.radius * 2}px`"
                   class="block circle"
+                  :data-share="`concept-${node.concept.id}-icon`"
                 />
                 <span
                   v-if="STATUS[node.concept.status].badge"
@@ -88,6 +103,7 @@
               <span
                 class="break-word title"
                 :style="{ width: `${node.title.width}px` }"
+                :data-share="`concept-${node.concept.id}-title`"
               >
                 {{ node.concept.title }}
               </span>
@@ -96,7 +112,7 @@
               v-for="port in node.ports"
               :key="port.concept.id"
               type="button"
-              class="absolute row no-wrap items-center port"
+              class="absolute row no-wrap items-center port pressable"
               :class="[
                 `concept--${port.concept.status}`,
                 { 'concept--filled': isFilled(port.concept.status) }
@@ -125,9 +141,17 @@
 
 <script setup lang="ts">
 import { useQuasar } from "quasar";
-import { computed, nextTick, useTemplateRef, watch } from "vue";
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  useTemplateRef,
+  watch
+} from "vue";
 
 import type { ThemeColor } from "@/colors";
+import { isReduced, longMove } from "@/motion";
 import {
   conceptBox,
   exerciseCount,
@@ -156,7 +180,8 @@ const {
   colors,
   current = undefined,
   selected = undefined,
-  next = undefined
+  next = undefined,
+  unlocked = []
 } = defineProps<{
   /** The themes on the map. Links to other themes show as small circles. */
   themes: (TreeTheme & { color: ThemeColor })[];
@@ -168,12 +193,13 @@ const {
   selected?: Key | undefined;
   /** The concept to learn next. */
   next?: Key | undefined;
+  /** The concepts that show how they become available. */
+  unlocked?: Key[];
 }>();
 const emit = defineEmits<{ select: [id: Key]; jump: [id: Key] }>();
 
 const THEME_GAP = 16;
 const NO_NEIGHBORS: Neighbors = { needs: [], opens: [] };
-const MOVE = { duration: 500, easing: "ease" };
 
 const $q = useQuasar();
 const sizes = computed(() => {
@@ -336,27 +362,39 @@ const lines = computed(() => {
   );
   const order = (line: (typeof trunk)[number]) =>
     Number(line.kind === "parent") + 2 * Number(line.reached);
-  return [...trunk, ...links, ...ports]
-    .sort((a, b) => Number(a.hot) - Number(b.hot) || order(a) - order(b))
-    .flatMap(({ key, path, color, kind, reached, outside, hot }) => {
-      const line = {
-        key,
-        path,
-        color,
-        classes: [
-          `line-${kind}`,
-          {
-            "line--reached": reached,
-            "line--outside": outside,
-            "line--hot": hot
-          }
-        ]
-      };
-      return hot && reached
-        ? [{ key: `${key} edge`, path, color, classes: ["line-edge"] }, line]
-        : [line];
-    });
+  const all = [...trunk, ...links].sort((a, b) => order(a) - order(b));
+  return [
+    ...all.map(line => ({ ...line, hot: false })),
+    // The copies are on top, and the other lines keep their place in the document.
+    ...all
+      .filter(({ hot }) => hot)
+      .map(line => ({ ...line, key: `${line.key} hot` })),
+    ...ports
+  ].flatMap(({ key, path, color, kind, reached, outside, hot }) => {
+    const line = {
+      key,
+      path,
+      color,
+      classes: [
+        `line-${kind}`,
+        {
+          "line--reached": reached,
+          "line--outside": outside,
+          "line--hot": hot
+        }
+      ]
+    };
+    return hot && reached
+      ? [{ key: `${key} edge`, path, color, classes: ["line-edge"] }, line]
+      : [line];
+  });
 });
+
+const unlockedLines = computed(() =>
+  layout.value.lines.filter(
+    ({ from, to }) => from !== undefined && unlocked.includes(to)
+  )
+);
 
 function describe(concept: TreeConcept) {
   const { title, status, exercises, passed = 0, failed, requires } = concept;
@@ -429,18 +467,30 @@ watch(layout, async ({ concepts: positions }, { concepts: old }) => {
     });
   }
   const after = map.value!.getBoundingClientRect();
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (isReduced()) return;
   // The concepts start their transition at the old positions of the old map.
-  map.value!.animate(
-    [
-      {
-        transform: `translate(${before.left - after.left}px, ${before.top - after.top}px)`
-      },
-      { transform: "none" }
-    ],
-    MOVE
-  );
+  slideFrom(before.left - after.left, before.top - after.top);
 });
+
+function slideFrom(x: number, y: number) {
+  map.value!.animate(
+    [{ transform: `translate(${x}px, ${y}px)` }, { transform: "none" }],
+    longMove()
+  );
+}
+
+/** Slides the tree to its new place if a panel opens or closes next to it. */
+let size: { view: number; window: number } | undefined;
+const observer = new ResizeObserver(([entry]) => {
+  const old = size;
+  size = { view: entry!.contentRect.width, window: window.innerWidth };
+  if (!old || old.window !== size.window || isReduced()) return;
+  const space = (view: number) => Math.max(0, view - layout.value.width) / 2;
+  const distance = space(old.view) - space(size.view);
+  if (distance) slideFrom(distance, 0);
+});
+onMounted(() => observer.observe(scroller.value!));
+onBeforeUnmount(() => observer.disconnect());
 
 /** Moves the tree with the mouse. Touch screens have their own scroll. */
 function startDrag(down: PointerEvent) {
@@ -523,13 +573,11 @@ li,
 .theme-title {
   top: 0;
   left: 0;
-  animation: appear 0.4s;
 }
 
 path {
   fill: none;
   stroke-linecap: round;
-  animation: appear 0.4s;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -537,8 +585,35 @@ path {
   .theme-title,
   path {
     transition:
-      translate 0.5s ease,
-      d 0.5s ease;
+      translate var(--move-time) var(--spring-soft),
+      d var(--move-time) var(--spring-soft),
+      stroke var(--grow-time),
+      stroke-width var(--grow-time) var(--spring),
+      opacity var(--move-time);
+  }
+
+  .skill-tree--live li,
+  .skill-tree--live .theme-title,
+  .skill-tree--live path {
+    @starting-style {
+      opacity: 0;
+    }
+  }
+
+  .circle {
+    transition:
+      color var(--grow-time),
+      background-color var(--grow-time),
+      box-shadow var(--grow-time);
+  }
+
+  /* A color goes to the concepts that became available, then they jump. */
+  .line-unlock {
+    animation: fill-line 0.5s 0.3s ease-in-out both;
+  }
+
+  .concept--unlocked .circle {
+    animation: jump 0.4s calc(0.55s + var(--order) * 0.08s);
   }
 }
 
@@ -550,8 +625,26 @@ path {
   }
 }
 
-@keyframes appear {
+.line-unlock {
+  stroke: var(--theme);
+  stroke-width: 10px;
+  stroke-linecap: butt;
+  stroke-dasharray: 1 1;
+  stroke-dashoffset: 1;
+}
+
+@keyframes fill-line {
   from {
+    stroke-dashoffset: 1;
+  }
+
+  70% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+
+  to {
+    stroke-dashoffset: 0;
     opacity: 0;
   }
 }

@@ -216,7 +216,11 @@ test("a document in use stays, and the user sees the reason", async ({
   await page.getByRole("button", { name: "Cancel" }).click();
   await expect(button).toBeFocused();
   await button.click();
-  await page.getByRole("button", { name: "Delete the document" }).click();
+  // The first dialog can still be on its way out.
+  await page
+    .getByRole("button", { name: "Delete the document" })
+    .last()
+    .click();
   await expect(page.getByText("You cannot delete this document")).toBeVisible();
 });
 

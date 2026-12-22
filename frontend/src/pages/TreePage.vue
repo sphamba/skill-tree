@@ -6,6 +6,9 @@
   >
     <app-header
       :title="subject?.title ?? 'Skill tree'"
+      :icon="subject"
+      :share="`subject-${subjectId}`"
+      :style="subject && subjectColor(subject)"
       :subtitle="
         progress.concepts
           ? `${progress.completed} of ${progress.concepts} concepts completed`
@@ -65,24 +68,27 @@
           v-bind="data.view"
           :selected="concept?.id"
           :next="next?.id"
+          :unlocked="shownUnlocks"
           @select="open"
         />
       </load-state>
     </div>
 
-    <aside
-      v-if="wide && panel && concept"
-      ref="aside"
-      class="side-panel concept-panel"
-      tabindex="-1"
-    >
-      <concept-panel
-        v-bind="panel"
-        :key="panel.concept.id"
-        @close="close"
-        @requested="load"
-      />
-    </aside>
+    <transition name="panel">
+      <aside
+        v-if="wide && panel && concept"
+        ref="aside"
+        class="side-panel concept-panel"
+        tabindex="-1"
+      >
+        <concept-panel
+          v-bind="panel"
+          :key="panel.concept.id"
+          @close="close"
+          @requested="load"
+        />
+      </aside>
+    </transition>
 
     <template v-if="!wide">
       <q-footer v-if="next" class="q-pa-sm">
@@ -124,11 +130,18 @@ import {
   symRoundedMyLocation
 } from "@quasar/extras/material-symbols-rounded";
 import { useQuasar } from "quasar";
-import { computed, nextTick, shallowRef, useTemplateRef, watch } from "vue";
+import {
+  computed,
+  nextTick,
+  ref,
+  shallowRef,
+  useTemplateRef,
+  watch
+} from "vue";
 import { useRoute, useRouter } from "vue-router";
 
-import { api } from "@/api/client";
-import { themeColor } from "@/colors";
+import { api, type Schemas } from "@/api/client";
+import { subjectColor, themeColor } from "@/colors";
 import AppHeader from "@/components/AppHeader.vue";
 import ConceptPanel from "@/components/ConceptPanel.vue";
 import LoadState from "@/components/LoadState.vue";
@@ -161,11 +174,35 @@ const subject = computed(() =>
   library.subjects.find(({ id }) => id === subjectId)
 );
 const { edit, remove } = useSubjectActions();
-const { data, error, load, refresh } = useLoad(async () => {
+const withStatuses = (tree: Schemas["SubjectTree"]) => ({
+  tree,
+  view: progressTree(tree),
+  statuses: conceptStatuses(tree)
+});
+type TreeData = ReturnType<typeof withStatuses>;
+const { data, error, load, refresh } = useLoad(async (): Promise<TreeData> => {
   const tree = await api("get", "/api/subjects/{subject_id}/tree", {
     path: { subject_id: subjectId }
   });
-  return { tree, view: progressTree(tree), statuses: conceptStatuses(tree) };
+  const shown: TreeData | undefined = data.value;
+  // The same object does not draw the tree again.
+  return shown && JSON.stringify(shown.tree) === JSON.stringify(tree)
+    ? shown
+    : withStatuses(tree);
+});
+const seen = library.trees.get(subjectId);
+if (seen) data.value = withStatuses(seen);
+/** The concepts that became available since the learner saw the tree. */
+const unlocked = ref<number[]>([]);
+watch(data, (value, old) => {
+  if (!value) return;
+  library.trees.set(subjectId, value.tree);
+  const opened = [...value.statuses.keys()].filter(
+    id =>
+      value.statuses.get(id) === "available" &&
+      old?.statuses.get(id) === "locked"
+  );
+  if (opened.length) unlocked.value = opened;
 });
 void load();
 usePolling(refresh, () =>
@@ -190,7 +227,7 @@ const concept = computed(() =>
 
 /** The content of the panel. It stays while the drawer closes. */
 const panel = shallowRef<InstanceType<typeof ConceptPanel>["$props"]>();
-watch(concept, value => {
+function showPanel(value: Schemas["ConceptNode"] | undefined) {
   if (!value || !data.value) return;
   const { tree, statuses } = data.value;
   panel.value = {
@@ -201,6 +238,15 @@ watch(concept, value => {
     color: themeColor(tree.themes.findIndex(({ id }) => id === value.theme_id)),
     missing: missingConcepts(tree, value)
   };
+}
+watch(concept, showPanel, { immediate: true });
+
+/** The drawer of a phone hides the tree, so the animation waits until it closes. */
+const shownUnlocks = computed(() =>
+  wide.value || !concept.value ? unlocked.value : []
+);
+watch(shownUnlocks, ids => {
+  if (ids.length) setTimeout(() => (unlocked.value = []), 2000);
 });
 
 const place = (id: number | undefined, themeId: Key | undefined) => ({
@@ -232,16 +278,20 @@ function close() {
 
 const skillTree = useTemplateRef("skillTree");
 const aside = useTemplateRef("aside");
-watch(concept, async (value, old) => {
-  if (!wide.value || value?.id === old?.id) return;
-  await nextTick();
-  if (value) aside.value?.focus({ preventScroll: true });
-  else if (old) {
-    document
-      .querySelector<HTMLElement>(`[data-concept="${old.id}"]`)
-      ?.focus({ preventScroll: true });
-  }
-});
+watch(
+  concept,
+  async (value, old) => {
+    if (!wide.value || value?.id === old?.id) return;
+    await nextTick();
+    if (value) aside.value?.focus({ preventScroll: true });
+    else if (old) {
+      document
+        .querySelector<HTMLElement>(`[data-concept="${old.id}"]`)
+        ?.focus({ preventScroll: true });
+    }
+  },
+  { immediate: true }
+);
 </script>
 
 <style scoped lang="scss">

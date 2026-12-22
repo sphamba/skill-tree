@@ -164,6 +164,8 @@ test("the learner reads the pages with the buttons, the dots and the keyboard", 
 test("a picture opens in a layer with zoom, and the focus comes back", async ({
   page
 }) => {
+  // The sizes are those of a picture that does not grow.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await openLesson(page);
   const open = page.getByRole("button", { name: /^Open larger: A square/ });
   await open.press("Enter");
@@ -272,7 +274,8 @@ test("a link shows the concept, and asks before it leaves the lesson", async ({
   await button(page, "Stay").click();
   await expect(card).toBeVisible();
   await button(page, "Open in the skill tree").click();
-  await button(page, "Leave").click();
+  // The first dialog can still be on its way out.
+  await button(page, "Leave").last().click();
   await expect(page).toHaveURL("/subjects/2/tree/4");
 });
 
@@ -441,6 +444,8 @@ test.describe("on a phone", () => {
   });
 
   test("two fingers zoom a picture, but not the page", async ({ page }) => {
+    // The sizes are those of a picture that does not grow.
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await openLesson(page);
     await expect(heading(page, "A linear map")).toBeVisible();
     const client = await page.context().newCDPSession(page);

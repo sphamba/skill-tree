@@ -51,7 +51,12 @@
           <p v-if="!found.length" class="text-secondary q-px-md" role="status">
             No subject has this name.
           </p>
-          <ul class="q-pa-none q-ma-none">
+          <transition-group
+            tag="ul"
+            name="list"
+            :move-class="wide || !selected ? 'list-move' : 'none'"
+            class="q-pa-none q-ma-none relative-position"
+          >
             <li
               v-for="{ subject, progress } in found"
               :key="subject.id"
@@ -71,11 +76,20 @@
                 :aria-expanded="wide ? undefined : isSelected(subject)"
               >
                 <q-item-section avatar>
-                  <app-icon :item="subject" :style="subjectColor(subject)" />
+                  <app-icon
+                    :item="subject"
+                    :style="subjectColor(subject)"
+                    :data-share="`subject-${subject.id}-icon`"
+                  />
                 </q-item-section>
                 <q-item-section>
                   <q-item-label class="text-subtitle1 break-word">
-                    {{ subject.title }}
+                    <span
+                      class="share-title"
+                      :data-share="`subject-${subject.id}-title`"
+                    >
+                      {{ subject.title }}
+                    </span>
                   </q-item-label>
                   <q-linear-progress
                     v-if="progress.concepts"
@@ -87,23 +101,27 @@
                   <q-item-label v-else caption>No concepts yet</q-item-label>
                 </q-item-section>
               </q-item>
-              <subject-details
-                v-if="!wide && isSelected(subject)"
-                :subject
-                class="q-pa-md details"
-              />
+              <transition name="rise">
+                <subject-details
+                  v-if="!wide && isSelected(subject)"
+                  :subject
+                  class="q-pa-md details"
+                />
+              </transition>
             </li>
-          </ul>
+          </transition-group>
         </section>
 
         <div v-if="wide" class="col q-pa-xl">
-          <subject-details
-            v-if="selected"
-            :key="selected.id"
-            :subject="selected"
-            style="max-width: 780px"
-          />
-          <p v-else-if="subjectId">This subject does not exist.</p>
+          <transition name="rise">
+            <subject-details
+              v-if="selected"
+              :key="selected.id"
+              :subject="selected"
+              style="max-width: 780px"
+            />
+          </transition>
+          <p v-if="!selected && subjectId">This subject does not exist.</p>
         </div>
       </template>
     </load-state>

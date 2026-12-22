@@ -18,6 +18,7 @@ export const pageKey = ({ matched, params }: RouteLocationNormalized) =>
     optional ? "" : `${params[name]}`
   );
 
+/** From the start to the deepest page. The direction of a slide uses this order. */
 const routes: RouteRecordRaw[] = [
   { path: "/", redirect: { name: "study" } },
   {
@@ -40,6 +41,12 @@ const routes: RouteRecordRaw[] = [
     name: "references",
     path: "/subjects/:subjectId(\\d+)/references",
     component: () => import("@/pages/ReferencesPage.vue"),
+    props
+  },
+  {
+    name: "ingestion",
+    path: "/subjects/:subjectId(\\d+)/ingestions/:ingestionId(\\d+)",
+    component: () => import("@/pages/IngestionPage.vue"),
     props
   },
   {
@@ -67,15 +74,31 @@ const routes: RouteRecordRaw[] = [
     props: route => ({ ...props(route), strengthen: true })
   },
   {
-    name: "ingestion",
-    path: "/subjects/:subjectId(\\d+)/ingestions/:ingestionId(\\d+)",
-    component: () => import("@/pages/IngestionPage.vue"),
-    props
-  },
-  {
     path: "/:path(.*)",
     component: () => import("@/pages/NotFoundPage.vue")
   }
 ];
+
+/** 1 for a slide to a deeper or subsequent page, -1 for a slide back, and 0 for no slide. */
+export function pageDirection(
+  to: RouteLocationNormalized,
+  from: RouteLocationNormalized
+) {
+  if (!from.matched.length) return 0;
+  if (pageKey(to) === pageKey(from)) {
+    const page = ({ params }: RouteLocationNormalized) =>
+      Number(params.page || 1);
+    return Math.sign(page(to) - page(from)) as 1 | 0 | -1;
+  }
+  const { conceptId } = to.params;
+  const isOtherConcept =
+    to.name !== "tree" &&
+    !!conceptId &&
+    !!from.params.conceptId &&
+    conceptId !== from.params.conceptId;
+  const depth = (route: RouteLocationNormalized) =>
+    routes.findIndex(({ name }) => name === route.name);
+  return isOtherConcept || depth(to) > depth(from) ? 1 : -1;
+}
 
 export default routes;

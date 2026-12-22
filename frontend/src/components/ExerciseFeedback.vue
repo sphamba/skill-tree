@@ -5,7 +5,10 @@
         :name="styles[shown.kind].icon"
         size="26px"
         class="mark q-mr-md"
-        :class="styles[shown.kind].color"
+        :class="[
+          styles[shown.kind].color,
+          { 'mark--correct': shown.kind === 'correct' }
+        ]"
       />
       <div class="col">
         <h2 class="text-h5">{{ shown.title }}</h2>
@@ -83,5 +86,13 @@ const styles: Record<Verdict, { icon: string; color: string }> = {
   padding: 8px;
   color: var(--page);
   border-radius: 50%;
+
+  &--correct {
+    animation: pop var(--move-time) var(--spring);
+
+    :deep(svg) {
+      animation: draw var(--move-time) 0.1s backwards;
+    }
+  }
 }
 </style>

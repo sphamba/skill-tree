@@ -35,7 +35,13 @@
         :aria-label="strokes.length ? 'Drawing, with content' : 'Drawing'"
       />
     </q-tabs>
-    <q-tab-panels v-model="tab" class="q-mt-md">
+    <q-tab-panels
+      v-model="tab"
+      animated
+      transition-prev="jump-right"
+      transition-next="jump-left"
+      class="q-mt-md"
+    >
       <q-tab-panel name="text" class="q-pa-none">
         <q-input
           v-model="text"

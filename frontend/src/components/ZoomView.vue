@@ -21,8 +21,10 @@
     <dialog
       ref="dialog"
       class="fixed-full layer"
+      :class="{ 'layer--closing': closing }"
       :aria-label="label"
-      @close="view = undefined"
+      @cancel.prevent="close"
+      @close="close"
       @keydown.stop="moveWithKey"
       @keyup.stop
     >
@@ -38,6 +40,7 @@
           @click="tap"
         >
           <div
+            ref="large"
             class="absolute no-pointer-events picture"
             :style="{
               width: `${picture.width}px`,
@@ -53,7 +56,7 @@
         <div
           class="absolute-bottom row flex-center gap-md controls"
           :style="{ height: `${CONTROLS}px` }"
-          @click.self="dialog!.close()"
+          @click.self="close"
         >
           <q-btn
             round
@@ -75,7 +78,7 @@
             autofocus
             :icon="symRoundedClose"
             aria-label="Close"
-            @click="dialog!.close()"
+            @click="close"
           />
         </div>
       </template>
@@ -93,6 +96,7 @@ import {
 import { useQuasar } from "quasar";
 import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 
+import { morph } from "@/motion";
 import type { Point } from "@/tree-layout";
 import {
   fitScale,
@@ -128,6 +132,7 @@ const screen = computed<Size>(() => ({
 
 const root = useTemplateRef("root");
 const dialog = useTemplateRef("dialog");
+const large = useTemplateRef("large");
 /** The size of the picture in the page. */
 const picture = ref<Size>({ width: 1, height: 1 });
 /** Undefined while the layer is closed. */
@@ -139,6 +144,7 @@ const showAll = () => {
 watch(screen, () => view.value && showAll());
 
 async function show() {
+  closing.value = false;
   const element = root.value!.firstElementChild!;
   const { width, height } = element.getBoundingClientRect();
   const equations = [...element.querySelectorAll(".katex-display")];
@@ -150,6 +156,23 @@ async function show() {
   showAll();
   await nextTick();
   dialog.value!.showModal();
+  void morph(large.value!, element.getBoundingClientRect());
+}
+
+/** The layer closes immediately. Only its picture stays until it is back in its place. */
+const closing = ref(false);
+async function close() {
+  if (closing.value || !view.value) return;
+  closing.value = true;
+  await nextTick();
+  dialog.value!.close();
+  await morph(
+    large.value!,
+    root.value!.firstElementChild!.getBoundingClientRect(),
+    { closes: true }
+  );
+  if (closing.value) view.value = undefined;
+  closing.value = false;
 }
 
 function change(options: Parameters<typeof moveView>[3]) {
@@ -209,7 +232,7 @@ function tap(event: MouseEvent) {
     Math.abs(point.x - x) > (width * scale) / 2 ||
     Math.abs(point.y - y) > (height * scale) / 2
   ) {
-    dialog.value!.close();
+    void close();
     return;
   }
   const isDouble = event.timeStamp - lastTap < 350;
@@ -276,6 +299,36 @@ function moveWithKey(event: KeyboardEvent) {
   color: inherit;
   background: rgb(0 0 0 / 80%);
   border: 0;
+  animation: darken var(--move-time);
+
+  &::backdrop {
+    background: none;
+  }
+
+  /* The browser keeps the closed layer on top of the page. */
+  &--closing {
+    z-index: $z-fullscreen;
+    display: block;
+    background: none;
+    pointer-events: none;
+    transition:
+      background var(--leave-time),
+      overlay var(--leave-time) allow-discrete;
+
+    .controls {
+      visibility: hidden;
+    }
+  }
+}
+
+@keyframes darken {
+  from {
+    background: transparent;
+  }
+}
+
+.controls {
+  animation: rise var(--move-time) var(--spring);
 }
 
 .stage {

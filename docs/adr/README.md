@@ -32,4 +32,5 @@ Each file records one decision and its reasons. The records always describe the 
 | [0018](0018-skill-tree-display.md) | Skill tree display |
 | [0019](0019-script-sandbox.md) | Sandbox for scripts |
 | [0020](0020-repetition.md) | Repetition of completed concepts |
+| [0021](0021-motion.md) | Motion |
 | [0022](0022-exercise-variants.md) | Variants of exercises |

@@ -45,6 +45,65 @@
   --highlight: #ffe27a;
   --display-font: "TeX Gyre Adventor", "Noto Sans", system-ui, sans-serif;
   --header-height: #{$toolbar-min-height};
+
+  /* Motion. --spring goes 10 % too far and is for small moves. --spring-soft goes 2 % too
+     far and is for moves across the screen. */
+  --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --spring-soft: cubic-bezier(0.22, 1.1, 0.36, 1);
+  --press-time: 300ms;
+  --move-time: 350ms;
+  --grow-time: 500ms;
+  --celebrate-time: 800ms;
+  --leave-time: 150ms;
+
+  @supports (transition-timing-function: linear(0, 1)) {
+    --spring: linear(
+      0,
+      0.012 1.4%,
+      0.07 3.5%,
+      0.185 6%,
+      0.344 8.9%,
+      0.526 12%,
+      0.707 15.4%,
+      0.864 18.9%,
+      0.983 22.7%,
+      1.059 26.6%,
+      1.095 30.7%,
+      1.099 34.9%,
+      1.082 39.2%,
+      1.057 43.7%,
+      1.031 48.3%,
+      1.011 53%,
+      0.998 57.8%,
+      0.991 62.8%,
+      0.99 67.8%,
+      0.992 73%,
+      0.995 78.2%,
+      0.998 83.5%,
+      1
+    );
+    --spring-soft: linear(
+      0,
+      0.014 1.8%,
+      0.079 4.5%,
+      0.199 7.7%,
+      0.355 11.4%,
+      0.522 15.4%,
+      0.678 19.7%,
+      0.806 24.2%,
+      0.901 29%,
+      0.964 34%,
+      1 39.2%,
+      1.016 44.6%,
+      1.02 50.2%,
+      1.017 55.9%,
+      1.013 61.8%,
+      1.008 67.8%,
+      1.004 74%,
+      1.002 80.3%,
+      1
+    );
+  }
 }
 
 body {
@@ -426,6 +485,382 @@ p:last-child {
   }
 }
 
+/* Motion */
+.q-btn,
+.q-tab,
+.q-item--clickable,
+.pressable {
+  --press: 0.95;
+  --hover: 1.03;
+  transition:
+    scale var(--press-time) var(--spring),
+    color 0.3s,
+    background-color 0.3s;
+
+  &:not(.disabled) {
+    @media (hover: hover) {
+      &:hover {
+        scale: var(--hover);
+      }
+    }
+
+    &:active,
+    &.q-btn--active {
+      scale: var(--press);
+      transition-duration: 80ms;
+      transition-timing-function: ease-out;
+    }
+  }
+}
+
+/* Wide elements move less, so that their text stays sharp and inside the page. */
+.q-btn.full-width,
+.q-btn.col,
+.q-checkbox.pressable {
+  --press: 0.985;
+  --hover: 1.01;
+}
+
+.q-item--clickable {
+  --press: 0.985;
+  --hover: 1;
+
+  .q-avatar,
+  .q-item__section--avatar > .q-icon {
+    transition: scale var(--press-time) var(--spring);
+  }
+
+  @media (hover: hover) {
+    &:hover .q-avatar,
+    &:hover .q-item__section--avatar > .q-icon {
+      scale: 1.08;
+    }
+  }
+}
+
+.q-transition {
+  &--fade,
+  &--scale,
+  &--slide-up,
+  &--slide-down,
+  &--jump-left,
+  &--jump-right {
+    &-enter-active {
+      --q-transition-duration: var(--move-time) !important;
+      --q-transition-easing: var(--spring-soft);
+    }
+
+    &-leave-active {
+      --q-transition-duration: var(--leave-time) !important;
+      --q-transition-easing: ease-in;
+    }
+  }
+
+  /* The page must not show through the content of a dialog. */
+  &--fade-enter-active.q-dialog__inner {
+    transition-duration: var(--leave-time);
+  }
+
+  &--scale-enter-active {
+    --q-transition-easing: var(--spring);
+  }
+
+  &--scale-enter-from {
+    transform: scale(0.8);
+  }
+
+  &--scale-leave-to {
+    transform: scale(0.95);
+  }
+
+  &--jump-left-enter-active,
+  &--jump-right-enter-active {
+    transition-timing-function: var(--spring);
+  }
+}
+
+.q-dialog > [class*="leave-active"],
+.q-dialog > [class*="leave-active"] > * {
+  pointer-events: none !important;
+}
+
+/* The drawer goes too far up. Its shadow fills the space below it. */
+.q-dialog__inner--bottom > .q-card {
+  box-shadow: 0 60px 0 var(--surface);
+}
+
+.q-menu {
+  transform-origin: top;
+
+  &.q-transition--fade-enter-active {
+    transition:
+      opacity var(--leave-time),
+      scale var(--move-time) var(--spring);
+  }
+
+  &.q-transition--fade-enter-from {
+    scale: 0.85;
+  }
+}
+
+.q-notification {
+  transition:
+    transform var(--move-time) var(--spring),
+    opacity var(--leave-time);
+
+  &[class*="leave-active"] {
+    transition-duration: var(--leave-time);
+    transition-timing-function: ease-in;
+  }
+}
+
+.q-expansion-item {
+  &__toggle-icon {
+    transition: transform var(--move-time) var(--spring);
+  }
+
+  &__content > * {
+    transition: translate var(--move-time) var(--spring);
+
+    @starting-style {
+      translate: 0 -12px;
+    }
+  }
+}
+
+.q-linear-progress {
+  --q-linear-progress-speed: var(--grow-time) !important;
+
+  &__model--with-transition,
+  &__track--with-transition {
+    transition-timing-function: var(--spring);
+  }
+}
+
+/* Quasar sets this style while the indicator moves. */
+.q-tab__indicator[style*="cubic-bezier"] {
+  transition: transform var(--move-time) var(--spring) !important;
+}
+
+/* Elements that come into a page or leave it: <transition name="..."> */
+.rise-enter-active {
+  animation: rise var(--move-time) var(--spring);
+}
+
+.rise-leave-active {
+  display: none !important;
+}
+
+.panel-enter-active {
+  transition:
+    transform var(--move-time) var(--spring-soft),
+    opacity var(--leave-time);
+}
+
+.panel-leave-active {
+  position: fixed !important;
+  right: 0;
+  transition:
+    transform var(--leave-time) ease-in,
+    opacity var(--leave-time);
+}
+
+.panel-enter-from,
+.panel-leave-to {
+  transform: translateX(80px);
+  opacity: 0;
+}
+
+.list-move,
+.list-enter-active {
+  transition:
+    transform var(--move-time) var(--spring-soft),
+    opacity var(--move-time);
+}
+
+.list-leave-active {
+  position: absolute;
+  width: 100%;
+  transition: opacity var(--leave-time);
+}
+
+.list-enter-from {
+  transform: scale(0.95);
+  opacity: 0;
+}
+
+.list-leave-to {
+  opacity: 0;
+}
+
+.draw {
+  animation: draw var(--move-time) 0.1s backwards;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes rise {
+  from {
+    transform: translateY(16px);
+    opacity: 0;
+  }
+}
+
+@keyframes pop {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+}
+
+@keyframes jump {
+  30% {
+    transform: translateY(-6px) scale(1.04);
+  }
+
+  60% {
+    transform: translateY(2px) scale(0.99);
+  }
+
+  80% {
+    transform: translateY(-1px);
+  }
+}
+
+@keyframes shake {
+  20%,
+  60% {
+    transform: translateX(-5px);
+  }
+
+  40%,
+  80% {
+    transform: translateX(5px);
+  }
+}
+
+@keyframes draw {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+}
+
+/* The real number stays in the text. The number that counts covers it for a short time. */
+@property --count {
+  syntax: "<integer>";
+  inherits: false;
+  initial-value: 0;
+}
+
+.count-up {
+  position: relative;
+  animation: hide-text var(--celebrate-time);
+
+  &::before {
+    position: absolute;
+    right: 0;
+    color: var(--q-primary);
+    opacity: 0;
+    counter-reset: count var(--count);
+    animation:
+      count var(--celebrate-time) ease-out,
+      show-text var(--celebrate-time);
+    content: counter(count) / "";
+  }
+}
+
+@keyframes count {
+  to {
+    --count: var(--to);
+  }
+}
+
+@keyframes hide-text {
+  from,
+  99% {
+    color: transparent;
+  }
+}
+
+@keyframes show-text {
+  from,
+  99% {
+    opacity: 1;
+  }
+}
+
+/* The slide between two pages. src/motion.ts names the elements. */
+:root {
+  view-transition-name: none;
+}
+
+.q-page-container {
+  overflow-x: clip;
+}
+
+.share-title {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+}
+
+/* The user can click the new page immediately. */
+::view-transition {
+  pointer-events: none;
+}
+
+::view-transition-group(*) {
+  z-index: 1;
+  animation-duration: var(--move-time);
+  animation-timing-function: var(--spring-soft);
+}
+
+::view-transition-group(root) {
+  z-index: 0;
+}
+
+::view-transition-old(*),
+::view-transition-new(*) {
+  animation-duration: var(--move-time);
+}
+
+::view-transition-old(root) {
+  animation: slide-out var(--leave-time) ease-in both;
+}
+
+.slides-back::view-transition-old(root) {
+  animation-name: slide-out-back;
+}
+
+::view-transition-old(header),
+::view-transition-old(footer) {
+  animation: fade-out var(--leave-time) both;
+}
+
+@keyframes slide-out {
+  to {
+    transform: translateX(-48px);
+    opacity: 0;
+  }
+}
+
+@keyframes slide-out-back {
+  to {
+    transform: translateX(48px);
+    opacity: 0;
+  }
+}
+
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
 /* Page parts */
 .side-panel {
   min-height: calc(100dvh - var(--header-height));
@@ -559,13 +994,33 @@ p:last-child {
   }
 }
 
+/* Only short fades stay. */
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,
   ::after {
+    scale: none !important;
     scroll-behavior: auto !important;
+    transition-delay: 0s !important;
     transition-duration: 0.01ms !important;
+    animation-delay: 0s !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
+  }
+
+  ::view-transition-old(root) {
+    animation-name: fade-out !important;
+  }
+
+  [class*="q-transition--"] {
+    transform: none !important;
+  }
+
+  .q-dialog__inner,
+  .q-dialog__backdrop,
+  .q-menu,
+  .q-notification {
+    transform: none !important;
+    transition: opacity var(--leave-time) !important;
   }
 }

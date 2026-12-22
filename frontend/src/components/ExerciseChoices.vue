@@ -7,7 +7,8 @@
       class="choice row no-wrap items-start"
       :class="{
         'choice--correct': choice.correct,
-        'choice--wrong': !choice.correct && selected.includes(index)
+        'choice--wrong': !choice.correct && selected.includes(index),
+        [solved ? 'choice--jump' : 'choice--shake']: selected.includes(index)
       }"
     >
       <span class="choice__mark row flex-center">
@@ -15,6 +16,7 @@
           v-if="choice.correct || selected.includes(index)"
           :name="choice.correct ? symRoundedCheck : symRoundedClose"
           size="20px"
+          class="draw"
         />
       </span>
       <div class="col">
@@ -42,7 +44,7 @@
       v-model="selected"
       :val="index"
       :disable
-      class="choice"
+      class="choice pressable"
       :class="{ 'choice--selected': selected.includes(index) }"
     >
       <markdown-text :text="choice" />
@@ -56,17 +58,24 @@ import {
   symRoundedClose
 } from "@quasar/extras/material-symbols-rounded";
 
+import { computed } from "vue";
+
 import type { Schemas } from "@/api/client";
 
 import MarkdownText from "./MarkdownText.vue";
 
 /** The choices of a question. With a solution, they show which ones are correct. */
-defineProps<{
+const { solution = undefined } = defineProps<{
   choices: string[];
   solution?: Schemas["Choice"][] | undefined;
   disable: boolean;
 }>();
 const selected = defineModel<number[]>({ required: true });
+const solved = computed(() =>
+  solution?.every(
+    ({ correct }, index) => correct === selected.value.includes(index)
+  )
+);
 </script>
 
 <style scoped lang="scss">
@@ -77,6 +86,14 @@ const selected = defineModel<number[]>({ required: true });
   border: 2px solid var(--outline);
   border-radius: 14px;
   list-style: none;
+
+  &--jump {
+    animation: jump var(--move-time);
+  }
+
+  &--shake {
+    animation: shake 0.3s;
+  }
 
   &--selected {
     border-color: var(--theme);

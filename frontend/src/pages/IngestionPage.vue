@@ -99,20 +99,22 @@
             @resume="resume"
           />
         </aside>
-        <aside
-          v-if="shownConcept"
-          ref="aside"
-          class="side-panel panel"
-          tabindex="-1"
-        >
-          <draft-concept
-            v-bind="shownConcept"
-            :key="shownConcept.concept.id"
-            :source="sourceOrId"
-            @close="close"
-            @select="open"
-          />
-        </aside>
+        <transition name="rise">
+          <aside
+            v-if="shownConcept"
+            ref="aside"
+            class="side-panel panel"
+            tabindex="-1"
+          >
+            <draft-concept
+              v-bind="shownConcept"
+              :key="shownConcept.concept.id"
+              :source="sourceOrId"
+              @close="close"
+              @select="open"
+            />
+          </aside>
+        </transition>
       </template>
       <q-dialog
         v-else

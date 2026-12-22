@@ -2,6 +2,8 @@
   <q-page :style="theme">
     <app-header
       :title="concept?.title ?? 'Exercises'"
+      :icon="concept"
+      :share="`concept-${conceptId}`"
       :subtitle
       :back="{ name: 'tree', params: { subjectId, conceptId } }"
       back-label="Back to the skill tree"
@@ -50,18 +52,13 @@
           :concept-id
           :session="session!"
           :strengthen
+          :was-completed
           @restart="start"
         />
       </div>
 
       <div v-else class="content q-pt-sm q-pb-lg">
-        <exercise-steps
-          class="q-mb-md"
-          :states="
-            session!.exercises.map(item => exerciseState(session!, item))
-          "
-          :present="position"
-        />
+        <exercise-steps class="q-mb-md" :states :present="position" />
         <missing-concepts
           v-if="missing.length && isFirst"
           class="q-mb-md"
@@ -127,7 +124,11 @@
       </div>
     </load-state>
 
-    <q-footer v-if="exercise" :style="{ marginBottom: `${keyboardHeight}px` }">
+    <q-footer
+      v-if="exercise"
+      ref="footer"
+      :style="{ marginBottom: `${keyboardHeight}px` }"
+    >
       <div class="content q-py-md">
         <div aria-live="polite">
           <exercise-feedback
@@ -211,7 +212,7 @@ import {
   symRoundedFlag,
   symRoundedWarning
 } from "@quasar/extras/material-symbols-rounded";
-import { Notify, useQuasar, type QBtn } from "quasar";
+import { Notify, useQuasar, type QBtn, type QFooter } from "quasar";
 import {
   computed,
   nextTick,
@@ -247,6 +248,7 @@ import { useLoad } from "@/composables/load";
 import { usePolling } from "@/composables/polling";
 import { drawingImage, type Stroke } from "@/drawing";
 import { missingConcepts } from "@/learning";
+import { isReduced, longMove, slidePage } from "@/motion";
 import { askReport } from "@/report";
 import {
   addExercises,
@@ -259,6 +261,7 @@ import {
   updateExercise,
   type Session
 } from "@/session";
+import { useLibraryStore } from "@/stores/library";
 
 const {
   subjectId,
@@ -286,21 +289,23 @@ const { data, error, load, refresh } = useLoad(async () => {
   return { tree, exercises };
 });
 
+const library = useLibraryStore();
+const tree = computed(() => data.value?.tree ?? library.trees.get(subjectId));
 const concept = computed(() =>
-  data.value?.tree.concepts.find(({ id }) => id === conceptId)
+  tree.value?.concepts.find(({ id }) => id === conceptId)
 );
 const theme = computed(() =>
   themeColor(
     Math.max(
       0,
-      data.value?.tree.themes.findIndex(
+      tree.value?.themes.findIndex(
         ({ id }) => id === concept.value?.theme_id
       ) ?? 0
     )
   )
 );
 const missing = computed(() =>
-  concept.value ? missingConcepts(data.value!.tree, concept.value) : []
+  concept.value ? missingConcepts(tree.value!, concept.value) : []
 );
 
 const correcting = computed(
@@ -309,6 +314,8 @@ const correcting = computed(
 usePolling(refresh, () => correcting.value);
 
 type Exercise = Schemas["ExerciseRead"];
+/** At the start of the session. */
+const wasCompleted = ref(false);
 const session = shallowRef<Session>();
 const exercise = computed(() => session.value?.queue[0]);
 const isFirst = computed(
@@ -344,6 +351,15 @@ const hasAnswer = computed(
 );
 
 const result = shallowRef<Schemas["AttemptResult"]>();
+/** The checked answer already counts, before the learner continues. */
+const states = computed(() => {
+  const { exercises } = session.value!;
+  const checked =
+    result.value && exercise.value
+      ? recordScore(session.value!, result.value.score)
+      : session.value!;
+  return exercises.map(item => exerciseState(checked, item));
+});
 const dontKnow = ref(false);
 const busy = ref(false);
 const reading = computed(
@@ -357,6 +373,7 @@ const tryKey = ref(0);
 const question = useTemplateRef("question");
 const checkButton = useTemplateRef<QBtn>("check");
 const continueButton = useTemplateRef<QBtn>("continue");
+const footer = useTemplateRef<QFooter>("footer");
 const keyboardHeight = useKeyboardHeight();
 
 function reset() {
@@ -371,6 +388,7 @@ async function start() {
   reset();
   await load();
   if (data.value && !error.value) {
+    wasCompleted.value = !!concept.value?.completed;
     session.value = (strengthen ? startStrengthening : startSession)(
       data.value.exercises
     );
@@ -414,10 +432,12 @@ async function send(unknown: boolean) {
       notifyError(reason);
       try {
         const variant = await loadVariant(asked.id);
-        if (variant && session.value) {
-          session.value = updateExercise(session.value, variant);
-        }
-        await showQuestion();
+        await slidePage(1, () => {
+          if (variant && session.value) {
+            session.value = updateExercise(session.value, variant);
+          }
+          return showQuestion();
+        });
         return;
       } catch (loadReason) {
         reason = loadReason;
@@ -428,8 +448,23 @@ async function send(unknown: boolean) {
   } finally {
     busy.value = false;
   }
+  const height = footer.value?.$el.offsetHeight;
   await nextTick();
   (continueButton.value ?? checkButton.value)?.$el.focus();
+  const element: HTMLElement | undefined = footer.value?.$el;
+  if (height && element && !isReduced()) {
+    const distance = Math.max(0, element.offsetHeight - height);
+    element.animate(
+      [{ transform: `translateY(${distance}px)` }, { transform: "none" }],
+      {
+        ...longMove(),
+        easing: "cubic-bezier(0.2, 0.7, 0.3, 1)",
+        // The feedback opens after a wrong choice shakes.
+        delay: result.value && !isPassed(result.value.score) ? 200 : 0,
+        fill: "backwards"
+      }
+    );
+  }
 }
 
 async function showQuestion() {
@@ -463,8 +498,10 @@ function report() {
       )
     };
     void load();
-    session.value = removeExercise(session.value!, id);
-    await showQuestion();
+    await slidePage(1, () => {
+      session.value = removeExercise(session.value!, id);
+      return showQuestion();
+    });
   });
 }
 
@@ -541,9 +578,12 @@ async function next(event: Event) {
       busy.value = false;
     }
   }
-  record();
-  if (variant) session.value = updateExercise(session.value!, variant);
-  await showQuestion();
+  await slidePage(1, () => {
+    if (!result.value) return undefined;
+    record();
+    if (variant) session.value = updateExercise(session.value!, variant);
+    return showQuestion();
+  });
 }
 
 const $q = useQuasar();
@@ -565,7 +605,13 @@ const canLeave = () =>
       message:
         "The app did not check this answer. It is lost if you leave. Your checked answers are saved.",
       ok: { label: "Leave", color: "primary" },
-      cancel: { label: "Stay", outline: true, color: "primary" }
+      cancel: {
+        label: "Stay",
+        outline: true,
+        color: "primary",
+        // The dialog calls onDismiss only after its animation.
+        onClickCapture: () => resolve(false)
+      }
     })
       .onOk(() => resolve(true))
       .onDismiss(() => resolve(false));
@@ -573,10 +619,13 @@ const canLeave = () =>
 
 async function finish() {
   if (!(await canLeave())) return;
-  record();
-  reset();
-  session.value = { ...session.value!, queue: [] };
-  window.scrollTo({ top: 0 });
+  await slidePage(1, async () => {
+    record();
+    reset();
+    session.value = { ...session.value!, queue: [] };
+    await nextTick();
+    window.scrollTo({ top: 0 });
+  });
 }
 
 onBeforeRouteLeave(canLeave);

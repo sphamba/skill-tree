@@ -1,5 +1,8 @@
 <template>
-  <ol class="row no-wrap non-selectable q-pa-none q-ma-none">
+  <ol
+    class="row no-wrap non-selectable relative-position q-pa-none q-ma-none"
+    :style="{ '--steps': states.length, '--present': present }"
+  >
     <li
       v-for="(state, index) in states"
       :key="index"
@@ -9,7 +12,7 @@
     >
       <span
         class="dot row flex-center text-caption text-weight-bold"
-        :class="[`dot--${state}`, { 'dot--present': index === present }]"
+        :class="`dot--${state}`"
       >
         <q-icon v-if="state === 'passed'" :name="symRoundedCheck" size="18px" />
         <q-icon
@@ -42,6 +45,26 @@ const names: Record<ExerciseState, string> = {
 </script>
 
 <style scoped lang="scss">
+ol {
+  overflow-x: clip;
+
+  /* The ring moves to the present step. */
+  &::after {
+    position: absolute;
+    width: calc(100% / var(--steps));
+    height: 100%;
+    background: radial-gradient(
+      circle,
+      transparent 14.5px,
+      var(--theme) 15px 17.5px,
+      transparent 18px
+    );
+    translate: calc(var(--present) * 100%);
+    transition: translate var(--move-time) var(--spring);
+    content: "";
+  }
+}
+
 li {
   height: 44px;
   list-style: none;
@@ -63,6 +86,10 @@ li {
   background: var(--surface);
   border: 3px solid var(--outline);
   border-radius: 50%;
+  transition:
+    color var(--move-time),
+    background-color var(--move-time),
+    border-color var(--move-time);
 
   &--failed {
     border-color: var(--theme);
@@ -72,11 +99,7 @@ li {
     color: var(--on-theme);
     background: var(--theme);
     border-color: var(--theme);
-  }
-
-  &--present {
-    outline: 3px solid var(--theme);
-    outline-offset: 2px;
+    animation: jump var(--move-time);
   }
 }
 </style>

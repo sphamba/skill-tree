@@ -28,5 +28,17 @@ export const useLibraryStore = defineStore("library", () => {
     }
   }
 
-  return { data, error, load, subjects, sources, ingestions, addSource };
+  /** The tree of each subject as the learner saw it last. A page can show it immediately. */
+  const trees = new Map<number, Schemas["SubjectTree"]>();
+
+  return {
+    data,
+    error,
+    load,
+    subjects,
+    sources,
+    ingestions,
+    addSource,
+    trees
+  };
 });

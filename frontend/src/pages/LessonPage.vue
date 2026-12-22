@@ -2,6 +2,8 @@
   <q-page :style="theme">
     <app-header
       :title="concept?.title ?? 'Lesson'"
+      :icon="concept"
+      :share="`concept-${conceptId}`"
       :subtitle="themeTitle"
       :back="treeLink"
       back-label="Back to the skill tree"
@@ -253,6 +255,7 @@ import { useLoad } from "@/composables/load";
 import { usePolling } from "@/composables/polling";
 import { conceptStatuses, missingConcepts } from "@/learning";
 import { askReport } from "@/report";
+import { useLibraryStore } from "@/stores/library";
 import { STATUS } from "@/tree";
 
 const NO_SOURCE =
@@ -290,20 +293,22 @@ void load();
 const lesson = computed(() => data.value?.lesson);
 usePolling(refresh, () => lesson.value?.state === "writing");
 
+const library = useLibraryStore();
+const tree = computed(() => data.value?.tree ?? library.trees.get(subjectId));
 const themeOf = ({ theme_id }: Schemas["ConceptNode"]) =>
-  data.value!.tree.themes.findIndex(({ id }) => id === theme_id);
+  tree.value!.themes.findIndex(({ id }) => id === theme_id);
 const concept = computed(() =>
-  data.value?.tree.concepts.find(({ id }) => id === conceptId)
+  tree.value?.concepts.find(({ id }) => id === conceptId)
 );
 const theme = computed(() =>
   themeColor(concept.value ? themeOf(concept.value) : 0)
 );
 const themeTitle = computed(
-  () => concept.value && data.value?.tree.themes[themeOf(concept.value)]?.title
+  () => concept.value && tree.value?.themes[themeOf(concept.value)]?.title
 );
 const missing = computed(() =>
   concept.value && !concept.value.completed
-    ? missingConcepts(data.value!.tree, concept.value)
+    ? missingConcepts(tree.value!, concept.value)
     : []
 );
 

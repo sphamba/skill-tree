@@ -17,7 +17,12 @@
         : "Your library has no documents."
     }}
   </p>
-  <ul v-else class="q-list q-list--separator q-pa-none q-ma-none">
+  <transition-group
+    v-else
+    tag="ul"
+    name="list"
+    class="q-list q-list--separator q-pa-none q-ma-none relative-position"
+  >
     <li
       v-for="source in found"
       :key="source.id"
@@ -53,7 +58,7 @@
       </q-item>
       <slot name="action" :source />
     </li>
-  </ul>
+  </transition-group>
 </template>
 
 <script setup lang="ts">

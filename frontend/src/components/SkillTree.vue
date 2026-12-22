@@ -1,5 +1,5 @@
 <template>
-  <div class="skill-tree">
+  <div class="skill-tree" :class="{ 'skill-tree--live': live }">
     <q-tabs
       v-if="compact"
       :model-value="shownTheme"
@@ -89,7 +89,7 @@
 
 <script setup lang="ts">
 import { useQuasar } from "quasar";
-import { computed, ref, useTemplateRef, watch } from "vue";
+import { computed, onMounted, ref, useTemplateRef, watch } from "vue";
 
 import { themeColor } from "@/colors";
 import {
@@ -113,7 +113,8 @@ const {
   themes,
   concepts,
   selected = undefined,
-  next = undefined
+  next = undefined,
+  unlocked = []
 } = defineProps<{
   themes: TreeTheme[];
   concepts: TreeConcept[];
@@ -121,6 +122,8 @@ const {
   selected?: Key | undefined;
   /** The concept to learn next. The tree starts there. */
   next?: Key | undefined;
+  /** The concepts that show how they become available. */
+  unlocked?: Key[];
 }>();
 const emit = defineEmits<{ select: [id: Key] }>();
 /** The theme on a small screen. */
@@ -163,8 +166,13 @@ const mapProps = computed(() => ({
   colors: colors.value,
   current: selected ?? visited.value,
   selected,
-  next
+  next,
+  unlocked
 }));
+
+/** Only the concepts that come after the first picture of the tree appear slowly. */
+const live = ref(false);
+onMounted(() => requestAnimationFrame(() => (live.value = true)));
 
 const map = useTemplateRef("map");
 

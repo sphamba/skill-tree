@@ -165,7 +165,9 @@ test("a wrong exercise comes back at the end, then the results show", async ({
   await page.keyboard.press("Escape");
 
   await button(page, "Next exercise").click();
-  await expect(page.getByRole("heading", { level: 2 })).toBeFocused();
+  await expect(
+    page.getByRole("heading", { name: "Give the matrix" })
+  ).toBeFocused();
   await page.getByLabel("Your answer").fill("Ones on the diagonal");
   await button(page, "Check the answer").click();
   await expect(page.getByText("I read your answer.")).toBeVisible();
@@ -319,6 +321,8 @@ test("a browser that cannot write WebP sends the drawing as PNG", async ({
 });
 
 test("one pointer draws, and a pen replaces the palm", async ({ page }) => {
+  // The positions are those of a pad that does not move.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await openPage(page, [openQuestion]);
   await page.getByRole("tab", { name: "Drawing" }).click();
   const pad = page.getByRole("img", { name: "Your drawing" });
@@ -436,7 +440,8 @@ test("the page asks before an answer without a check is lost", async ({
   await expect(page.getByLabel("Your answer")).toHaveValue("Ones");
 
   await back.click();
-  await button(page, "Leave").click();
+  // The first dialog can still be on its way out.
+  await button(page, "Leave").last().click();
   await expect(page).toHaveURL("/subjects/2/tree/5");
 });
 
@@ -528,7 +533,8 @@ test("a reported exercise leaves the session until its correction is ready", asy
 
   // Before the answer, without a text
   await button(page, "Report an error").click();
-  await button(page, "Send the report").click();
+  // The first dialog can still be on its way out.
+  await button(page, "Send the report").last().click();
   await expect(question).toHaveText("The model examines your report");
   expect(reports).toEqual([
     { variant: 0, text: "A translation is linear." },

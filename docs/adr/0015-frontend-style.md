@@ -21,6 +21,7 @@ All pages need the same look, in light and dark mode, on phones and desktops. Qu
 - Two fingers or a double tap do not zoom the page on a touch screen, because they easily change the page by accident (`touch-action: pan-x pan-y`). The zoom of the browser menu and Ctrl with the mouse wheel stay available.
 - `ZoomView.vue` opens a picture, a diagram, an equation or a source page in a layer with its own zoom. The layer is a native modal `<dialog>`, which keeps the focus and closes with Escape.
 - The text of buttons, menus, headers and the tree cannot be selected, so that a long touch does not select it. Lessons, questions, answers, sources and error messages can be selected.
+- [0021](0021-motion.md) contains the rules for animations.
 
 ## Consequences
 

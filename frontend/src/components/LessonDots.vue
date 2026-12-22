@@ -9,7 +9,7 @@
       :aria-label="`Page ${number} of ${pages}`"
       :aria-current="number === present ? 'page' : undefined"
     >
-      <span class="dot row flex-center text-caption text-weight-bold">
+      <span class="dot pressable row flex-center text-caption text-weight-bold">
         {{ number }}
       </span>
     </router-link>
@@ -57,6 +57,9 @@ a {
     width: 100%;
     height: 3px;
     background: var(--outline);
+    transition:
+      height var(--move-time) var(--spring),
+      background-color var(--move-time);
     content: "";
   }
 
@@ -77,6 +80,12 @@ a {
   background: var(--surface);
   border: 3px solid var(--outline);
   border-radius: 50%;
+  transition:
+    width var(--move-time) var(--spring),
+    height var(--move-time) var(--spring),
+    border var(--move-time),
+    color var(--move-time),
+    background-color var(--move-time);
 
   .done & {
     color: var(--on-theme);

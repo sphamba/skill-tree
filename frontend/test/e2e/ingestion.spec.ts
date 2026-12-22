@@ -438,6 +438,8 @@ test("the approval starts the lessons, and the page shows their progress", async
 test("each concept has a dot, and the page shows the concepts in work", async ({
   page
 }) => {
+  // The pointer stays on the same dot if the section does not move.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   const state = await mockIngestion(page, {
     step: "exercises",
     concepts: 4,

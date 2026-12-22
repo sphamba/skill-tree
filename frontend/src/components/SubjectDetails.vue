@@ -7,10 +7,13 @@
         :style="subjectColor(subject)"
         size="64px"
         class="q-mr-md"
+        :data-share="`subject-${subject.id}-icon`"
       />
       <div class="col">
         <h2 v-if="$q.screen.gt.sm" class="text-h4 break-word">
-          {{ subject.title }}
+          <span class="share-title" :data-share="`subject-${subject.id}-title`">
+            {{ subject.title }}
+          </span>
         </h2>
         <div class="break-word">{{ subject.description }}</div>
       </div>
