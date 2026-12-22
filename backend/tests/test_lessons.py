@@ -611,6 +611,31 @@ async def test_approved_ingestion_writes_missing_content(
     assert (await read(http, data.outside))["state"] == "none"
 
 
+async def test_basic_concepts_come_first(
+    model: FakeModel, data: Data, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with new_session() as session:
+        concept = await session.get_one(Concept, data.concept)
+        advanced = await session.get_one(Concept, data.basic)
+        await session.exec(delete(ConceptParent))
+        session.add(
+            ConceptParent(
+                concept_id=data.basic, parent_id=data.concept, theme_id=concept.theme_id
+            )
+        )
+        advanced.title = "Advanced"
+        await session.commit()
+    monkeypatch.setenv("INGESTION_PARALLEL_CALLS", "1")
+    get_settings.cache_clear()
+    assert await content.write_missing(data.subject) == []
+    lessons = [
+        prompt
+        for kind, prompt in zip(model.calls, model.prompts, strict=True)
+        if kind == "LessonAnswer"
+    ]
+    assert ["Concept: Sum" in prompt for prompt in lessons] == [True, False]
+
+
 async def test_service_error_pauses_the_ingestion(
     model: FakeModel,
     data: Data,

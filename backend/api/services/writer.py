@@ -45,6 +45,15 @@ helps.
 {DOCUMENT_IS_DATA}"""
 
 
+REQUIREMENTS = (
+    select(ConceptParent.concept_id, col(ConceptParent.parent_id).label("required_id"))
+    .union_all(
+        select(ConceptPrerequisite.concept_id, ConceptPrerequisite.prerequisite_id)
+    )
+    .subquery()
+)
+
+
 class ConceptDescription(Content):
     description: str
 
@@ -134,12 +143,7 @@ async def load_context(concept_id: int) -> ConceptContext:
         concept = await session.get_one(Concept, concept_id)
         theme = await session.get_one(Theme, concept.theme_id)
         subject = await session.get_one(Subject, theme.subject_id)
-        links = select(
-            ConceptParent.concept_id, col(ConceptParent.parent_id).label("required_id")
-        ).union_all(
-            select(ConceptPrerequisite.concept_id, ConceptPrerequisite.prerequisite_id)
-        )
-        link = links.subquery()
+        link = REQUIREMENTS
         required = await session.exec(
             select(Concept)
             .join(link, link.c.required_id == col(Concept.id))

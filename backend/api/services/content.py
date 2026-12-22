@@ -6,6 +6,7 @@ The request is in the row of the concept, so that the work continues after a res
 import asyncio
 import logging
 from enum import StrEnum
+from graphlib import TopologicalSorter
 
 from openai import BadRequestError, OpenAIError, UnprocessableEntityError
 from sqlalchemy import ColumnElement
@@ -20,6 +21,7 @@ from api.models.ingestion import IngestionStep
 from api.services.exercises import EXERCISES_PER_CONCEPT, add_exercises
 from api.services.lessons import write_lesson
 from api.services.llm import InvalidAnswerError
+from api.services.writer import REQUIREMENTS
 
 logger = logging.getLogger(__name__)
 
@@ -184,6 +186,12 @@ async def _write_requests(subject_id: int) -> list[str]:
                 .order_by(col(Concept.id))
             )
         ).all()
+        titles = {concept_id: title for concept_id, title in concepts if concept_id}
+        required: dict[int, list[int]] = {concept_id: [] for concept_id in titles}
+        links = select(REQUIREMENTS.c.concept_id, REQUIREMENTS.c.required_id)
+        for concept_id, required_id in await session.exec(links):
+            if concept_id in titles and required_id in titles:
+                required[concept_id].append(required_id)
     # Without this limit, all concepts wait for their diagrams, and none is ready early.
     limit = asyncio.Semaphore(get_settings().ingestion_parallel_calls)
 
@@ -192,9 +200,9 @@ async def _write_requests(subject_id: int) -> list[str]:
             return title, await start(concept_id)
 
     tasks = [
-        asyncio.create_task(write(concept_id, title))
-        for concept_id, title in concepts
-        if concept_id
+        # The learner starts with the basic concepts.
+        asyncio.create_task(write(concept_id, titles[concept_id]))
+        for concept_id in TopologicalSorter(required).static_order()
     ]
     failed = set()
     service_errors = 0
@@ -213,7 +221,7 @@ async def _write_requests(subject_id: int) -> list[str]:
                 service_errors = 0
     finally:
         await _cancel(tasks)
-    return [title for _, title in concepts if title in failed]
+    return [title for title in titles.values() if title in failed]
 
 
 async def _fail_waiting(subject_id: int, error: str) -> None:

@@ -47,8 +47,19 @@ flowchart LR
 - The request and the lesson change in the same transaction. After a restart, the app continues the requests without an error. If the database is not available, the work waits and continues. A new request after a failure does only the missing part, and keeps the instruction.
 - The API refuses a request for a concept in the state `writing`, or while a task writes its content.
 - After the approval of a draft, the step `exercises` of the [ingestion](0013-llm-ingestion.md) makes requests for all concepts that the sources explain and that have no lesson or fewer than five exercises.
+- The basic concepts come first: the work on a concept starts after the start of the work on its parents and prerequisites. A concept is ready immediately after its own lesson, so that the learner can start before the end of the work.
 - A failed concept does not stop the others. If the service fails for five concepts in sequence, or for all concepts, the ingestion pauses. Its waiting requests get the error, but a request of the learner that is in work continues.
 - `INGESTION_PARALLEL_CALLS` is one limit for all lessons, exercises, diagrams and icons. The same number limits the concepts that are in work in an ingestion. Without this second limit, all concepts wait for their diagrams, and none is ready early.
+- A test with a hosted service, 8 parallel calls and a document of 981 pages with 107 concepts gave these times after the approval:
+
+  | Result | Time |
+  | --- | --- |
+  | 10 concepts are ready | 3.6 minutes |
+  | 50 concepts are ready | 15 minutes |
+  | 107 concepts are ready | 31 minutes |
+  | All icons are ready | 32 minutes |
+
+- Each concept needed approximately 16,000 output tokens: 59 % for the text of the lesson, 19 % for the exercises, and 22 % for the drawings. The writer had the effort `low`, and the drawer had `none`. Without reasoning, the writer made errors in examples and in the correct choices of exercises.
 
 ### Replacement
 
