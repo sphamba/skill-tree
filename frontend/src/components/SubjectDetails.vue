@@ -90,7 +90,9 @@
             class="row no-wrap items-center q-py-sm"
             :style="themeColor(position)"
           >
-            <span class="col-4 text-theme text-weight-medium break-word">
+            <span
+              class="col-6 col-md-4 text-theme text-weight-medium break-word"
+            >
               {{ theme.title }}
             </span>
             <q-linear-progress
