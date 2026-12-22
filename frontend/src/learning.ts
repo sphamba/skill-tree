@@ -53,3 +53,15 @@ export function availableConcepts({ themes, concepts }: Tree): Concept[] {
 /** The concept to learn next, or undefined if the subject is complete or empty. */
 export const nextConcept = (tree: Tree): Concept | undefined =>
   availableConcepts(tree)[0];
+
+/** The concepts from the sources to complete before this one. */
+export const missingConcepts = (
+  { concepts }: Tree,
+  { parent_ids, prerequisite_ids }: Concept
+) =>
+  concepts.filter(
+    ({ id, from_sources, completed }) =>
+      from_sources &&
+      !completed &&
+      (parent_ids.includes(id) || prerequisite_ids.includes(id))
+  );

@@ -1,0 +1,96 @@
+import type { Schemas } from "@/api/client";
+
+type Exercise = Schemas["ExerciseRead"];
+type AttemptResult = Pick<Schemas["AttemptResult"], "score" | "solution">;
+
+const PASS_SCORE = 0.8;
+export const isPassed = (score: number) => score >= PASS_SCORE;
+
+/** The exercises that the learner does one after the other. */
+export interface Session {
+  exercises: Exercise[];
+  /** The exercises that are not passed. The first one is the present exercise. */
+  queue: Exercise[];
+  /** The scores of each exercise id, from the first try to the last try. */
+  scores: Record<number, number[]>;
+}
+
+/** Contains the exercises that are not passed, or all exercises if all are passed. */
+export function startSession(all: Exercise[]): Session {
+  const open = all.filter(({ last_score }) => !isPassed(last_score ?? 0));
+  const exercises = open.length ? open : all;
+  return { exercises, queue: exercises, scores: {} };
+}
+
+/** Saves the score of the present exercise. A failed exercise goes to the end. */
+export function recordScore(session: Session, score: number): Session {
+  const [present, ...others] = session.queue;
+  if (!present) return session;
+  return {
+    ...session,
+    queue: isPassed(score) ? others : [...others, present],
+    scores: {
+      ...session.scores,
+      [present.id]: [...(session.scores[present.id] ?? []), score]
+    }
+  };
+}
+
+export type ExerciseState = "passed" | "failed" | "open";
+
+export function exerciseState(session: Session, { id }: Exercise) {
+  const score = session.scores[id]?.at(-1);
+  const state: ExerciseState =
+    score === undefined ? "open" : isPassed(score) ? "passed" : "failed";
+  return state;
+}
+
+const percent = (fraction: number) => Math.round(fraction * 100);
+
+export function sessionResults(session: Session) {
+  const exercises = session.exercises.map(exercise => ({
+    exercise,
+    state: exerciseState(session, exercise),
+    tries: session.scores[exercise.id]?.length ?? 0
+  }));
+  const first = Object.values(session.scores).map(([score]) => score!);
+  return {
+    exercises,
+    passed: exercises.filter(({ state }) => state === "passed").length,
+    /** The average score of the first tries, in percent. */
+    firstScore: percent(
+      first.reduce((sum, score) => sum + score, 0) / (first.length || 1)
+    )
+  };
+}
+
+export type Verdict = "correct" | "partial" | "wrong" | "unknown";
+
+export function verdict(
+  { score, solution }: AttemptResult,
+  dontKnow: boolean
+): { kind: Verdict; title: string } {
+  if (dontKnow) return { kind: "unknown", title: "Here is the solution" };
+  if (isPassed(score)) return { kind: "correct", title: "Correct" };
+  if (score > 0 && solution.answer_type === "open") {
+    // 79.6% must not show as 80%, because 80% is correct.
+    const shown = Math.min(percent(score), percent(PASS_SCORE) - 1);
+    return { kind: "partial", title: `Partly correct: ${shown}%` };
+  }
+  return { kind: "wrong", title: "Not correct" };
+}
+
+/** Compares the confidence, in percent, with the result. */
+export function confidenceText(confidence: number, kind: Verdict): string {
+  if (kind === "unknown") return "";
+  const sure = confidence > 50;
+  const opinion = `You were ${sure ? "" : "only "}${confidence}% sure`;
+  if (kind === "correct") {
+    return `${opinion}, ${sure ? "and" : "but"} you are correct.`;
+  }
+  const answer =
+    kind === "partial"
+      ? "your answer is only partly correct"
+      : "your answer is not correct";
+  return `${opinion}, ${sure ? "but" : "and"} ${answer}.`;
+}

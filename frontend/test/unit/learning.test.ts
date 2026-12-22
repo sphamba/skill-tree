@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 
 import {
   availableConcepts,
+  missingConcepts,
   nextConcept,
   subjectProgress,
   themeClass
@@ -47,6 +48,18 @@ test("a concept outside the sources is not proposed and does not block", () => {
       concept(2, { parent_ids: [1] })
     )
   ).toEqual([2]);
+});
+
+test("the missing concepts are from the sources and not completed", () => {
+  const last = concept(5, { parent_ids: [1, 2, 3], prerequisite_ids: [4] });
+  const all = tree(
+    concept(1, { completed: true }),
+    concept(2),
+    concept(3, { from_sources: false }),
+    concept(4, { theme_id: 2 }),
+    last
+  );
+  expect(missingConcepts(all, last).map(({ id }) => id)).toEqual([2, 4]);
 });
 
 test("the next concept follows the order of the themes", () => {
