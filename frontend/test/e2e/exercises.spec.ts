@@ -321,25 +321,26 @@ test("a browser that cannot write WebP sends the drawing as PNG", async ({
 });
 
 test("one pointer draws, and a pen replaces the palm", async ({ page }) => {
-  // The positions are those of a pad that does not move.
-  await page.emulateMedia({ reducedMotion: "reduce" });
   await openPage(page, [openQuestion]);
   await page.getByRole("tab", { name: "Drawing" }).click();
   const pad = page.getByRole("img", { name: "Your drawing" });
-  const box = (await pad.boundingBox())!;
+  /** Finds the pad again for each event, because the page can move. */
   const send = (
     type: string,
     pointerId: number,
     pointerType: string,
     x: number
   ) =>
-    pad.dispatchEvent(type, {
-      pointerId,
-      pointerType,
-      clientX: box.x + x,
-      clientY: box.y + x,
-      bubbles: true
-    });
+    pad.evaluate(
+      (element, { type, x, ...options }) => {
+        const { left, top } = element.getBoundingClientRect();
+        const position = { clientX: left + x, clientY: top + x };
+        element.dispatchEvent(
+          new PointerEvent(type, { ...options, ...position, bubbles: true })
+        );
+      },
+      { type, pointerId, pointerType, x }
+    );
   // The browser captures only real pointers.
   await page.evaluate(() => {
     Element.prototype.setPointerCapture = () => {};

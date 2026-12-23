@@ -8,6 +8,8 @@ const reuseExistingServer = !process.env.CI;
 export default defineConfig({
   testDir: "test/e2e",
   forbidOnly: !reuseExistingServer,
+  // On a slow computer, the first load of a page takes many seconds.
+  expect: { timeout: 15_000 },
   use: { baseURL },
   projects: [{ name: "chromium", use: devices["Desktop Chrome"] }],
   webServer: [

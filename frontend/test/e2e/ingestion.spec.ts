@@ -508,8 +508,10 @@ test("each concept has a dot, and the page shows the concepts in work", async ({
     concepts: [item(3, "Matrix", "failed"), item(4, "Determinant", "waiting")]
   });
   await page.clock.runFor(3000);
-  await expect(page.getByText("Failed. Matrix")).toBeVisible();
+  // The dots move up when this list disappears.
   await expect(page.getByRole("heading", { name: "Now" })).toBeHidden();
+  await dots.locator("[data-dot='2']").hover();
+  await expect(page.getByText("Failed. Matrix")).toBeVisible();
 
   Object.assign(state.summary, { concepts_ready: 3, error: null });
   await page.reload();

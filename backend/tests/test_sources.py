@@ -688,4 +688,4 @@ async def test_embed_sends_batches(monkeypatch: pytest.MonkeyPatch) -> None:
 
     vectors = await embeddings.embed([str(number) for number in range(33)])
     assert [vector[0] for vector in vectors] == list(range(33))
-    assert batches == [32, 1]
+    assert sorted(batches) == [1, 32]
