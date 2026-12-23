@@ -2,6 +2,8 @@
 
 skill-tree generates custom lessons and exercises from your documents, for example PDF files. It organizes the concepts of a subject in a skill tree, and helps you to learn and repeat them.
 
+![The skill tree of the subject Lenia in dark mode: two themes with ten concepts, and lines that show which concepts come first](docs/images/skill-tree.png)
+
 The app is in development. See [TODO.md](TODO.md) for the planned functions.
 
 ## Requirements
