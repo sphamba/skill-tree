@@ -44,6 +44,7 @@ from api.services import (
     variants,
     writer,
 )
+from api.services.claude_code import UsageLimitError
 from api.services.ingestion import IngestionStateError, new_session
 from api.services.sources import SourceInUseError
 from api.views.ingestions import read_progress, summaries
@@ -671,6 +672,34 @@ async def test_service_error_pauses_and_keeps_the_work(
         "Themes",
         *["ConceptDescription"] * 2,
     ]
+    assert (await load(ingestion_id)).step == IngestionStep.REVIEW
+
+
+async def test_usage_limit_stops_the_reading(
+    model: FakeModel, ids: tuple[int, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PARALLEL_CALLS", "1")
+    get_settings.cache_clear()
+
+    def fail_after_page_2(kind: str, prompt: str) -> dict[str, Any]:
+        if kind == "PageAnswer" and model.calls.count(kind) > 2:
+            raise UsageLimitError("It resets on Monday.")
+        return answer(kind, prompt)
+
+    model.answer = fail_after_page_2
+    ingestion_id = await ingest(ids)
+    row = await load(ingestion_id)
+    assert (row.step, row.error) == (IngestionStep.READING, "It resets on Monday.")
+    async with new_session() as session:
+        pages = (await session.exec(select(IngestionPage))).all()
+        assert sum(page.result is None for page in pages) == 1
+        assert not any(page.error for page in pages)
+
+        model.answer = answer
+        model.calls.clear()
+        await ingestion.resume(session, ingestion_id)
+    await ingestion.run(ingestion_id)
+    assert model.calls.count("PageAnswer") == 1
     assert (await load(ingestion_id)).step == IngestionStep.REVIEW
 
 

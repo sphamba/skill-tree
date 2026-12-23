@@ -77,7 +77,7 @@ flowchart LR
 - The draft contains only the exercises that are in the document.
 - After the approval, one LLM call for each concept adds exercises until the concept has five, with multiple-choice and open questions. The call gets the passages that the concept references. Then the writer writes the missing [lesson](0017-lessons.md).
 - If an answer stays invalid, its valid exercises are saved, and the ingestion reports the concept.
-- The missing [icons](0014-drawings.md) follow the lessons. An icon that fails does not change the result of the ingestion.
+- The missing [icons](0014-drawings.md) follow the lessons. An icon that fails does not change the result of the ingestion, but a usage limit pauses it.
 - The code mixes the order of the choices, because the LLM frequently puts the correct choice first. Exercises from the document keep their order.
 
 ### Execution
@@ -89,6 +89,7 @@ flowchart LR
 - If the answer for a group of pages or a batch of results stays invalid, the code divides it into two halves and tries again. A single page with an invalid answer is skipped and reported. The user can read it again.
 - After 10 failed pages without a result, the ingestion pauses, because the cause is probably the configuration.
 - If a model service is not available, the ingestion pauses with an error until the user resumes it.
+- If the [usage limit](0025-claude-code-provider.md) of a subscription is reached, the ingestion pauses at the first refused call, in all steps. The error gives the time of the reset. The finished pages, concepts, lessons and exercises stay, and the user resumes the ingestion after this time.
 
 ### Page in the app
 

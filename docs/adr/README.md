@@ -36,3 +36,4 @@ Each file records one decision and its reasons. The records always describe the 
 | [0022](0022-exercise-variants.md) | Variants of exercises |
 | [0023](0023-number-and-formula-answers.md) | Number and formula answers |
 | [0024](0024-writing-style.md) | Writing style and glossary |
+| [0025](0025-claude-code-provider.md) | Claude Code as an LLM provider |

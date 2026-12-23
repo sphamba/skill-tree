@@ -21,6 +21,7 @@ from api.models import Concept, Exercise, Ingestion, Lesson, LessonPage, Theme
 from api.models.concept import ContentRequest
 from api.models.ingestion import IngestionStep
 from api.services.calls import Priority, priority
+from api.services.claude_code import UsageLimitError
 from api.services.exercises import (
     EXERCISES_PER_CONCEPT,
     add_exercises,
@@ -255,6 +256,8 @@ async def _write(concept_id: int) -> Exception | None:
         except (InvalidAnswerError, OpenAIError, ConfigurationError) as error:
             failure = error
             messages.append(f"{name}: {error}")
+            if isinstance(error, UsageLimitError):
+                break
         except Exception as error:
             if not await exists(Concept, concept_id):
                 logger.info("The concept was deleted during the work: %s", title)
@@ -370,6 +373,8 @@ async def _write_requests(subject_id: int) -> list[str]:
             title, error = await task
             if error:
                 failed.add(title)
+            if isinstance(error, UsageLimitError):
+                raise error
             if isinstance(error, ConfigurationError | OpenAIError) and not isinstance(
                 error, ANSWER_ERRORS
             ):

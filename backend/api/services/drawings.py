@@ -20,6 +20,7 @@ from openai.types.chat import (
 from PIL import Image, ImageChops
 
 from api.models.types import Content
+from api.services.claude_code import UsageLimitError
 from api.services.llm import InvalidAnswerError, ask
 
 logger = logging.getLogger(__name__)
@@ -208,7 +209,7 @@ async def draw(kind: Kind, request: str) -> str:
                 role="drawer",
                 has_formulas=False,
             )
-        except (InvalidAnswerError, OpenAIError) as error:
+        except (InvalidAnswerError, OpenAIError, UsageLimitError) as error:
             if best is None:
                 raise
             logger.warning("The drawing has no more corrections: %s", error)

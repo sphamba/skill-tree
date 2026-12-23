@@ -1,7 +1,7 @@
 from functools import lru_cache
 from ipaddress import IPv4Address
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from pydantic import (
@@ -21,6 +21,8 @@ EmptyIsNone = BeforeValidator(lambda value: value or None)
 RootPath = Annotated[Path, AfterValidator(lambda path: ROOT / path)]
 OptionalStr = Annotated[str | None, EmptyIsNone]
 OptionalSecret = Annotated[SecretStr | None, EmptyIsNone]
+Provider = Literal["openai", "claude-code"]
+OptionalProvider = Annotated[Provider | None, EmptyIsNone]
 
 
 class ConfigurationError(RuntimeError):
@@ -46,36 +48,45 @@ class Settings(BaseSettings):
 
     storage_dir: RootPath = ROOT / "storage"
 
+    llm_provider: Annotated[
+        Provider, BeforeValidator(lambda value: value or "openai")
+    ] = "openai"
     llm_endpoint: OptionalStr = None
     llm_model: OptionalStr = None
     llm_effort: OptionalStr = None
     llm_api_key: OptionalSecret = None
 
+    reader_provider: OptionalProvider = None
     reader_endpoint: OptionalStr = None
     reader_api_key: OptionalSecret = None
     reader_model: OptionalStr = None
     reader_effort: OptionalStr = None
 
+    orchestrator_provider: OptionalProvider = None
     orchestrator_endpoint: OptionalStr = None
     orchestrator_api_key: OptionalSecret = None
     orchestrator_model: OptionalStr = None
     orchestrator_effort: OptionalStr = None
 
+    writer_provider: OptionalProvider = None
     writer_endpoint: OptionalStr = None
     writer_api_key: OptionalSecret = None
     writer_model: OptionalStr = None
     writer_effort: OptionalStr = None
 
+    drawer_provider: OptionalProvider = None
     drawer_endpoint: OptionalStr = None
     drawer_api_key: OptionalSecret = None
     drawer_model: OptionalStr = None
     drawer_effort: OptionalStr = None
 
+    recipe_provider: OptionalProvider = None
     recipe_endpoint: OptionalStr = None
     recipe_api_key: OptionalSecret = None
     recipe_model: OptionalStr = None
     recipe_effort: OptionalStr = None
 
+    scorer_provider: OptionalProvider = None
     scorer_endpoint: OptionalStr = None
     scorer_api_key: OptionalSecret = None
     scorer_model: OptionalStr = None

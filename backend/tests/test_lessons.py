@@ -35,6 +35,7 @@ from api.models.source import SourceKind
 from api.models.types import EMBEDDING_DIMENSIONS, Box
 from api.services import content, ingestion, lessons, llm
 from api.services.calls import Priority, priority
+from api.services.claude_code import UsageLimitError
 from api.services.completions import record_dont_know
 from api.services.ingestion import new_session
 
@@ -44,6 +45,10 @@ TEXT = "A sum adds two numbers. The order is free."
 DIAGRAM = (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">'
     '<circle cx="200" cy="150" r="40" stroke="line"/></svg>'
+)
+ICON = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">'
+    '<circle cx="24" cy="24" r="9" stroke="line"/></svg>'
 )
 SEEN = {"variant": 0}
 SERVICE_ERROR = APIConnectionError(request=httpx2.Request("POST", "http://llm.test"))
@@ -766,6 +771,37 @@ async def test_service_error_pauses_the_ingestion(
     assert model.calls == ["LessonAnswer"] * 2
     row = (await http.get(f"/ingestions/{ingestion_id}")).json()
     assert (row["step"], row["error"], row["concepts_ready"]) == ("done", None, 2)
+
+
+@pytest.mark.parametrize("kind", ["LessonAnswer", "DrawingAnswer"])
+async def test_usage_limit_after_the_approval(
+    model: FakeModel,
+    data: Data,
+    http: httpx2.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+) -> None:
+    monkeypatch.setenv("PARALLEL_CALLS", "1")
+    get_settings.cache_clear()
+    model.answers["LessonAnswer"] = {"pages": [page("Text", GOOD)]}
+    model.answers["DrawingAnswer"] = {"problems": [], "svg": ICON}
+    finished = model.answers[kind]
+    model.answers[kind] = UsageLimitError("It resets on Monday.")
+    ingestion_id = await add_ingestion(data, IngestionStep.EXERCISES, Draft())
+    await ingestion.run(ingestion_id)
+    row = (await http.get(f"/ingestions/{ingestion_id}")).json()
+    assert (row["step"], row["error"]) == ("exercises", "It resets on Monday.")
+    if kind == "LessonAnswer":
+        assert model.calls.count(kind) == 1
+
+    model.answers[kind] = finished
+    model.calls.clear()
+    async with new_session() as session:
+        await ingestion.resume(session, ingestion_id)
+    await ingestion.run(ingestion_id)
+    row = (await http.get(f"/ingestions/{ingestion_id}")).json()
+    assert (row["step"], row["error"], row["concepts_ready"]) == ("done", None, 2)
+    assert ("LessonAnswer" in model.calls) == (kind == "LessonAnswer")
 
 
 async def test_request_continues_after_a_database_error(

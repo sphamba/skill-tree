@@ -14,6 +14,10 @@ import httpx2
 from api.config import get_settings
 
 
+class InvalidAnswerError(ValueError):
+    pass
+
+
 class Priority(IntEnum):
     LEARNER = 0
     """A learner waits for the response of the API."""

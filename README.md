@@ -56,7 +56,7 @@ The app has no login, so use a reverse proxy for access control and HTTPS.
 
 ## Ingest a document
 
-Set the `LLM_` and `EMBEDDING_` variables in `.env`, and start the app again. The LLM must accept images. Each LLM role, for example the page reader or the writer, can use a different service. The text and the page images go to the configured LLM service.
+Set the `LLM_` and `EMBEDDING_` variables in `.env`, and start the app again. The LLM must accept images. Each LLM role, for example the page reader or the writer, can use a different service. With the provider `claude-code`, a role uses the login of your `claude` program (Claude Code) and not an API key. Read the [conditions](docs/adr/0025-claude-code-provider.md) first. The text and the page images go to the configured LLM service.
 
 1. In the app, select "New subject". Write a name, add a document (PDF, PNG, JPEG or WebP), and start to read.
 2. The app reads the document and shows a draft of themes and concepts. The first document also downloads the docling models (about 1.1 GB).

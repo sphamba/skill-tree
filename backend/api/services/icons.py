@@ -9,6 +9,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from api.config import get_settings
 from api.db import get_engine
 from api.models import Concept, Subject, Theme
+from api.services.claude_code import UsageLimitError
 from api.services.drawings import draw
 from api.services.sources import SourceNotFoundError, find_file
 
@@ -57,15 +58,20 @@ async def add_missing_icons(subject_id: int) -> None:
     async def add(row: Subject | Theme | Concept, request: str) -> None:
         try:
             await _save(row, await draw("icon", request))
+        except UsageLimitError:
+            raise
         except Exception as error:
             logger.warning("No icon for %s: %s", row.title, error)
         else:
             logger.info("Icon added: %s", row.title)
 
-    async with asyncio.TaskGroup() as group:
-        for row, request in requests:
-            if row.icon_path is None:
-                group.create_task(add(row, request))
+    try:
+        async with asyncio.TaskGroup() as group:
+            for row, request in requests:
+                if row.icon_path is None:
+                    group.create_task(add(row, request))
+    except ExceptionGroup as errors:
+        raise errors.exceptions[0] from errors
 
 
 async def _save(row: Subject | Theme | Concept, svg: str) -> None:

@@ -7,6 +7,7 @@ The application must work with different model providers, hosted or local.
 ## Decision
 
 - Each of the three services has its own endpoint, model and API key variables. The LLM also has an effort variable.
+- `LLM_PROVIDER` selects how the application calls the LLM: `openai` (default) or `claude-code`. This record describes `openai`. [0025](0025-claude-code-provider.md) describes the differences of `claude-code`.
 - The LLM service uses the Chat Completions API through the `openai` library, because most compatible servers support this API. It sends `reasoning_effort` only when an effort is set.
 - Each LLM call has one of six roles:
 
@@ -19,7 +20,8 @@ The application must work with different model providers, hosted or local.
   | Recipe | Writes the [variants](0022-exercise-variants.md) of exercises without a script | `RECIPE_*` |
   | Scorer | Scores the texts and drawings of a learner, and reads drawings of [numbers and formulas](0023-number-and-formula-answers.md) | `SCORER_*` |
 
-- Each role has its own optional endpoint, API key, model and effort. A variable without a value uses the `LLM_*` value.
+- Each role has its own optional provider, endpoint, API key, model and effort. A variable without a value uses the `LLM_*` value.
+- A role with a provider that is different from `LLM_PROVIDER` uses no other `LLM_*` value, because these values belong to a different service.
 - `LLM_API_KEY` is only for `LLM_ENDPOINT`. If a role has its own endpoint, the application sends only the key of the role.
 - The LLM service sends its answer as a stream. In a test with a hosted service, calls without a stream failed after 120 seconds with the status 504, and calls with a stream continued for more than 160 seconds.
 - Structured answers use the `json_schema` response format. The code also validates them, because not all servers enforce the schema.
@@ -43,5 +45,5 @@ The application must work with different model providers, hosted or local.
 - At the start of a line in a block equation, the code cannot see the difference between a damaged `\nu`, `\ne` or `\ni` and a variable. It accepts the text.
 - The embedding model must return 4096 dimensions. A different size needs a code change and a migration.
 - The reader, the writer, the drawer and the scorer need an LLM that accepts images.
-- If `LLM_EFFORT` has a value, a role cannot omit the effort. It can only use a different value.
+- If `LLM_EFFORT` has a value, a role with the same provider cannot omit the effort. It can only use a different value.
 - A reranker with a different format, such as Hugging Face TEI, needs a code change.

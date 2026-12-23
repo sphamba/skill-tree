@@ -17,7 +17,9 @@ from openai.types.chat.completion_create_params import ResponseFormat
 from openai.types.shared_params import ReasoningEffort
 from pydantic import AfterValidator, BaseModel
 
-from api.config import get_settings
+from api.config import ConfigurationError, get_settings
+from api.services import claude_code
+from api.services.calls import InvalidAnswerError
 from api.services.openai_client import MAX_RETRIES, openai_client
 
 logger = logging.getLogger(__name__)
@@ -30,12 +32,11 @@ BUSY_ROUNDS = 15
 STREAM_ATTEMPTS = 3
 # Some answers do not end. This is more than the longest correct answers need.
 MAX_OUTPUT_TOKENS = 32_000
+# The seconds for a process of Claude Code, with its own attempts
+PROCESS_TIMEOUT = 30 * 60
+SCORER_TIMEOUT = 2 * 60
 
 type Role = Literal["reader", "orchestrator", "writer", "drawer", "recipe", "scorer"]
-
-
-class InvalidAnswerError(ValueError):
-    pass
 
 
 async def complete(
@@ -45,20 +46,44 @@ async def complete(
     response_format: ResponseFormat | None = None,
 ) -> str:
     settings = get_settings()
-    endpoint, api_key, model, effort = (
+    provider, endpoint, api_key, model, effort = (
         getattr(settings, f"{role}_{name}")
-        for name in ("endpoint", "api_key", "model", "effort")
+        for name in ("provider", "endpoint", "api_key", "model", "effort")
     )
-    if not endpoint:
-        endpoint = settings.require("llm_endpoint")
+    provider = provider or settings.llm_provider
+    # The general values belong to the general provider.
+    source = "llm" if provider == settings.llm_provider else role
+    if provider == "openai" and not endpoint:
+        endpoint = settings.require(f"{source}_endpoint")
         # The general key must not go to the endpoint of a role.
-        api_key = api_key or settings.llm_api_key
-    model = model or settings.require("llm_model")
-    effort = effort or settings.llm_effort
+        api_key = api_key or getattr(settings, f"{source}_api_key")
+    model = model or settings.require(f"{source}_model")
+    effort = effort or getattr(settings, f"{source}_effort")
     # A learner waits for the scorer, so it must fail fast.
     max_retries, rounds, streams = (
         (2, 1, 1) if role == "scorer" else (MAX_RETRIES, BUSY_ROUNDS, STREAM_ATTEMPTS)
     )
+    if provider == "claude-code":
+        if effort and effort not in claude_code.EFFORTS:
+            raise ConfigurationError(
+                f'The effort "{effort}" of the {role} is not valid for claude-code. '
+                f"Set {role.upper()}_EFFORT to one of these values: "
+                f"{', '.join(claude_code.EFFORTS)}."
+            )
+        text = await claude_code.complete(
+            messages,
+            name=f"{model} ({role})",
+            model=model,
+            effort=effort,
+            schema=_schema(response_format),
+            max_tokens=MAX_OUTPUT_TOKENS,
+            max_retries=max_retries,
+            attempts=streams,
+            seconds=SCORER_TIMEOUT if role == "scorer" else PROCESS_TIMEOUT,
+        )
+        if not text:
+            raise InvalidAnswerError("The LLM returned no text.")
+        return text
     options: dict[str, Any] = {"max_completion_tokens": MAX_OUTPUT_TOKENS}
     if role == "scorer":
         # The same answer of a learner must get the same score.
@@ -103,6 +128,12 @@ async def complete(
     if not text:
         raise InvalidAnswerError("The LLM returned no text.")
     return text
+
+
+def _schema(response_format: ResponseFormat | None) -> object | None:
+    if response_format and response_format["type"] == "json_schema":
+        return response_format["json_schema"].get("schema")
+    return None
 
 
 async def _read(chunks: AsyncIterable[ChatCompletionChunk], name: str) -> str:
