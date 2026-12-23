@@ -373,6 +373,55 @@ async def test_damaged_latex_is_corrected(
         assert "write each backslash of LaTeX two times" in prompts[1]
 
 
+@pytest.mark.parametrize(
+    "latex",
+    [
+        r"A_\\mu \\to A_\\mu + \\partial_\\mu \\alpha",
+        r"\alpha + \\beta",
+        r"\\begin{pmatrix} a \\\\ b \\end{pmatrix}",
+        r"\begin{aligned} \\frac{a}{b} &= c \end{aligned}",
+        r"\begin{pmatrix} a \\ b \\end{pmatrix}",
+    ],
+)
+async def test_doubled_backslash_is_corrected(
+    monkeypatch: pytest.MonkeyPatch, latex: str
+) -> None:
+    with pytest.raises(ValueError, match="two backslashes before the command"):
+        llm.check_formula(latex)
+    answers = [
+        json.dumps({"texts": [text]})
+        for text in (f"${latex}$", f"$${latex}$$", "Corrected")
+    ]
+    prompts = []
+
+    async def fake(messages: list[Any], **_: object) -> str:
+        prompts.append(messages[-1:])
+        return answers.pop(0)
+
+    monkeypatch.setattr(llm, "complete", fake)
+    result = await llm.ask([], TextAnswer, lambda answer: answer.texts, role="writer")
+    assert result == ["Corrected"]
+    for [message] in prompts[1:]:
+        assert "It must have one" in message["content"]
+
+
+@pytest.mark.parametrize(
+    "latex",
+    [
+        r"\begin{pmatrix} a \\ b \end{pmatrix}",
+        r"\begin{pmatrix}a\\b\\ab_{1}\\xyz\end{pmatrix}",
+        r"\begin{array}{c} a \\\hline b \\\alpha \\[4pt] c \\\end{array}",
+        r"\begin{cases}\frac{a}{b}\\\frac{c}{d}\end{cases}",
+        r"\sum_{\substack{i<n\\jk<m}} a",
+        r"a = 1 \\ bc = 2",
+        r"a = 1\\b = 2",
+    ],
+)
+async def test_line_break_is_not_a_doubled_backslash(latex: str) -> None:
+    llm.check_formula(latex)
+    llm.check_texts([f"${latex}$", f"$${latex}$$"])
+
+
 @pytest.mark.parametrize("text", [r"$2 \notin $\{3\}$$", "$ x$", "Both $x $ and $y$"])
 async def test_formula_that_does_not_show_is_refused(text: str) -> None:
     with pytest.raises(ValueError, match="starts or ends with a space"):

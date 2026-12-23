@@ -173,10 +173,25 @@ BROKEN_COMMAND = re.compile(
 # \ne, \ni and \nu look like a new line with a variable.
 BROKEN_SHORT_COMMAND = re.compile(r"\n[eiu](?![A-Za-z])")
 BACKSLASH_PROBLEM = "In JSON, write each backslash of LaTeX two times."
+# These commands can contain the line break \\.
+LINE_COMMAND = re.compile(r"(?<!\\)(?:\\\\)*\\(?:begin|substack)(?![A-Za-z])")
+# One letter after \\ is a variable on a new line.
+DOUBLED_COMMAND = re.compile(r"(?<!\\)(?:\\\\)+([A-Za-z]{2,})")
+# A new line can start with a product, for example \\ab, but not with \\frac{.
+DOUBLED_COMMAND_IN_LINES = re.compile(DOUBLED_COMMAND.pattern + r"\{")
 
 
 def check_formula(latex: str) -> str:
-    has_lines = r"\begin{" in latex or latex[:1] == latex[-1:] == "\n"
+    has_line_command = LINE_COMMAND.search(latex)
+    doubled = DOUBLED_COMMAND_IN_LINES if has_line_command else DOUBLED_COMMAND
+    if match := doubled.search(latex):
+        name = match[1]
+        raise ValueError(
+            f"After the JSON is decoded, the formula {latex} has two backslashes "
+            f"before the command {name}. It must have one, so write \\\\{name} in the "
+            f"JSON, not \\\\\\\\{name}. Write a space after a line break."
+        )
+    has_lines = has_line_command or latex[:1] == latex[-1:] == "\n"
     if BROKEN_COMMAND.search(latex) or (
         not has_lines and BROKEN_SHORT_COMMAND.search(latex)
     ):
