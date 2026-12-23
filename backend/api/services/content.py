@@ -22,6 +22,11 @@ from api.models.concept import ContentRequest
 from api.models.ingestion import IngestionStep
 from api.services.calls import Priority, priority
 from api.services.claude_code import UsageLimitError
+from api.services.concepts import (
+    ContentStateError,
+    correct_concept,
+    refuse_open_draft,
+)
 from api.services.exercises import (
     EXERCISES_PER_CONCEPT,
     add_exercises,
@@ -43,14 +48,12 @@ MAX_SERVICE_ERRORS = 5
 _tasks: dict[int, asyncio.Task[Exception | None]] = {}
 _corrections: dict[int, asyncio.Task[None]] = {}
 """The tasks that correct an exercise, by its id."""
+_concept_corrections: dict[int, asyncio.Task[None]] = {}
+"""The tasks that correct a concept, by its id."""
 _variants: dict[int, asyncio.Task[None]] = {}
 """The tasks that make the next variant of an exercise, by its id."""
 _work: dict[int, Work] = {}
 """The present work of the tasks, by the id of the concept."""
-
-
-class ContentStateError(ValueError):
-    pass
 
 
 class ContentState(StrEnum):
@@ -133,10 +136,39 @@ async def report_exercise(
     await session.commit()
 
 
+async def report_concept(session: AsyncSession, concept_id: int, report: str) -> None:
+    """Request the correction of a concept, or continue a failed request."""
+    await refuse_open_draft(session, concept_id)
+    concept = await _lock_concept(session, concept_id)
+    if concept.report is not None and (
+        not concept.report_error or concept_id in _concept_corrections
+    ):
+        raise ContentStateError("The model already examines a report of this concept.")
+    corrected_exercise = select(Exercise.id).where(
+        Exercise.concept_id == concept_id,
+        col(Exercise.report).is_not(None),
+        col(Exercise.report_error).is_(None),
+    )
+    if (await session.exec(corrected_exercise)).first() is not None:
+        raise ContentStateError("The model corrects an exercise of this concept.")
+    if not (report or concept.report):
+        raise ContentStateError("There is no failed report to continue.")
+    concept.report = report or concept.report
+    concept.report_error = None
+    await session.commit()
+
+
+def start_concept_correction(concept_id: int) -> asyncio.Task[None]:
+    task = asyncio.create_task(when_available(lambda: _correct(Concept, concept_id)))
+    _concept_corrections[concept_id] = task
+    task.add_done_callback(lambda _: _concept_corrections.pop(concept_id, None))
+    return task
+
+
 def start_correction(exercise_id: int) -> asyncio.Task[None]:
     if variant := _variants.get(exercise_id):
         variant.cancel()
-    task = asyncio.create_task(when_available(lambda: _correct(exercise_id)))
+    task = asyncio.create_task(when_available(lambda: _correct(Exercise, exercise_id)))
     _corrections[exercise_id] = task
     task.add_done_callback(lambda _: _corrections.pop(exercise_id, None))
     return task
@@ -200,30 +232,35 @@ async def start_interrupted() -> None:
         for concept_id in ids:
             if concept_id:
                 start(concept_id)
-        ids = await session.exec(
-            select(Exercise.id).where(
-                col(Exercise.report).is_not(None), col(Exercise.report_error).is_(None)
+        for table, start_task in (
+            (Exercise, start_correction),
+            (Concept, start_concept_correction),
+        ):
+            ids = await session.exec(
+                select(table.id).where(
+                    col(table.report).is_not(None), col(table.report_error).is_(None)
+                )
             )
-        )
-        for exercise_id in ids:
-            if exercise_id:
-                start_correction(exercise_id)
+            for row_id in ids:
+                if row_id:
+                    start_task(row_id)
 
 
 async def stop() -> None:
-    await stop_work(_tasks, {**_corrections, **_variants})
+    await stop_work({**_tasks, **_concept_corrections}, {**_corrections, **_variants})
 
 
 async def stop_work(concept_ids: Iterable[int], exercise_ids: Iterable[int]) -> None:
-    """Stop the work on the content of these concepts and on these exercises."""
+    """Stop the work on these concepts, on their content and on these exercises."""
     tasks = [
-        *(_tasks[key] for key in concept_ids if key in _tasks),
-        *(
-            tasks[key]
-            for tasks in (_corrections, _variants)
-            for key in exercise_ids
-            if key in tasks
-        ),
+        tasks[key]
+        for keys, groups in (
+            (concept_ids, (_tasks, _concept_corrections)),
+            (exercise_ids, (_corrections, _variants)),
+        )
+        for tasks in groups
+        for key in keys
+        if key in tasks
     ]
     for task in tasks:
         task.cancel()
@@ -283,27 +320,34 @@ async def _write(concept_id: int) -> Exception | None:
     return failure
 
 
-async def _correct(exercise_id: int) -> None:
+async def _correct(table: type[Concept | Exercise], row_id: int) -> None:
+    name = f"{table.__name__} {row_id}"
     try:
         with priority.set(Priority.LEARNER):
-            is_changed = await correct_exercise(exercise_id)
+            if table is Concept:
+                await correct_concept(row_id)
+                return
+            is_changed = await correct_exercise(row_id)
         if is_changed:
-            start_variant(exercise_id)
+            start_variant(row_id)
         return
-    except (InvalidAnswerError, OpenAIError, ConfigurationError) as error:
+    except (
+        InvalidAnswerError,
+        OpenAIError,
+        ConfigurationError,
+        ContentStateError,
+    ) as error:
         message = str(error)
-        logger.warning("Exercise %d is not corrected: %s", exercise_id, error)
+        logger.warning("%s is not corrected: %s", name, error)
     except Exception:
-        if not await exists(Exercise, exercise_id):
-            logger.info("Exercise %d was deleted during the work", exercise_id)
+        if not await exists(table, row_id):
+            logger.info("%s was deleted during the work", name)
             return
         message = "Unexpected error. See the backend log."
-        logger.exception("Exercise %d is not corrected", exercise_id)
+        logger.exception("%s is not corrected", name)
     async with AsyncSession(get_engine()) as session:
         await session.exec(
-            update(Exercise)
-            .where(col(Exercise.id) == exercise_id)
-            .values(report_error=message)
+            update(table).where(col(table.id) == row_id).values(report_error=message)
         )
         await session.commit()
 

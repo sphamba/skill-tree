@@ -59,6 +59,7 @@ The LLM uses only the color names and `none`. The stored SVG contains CSS variab
 
 - After the approval of an [ingestion](0013-llm-ingestion.md), the background step adds the missing icons after the lessons and exercises. Outside concepts also get an icon.
 - An icon that fails stays missing, and the log gives the reason. The ingestion continues. The next ingestion of the subject tries again.
+- The [correction of a concept](0017-lessons.md#concepts) can draw a new icon. The file of the old icon stays.
 - An icon is the file `icons/<sha256>.svg` in the [storage folder](0011-file-storage.md).
 - The subject list and the tree contain the text of the icons, because the frontend needs all of them inline at the same time. Separate routes would need one request for each icon.
 

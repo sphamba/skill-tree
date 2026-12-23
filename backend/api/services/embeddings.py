@@ -9,6 +9,11 @@ from api.services.openai_client import openai_client
 BATCH_SIZE = 32
 
 
+def concept_text(title: str, description: str) -> str:
+    """The text of a concept for its embedding."""
+    return f"{title}: {description}"
+
+
 async def embed(texts: list[str]) -> list[list[float]]:
     if not texts:
         return []

@@ -77,7 +77,11 @@ class ConceptNode(BaseModel):
     lesson_pages: int
     """0 if there is no lesson."""
     new_information: bool
-    """A document added information after the lesson was written."""
+    """The concept changed after the lesson was written."""
+    correcting: bool
+    """The model examines a report about the concept."""
+    correction_error: str | None
+    """The reason why the last correction stopped."""
 
 
 class SubjectTree(BaseModel):
@@ -242,6 +246,8 @@ async def read_tree(session: SessionDep, subject_id: int) -> SubjectTree:
                 ),
                 lesson_pages=lesson_pages.get(concept.id, 0),
                 new_information=concept.new_information and concept.id in lesson_pages,
+                correcting=concept.report is not None and not concept.report_error,
+                correction_error=concept.report_error,
             )
             for concept, exercises, passed, completed in concepts
         ],

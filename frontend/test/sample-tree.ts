@@ -82,7 +82,9 @@ export function sampleTree(
       completed,
       content_state: from_sources ? "ready" : "none",
       lesson_pages: from_sources ? 5 : 0,
-      new_information: false
+      new_information: false,
+      correcting: false,
+      correction_error: null
     });
   }
   return { themes, concepts, to_strengthen: [] };

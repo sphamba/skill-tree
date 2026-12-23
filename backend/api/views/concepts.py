@@ -43,7 +43,7 @@ class ContentStatus(BaseModel):
     correcting: bool
     """The request is the correction of a reported error, not a new lesson."""
     new_information: bool
-    """A document added information after the lesson was written."""
+    """The concept changed after the lesson was written."""
 
 
 class LessonRead(ContentStatus):
@@ -64,6 +64,11 @@ class LessonReport(BaseModel):
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
     ]
     """What is wrong."""
+
+
+class ConceptReport(BaseModel):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = ""
+    """What is wrong. Without it, a failed correction continues."""
 
 
 class SymbolRead(BaseModel):
@@ -201,6 +206,30 @@ async def report_lesson(
     result = ContentStatus(**status_values(concept, has_lesson=True))
     content.start(concept_id)
     return result
+
+
+@router.post(
+    "/{concept_id}/report",
+    status_code=status.HTTP_202_ACCEPTED,
+    responses={
+        409: {
+            "description": "The model works on the concept, the subject has an open "
+            "draft, or there is no failed report to continue."
+        }
+    },
+)
+async def report_concept(
+    session: SessionDep, concept_id: int, data: ConceptReport
+) -> None:
+    """Examine a reported error in the background, and correct the title, the
+    description, the icon or the required concepts.
+
+    The lesson, the exercises and the progress stay. The concept does not change if the
+    sources do not confirm the error.
+    """
+    await require(session, Concept, concept_id)
+    await content.report_concept(session, concept_id, data.text)
+    content.start_concept_correction(concept_id)
 
 
 @router.get("/{concept_id}/exercises")

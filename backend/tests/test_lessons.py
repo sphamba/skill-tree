@@ -30,10 +30,16 @@ from api.models import (
 )
 from api.models.concept import ContentRequest
 from api.models.exercise import OpenQuestion
-from api.models.ingestion import ConceptEdit, Draft, DraftReference, IngestionStep
+from api.models.ingestion import (
+    OPEN_STEPS,
+    ConceptEdit,
+    Draft,
+    DraftReference,
+    IngestionStep,
+)
 from api.models.source import SourceKind
 from api.models.types import EMBEDDING_DIMENSIONS, Box
-from api.services import content, ingestion, lessons, llm
+from api.services import concepts, content, ingestion, lessons, llm
 from api.services.calls import Priority, priority
 from api.services.claude_code import UsageLimitError
 from api.services.completions import record_dont_know
@@ -1035,13 +1041,18 @@ async def test_deletion_of_a_subject_stops_its_work(
     assert (await http.post(path, json={})).status_code == 202
     path = f"/exercises/{exercise.id}/report"
     assert (await http.post(path, json=SEEN)).status_code == 202
-    await model.wait_for_calls(3)
+    async with new_session() as session:
+        (await session.get_one(Concept, data.concept)).report = "Wrong"
+        await session.commit()
+    content.start_concept_correction(data.concept)
+    await model.wait_for_calls(4)
 
     try:
         path = f"/subjects/{data.subject}"
         assert (await http.delete(path)).status_code == 204
         assert model.active == 0
         assert (ingestion._tasks, content._tasks, content._corrections) == ({}, {}, {})
+        assert content._concept_corrections == {}
         assert not content._work.keys() & {data.basic, data.concept, data.outside}
         assert (await http.delete(path)).status_code == 404
         assert (await http.get(f"{path}/tree")).status_code == 404
@@ -1069,17 +1080,320 @@ async def test_work_of_a_different_process_ends_after_the_deletion(
     }
     async with new_session() as session:
         await content.request_lesson(session, data.concept, "")
+        await content.report_concept(session, data.outside, "Wrong")
         await content.report_exercise(session, exercise.id or 0, 0, "")
+    model.answers["ConceptCorrection"] = correction()
     model.gate.clear()
     ingestion_id = await add_ingestion(data, IngestionStep.EXERCISES, Draft())
     tasks = [
         asyncio.create_task(ingestion.run(ingestion_id)),
         content.start_correction(exercise.id or 0),
+        content.start_concept_correction(data.outside),
     ]
-    await model.wait_for_calls(3)
+    await model.wait_for_calls(4)
     async with new_session() as session:
         await session.exec(delete(Subject).where(col(Subject.id) == data.subject))
         await session.commit()
     model.gate.set()
     await asyncio.gather(*tasks)
     assert [item for item in caplog.records if item.levelname == "ERROR"] == []
+
+
+def correction(**changes: Any) -> dict[str, Any]:
+    parts = {"title": None, "description": None, "icon": None}
+    lists = {"add_required": [], "remove_required": []}
+    return {"finding": "Finding", **parts, **lists, **changes}
+
+
+async def report(
+    http: httpx2.AsyncClient, concept_id: int, text: str = "Wrong"
+) -> None:
+    response = await http.post(f"/concepts/{concept_id}/report", json={"text": text})
+    assert response.status_code == 202, response.text
+    await content._concept_corrections[concept_id]
+
+
+async def nodes(http: httpx2.AsyncClient, data: Data) -> dict[int, dict[str, Any]]:
+    tree = (await http.get(f"/subjects/{data.subject}/tree")).json()
+    return {item["id"]: item for item in tree["concepts"]}
+
+
+@pytest.fixture
+def embedded(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The texts that got an embedding."""
+    texts: list[str] = []
+
+    async def embed(items: list[str]) -> list[list[float]]:
+        texts.extend(items)
+        return [[1.0] * EMBEDDING_DIMENSIONS for _ in items]
+
+    monkeypatch.setattr(concepts, "embed", embed)
+    return texts
+
+
+async def test_report_corrects_all_parts_of_a_concept(
+    model: FakeModel,
+    data: Data,
+    http: httpx2.AsyncClient,
+    embedded: list[str],
+    tmp_path: Path,
+) -> None:
+    await write(data.concept)
+    await add_attempts(data.concept)
+    async with new_session() as session:
+        theme = Theme(subject_id=data.subject, title="Other theme")
+        session.add(theme)
+        await session.flush()
+        other = Concept(theme_id=theme.id or 0, title="Set", description="About Set")
+        session.add(other)
+        (tmp_path / "icons").mkdir()
+        (tmp_path / "icons/old.svg").write_text(ICON)
+        (await session.get_one(Concept, data.concept)).icon_path = "icons/old.svg"
+        await session.commit()
+        other_id = other.id or 0
+    lesson = await read(http, data.concept)
+    before = await list_exercises(http, data.concept)
+    model.prompts.clear()
+    model.answers["DrawingAnswer"] = {
+        "problems": [],
+        "svg": ICON.replace('r="9"', 'r="8"'),
+    }
+    model.answers["ConceptCorrection"] = correction(
+        title=" Addition ",
+        description="A sum adds numbers.",
+        icon="A plus sign",
+        add_required=[f"c{data.outside}", f"c{other_id}"],
+        remove_required=[f"c{data.basic}"],
+    )
+    await report(http, data.concept, ' The "sum" is wrong ')
+
+    prompt = model.prompts[0]
+    assert 'Report of the learner: "The \\\\"sum\\\\" is wrong"' in prompt
+    assert f"Present required concepts: [c{data.basic}] Basic" in prompt
+    assert TEXT[:23] in prompt and "data:image/png;base64," in prompt
+    assert "A plus sign" in model.prompts[1]
+    assert model.priorities["ConceptCorrection"] == Priority.LEARNER
+
+    node = (await nodes(http, data))[data.concept]
+    assert (node["title"], node["description"]) == ("Addition", "A sum adds numbers.")
+    assert node["parent_ids"] == [data.outside]
+    assert node["prerequisite_ids"] == [other_id]
+    assert 'r="8' in node["icon"]
+    assert (node["correcting"], node["correction_error"]) == (False, None)
+    assert embedded == ["Addition: A sum adds numbers."]
+    row = await load(data.concept)
+    assert row.report is None and row.embedding is not None
+    assert await list_exercises(http, data.concept) == before
+    assert await read(http, data.concept) == lesson | {"new_information": True}
+
+    # The new lesson uses the new text.
+    await write(data.concept)
+    assert not (await read(http, data.concept))["new_information"]
+
+
+async def test_invalid_correction_of_a_concept_goes_back_to_the_model(
+    model: FakeModel, data: Data, http: httpx2.AsyncClient, embedded: list[str]
+) -> None:
+    problems = {
+        "make a cycle": {"add_required": [f"c{data.concept}"]},
+        "require itself": {"add_required": [f"c{data.basic}"]},
+        "do not exist": {"add_required": ["c0"]},
+        "only present required": {"remove_required": [f"c{data.outside}"]},
+        "already has the title": {"title": "sum"},
+        "The title is empty": {"title": " "},
+        "The description is empty": {"description": " "},
+        "`icon` is empty": {"icon": " "},
+    }
+    before = await nodes(http, data)
+    for problem, changes in problems.items():
+        model.prompts.clear()
+        model.answers["ConceptCorrection"] = [correction(**changes), correction()]
+        await report(http, data.basic)
+        assert problem in model.prompts[1]
+        assert await nodes(http, data) == before
+    assert embedded == []
+
+
+async def test_report_without_an_error_keeps_the_concept(
+    model: FakeModel, data: Data, http: httpx2.AsyncClient, embedded: list[str]
+) -> None:
+    await write(data.concept)
+    before = await nodes(http, data)
+    model.answers["ConceptCorrection"] = correction(title="Sum")
+    await report(http, data.concept)
+    assert await nodes(http, data) == before
+    assert embedded == []
+
+
+async def test_links_and_icon_give_no_new_information(
+    model: FakeModel, data: Data, http: httpx2.AsyncClient, embedded: list[str]
+) -> None:
+    await write(data.concept)
+    model.answers["DrawingAnswer"] = {"problems": [], "svg": ICON}
+    model.answers["ConceptCorrection"] = correction(
+        icon="A plus sign", remove_required=[f"c{data.basic}"]
+    )
+    await report(http, data.concept)
+    node = (await nodes(http, data))[data.concept]
+    assert node["icon"] and node["parent_ids"] == []
+    assert not node["new_information"]
+    assert embedded == []
+
+
+async def test_correction_continues_after_a_failure_and_a_restart(
+    model: FakeModel, data: Data, http: httpx2.AsyncClient, embedded: list[str]
+) -> None:
+    """The concept has no source and no content, and a correction does not add it."""
+    path = f"/concepts/{data.outside}/report"
+    assert (await http.post(path, json={"text": "x" * 501})).status_code == 422
+    assert (await http.post(path, json={"text": " "})).status_code == 409
+    assert (await http.post("/concepts/0/report", json={})).status_code == 404
+
+    model.answers["ConceptCorrection"] = SERVICE_ERROR
+    await report(http, data.outside, "The first report")
+    node = (await nodes(http, data))[data.outside]
+    assert node["correction_error"] and not node["correcting"]
+
+    model.gate.clear()
+    responses = await asyncio.gather(*(http.post(path, json={}) for _ in range(2)))
+    assert sorted(response.status_code for response in responses) == [202, 409]
+    assert (await nodes(http, data))[data.outside]["correcting"]
+    # The lesson page does not show this work.
+    assert (await read(http, data.outside))["state"] == "none"
+    await model.wait_for_calls(1)
+    await content.stop()
+
+    model.gate.set()
+    model.calls.clear()
+    model.answers["ConceptCorrection"] = correction(description="New")
+    await content.start_interrupted()
+    await asyncio.gather(*content._concept_corrections.values())
+    assert "The first report" in model.prompts[-1]
+    assert "Passages: (none)" in model.prompts[-1]
+    assert model.calls == ["ConceptCorrection"]
+    node = (await nodes(http, data))[data.outside]
+    assert (node["description"], node["correcting"]) == ("New", False)
+    assert (node["content_state"], node["exercises"]) == ("none", 0)
+    assert not node["new_information"]
+
+
+async def test_failed_icon_keeps_the_other_corrections(
+    model: FakeModel, data: Data, http: httpx2.AsyncClient, embedded: list[str]
+) -> None:
+    model.answers["DrawingAnswer"] = SERVICE_ERROR
+    model.answers["ConceptCorrection"] = correction(title="Addition", icon="A plus")
+    await report(http, data.concept)
+    node = (await nodes(http, data))[data.concept]
+    assert (node["title"], node["icon"]) == ("Addition", None)
+    assert "could not draw the new icon" in node["correction_error"]
+
+    model.answers["DrawingAnswer"] = {"problems": [], "svg": ICON}
+    model.answers["ConceptCorrection"] = correction(icon="A plus")
+    await report(http, data.concept, "")
+    node = (await nodes(http, data))[data.concept]
+    assert node["icon"] and node["correction_error"] is None
+
+
+async def test_report_of_a_concept_is_refused_during_other_work(
+    model: FakeModel, data: Data, http: httpx2.AsyncClient, embedded: list[str]
+) -> None:
+    path = f"/concepts/{data.concept}/report"
+
+    async def refusal() -> str:
+        response = await http.post(path, json={"text": "Wrong"})
+        assert response.status_code == 409
+        return response.json()["detail"]
+
+    model.answers["LessonAnswer"] = SERVICE_ERROR
+    assert await write(data.concept)
+    failed = await read(http, data.concept)
+    assert failed["state"] == "failed"
+    [exercise, *_] = await exercises(data.concept)
+    async with new_session() as session:
+        await content.report_exercise(session, exercise.id or 0, 0, "")
+    assert "exercise" in await refusal()
+    async with new_session() as session:
+        (await session.get_one(Exercise, exercise.id)).report = None
+        await session.commit()
+
+    # The failed request for the lesson stays.
+    model.answers["ConceptCorrection"] = correction(title="Addition")
+    await report(http, data.concept)
+    assert await read(http, data.concept) == failed
+
+    async with new_session() as session:
+        await content.request_lesson(session, data.concept, "")
+    assert "being written" in await refusal()
+    async with new_session() as session:
+        (await session.get_one(Concept, data.concept)).content_request = None
+        await session.commit()
+
+    for step in OPEN_STEPS:
+        ingestion_id = await add_ingestion(data, step, Draft())
+        assert "open draft" in await refusal()
+        async with new_session() as session:
+            await session.delete(await session.get_one(Ingestion, ingestion_id))
+            await session.commit()
+
+
+async def test_correction_is_not_saved_if_the_tree_changed_during_the_work(
+    model: FakeModel, data: Data, http: httpx2.AsyncClient, embedded: list[str]
+) -> None:
+    path = f"/concepts/{data.concept}/report"
+    model.answers["ConceptCorrection"] = correction(title="Addition")
+
+    async def error() -> str:
+        task = content._concept_corrections[data.concept]
+        model.gate.set()
+        await task
+        model.gate.clear()
+        node = (await nodes(http, data))[data.concept]
+        assert node["title"] != "Addition"
+        return node["correction_error"]
+
+    model.gate.clear()
+    assert (await http.post(path, json={"text": "Wrong"})).status_code == 202
+    await model.wait_for_calls(1)
+    ingestion_id = await add_ingestion(data, IngestionStep.REVIEW, Draft())
+    assert "open draft" in await error()
+    async with new_session() as session:
+        await session.delete(await session.get_one(Ingestion, ingestion_id))
+        await session.commit()
+
+    for row_id, title, problem in (
+        (data.concept, "Total", "changed during the work"),
+        (data.basic, "addition", "already has the title"),
+    ):
+        assert (await http.post(path, json={})).status_code == 202
+        await model.wait_for_calls(1)
+        async with new_session() as session:
+            (await session.get_one(Concept, row_id)).title = title
+            await session.commit()
+        assert problem in await error()
+
+
+async def test_ingestion_cannot_start_while_a_correction_is_saved(data: Data) -> None:
+    async with new_session() as session:
+        await concepts.refuse_open_draft(session, data.concept)
+        task = asyncio.create_task(add_ingestion(data, IngestionStep.READING, Draft()))
+        await asyncio.sleep(0.2)
+        assert not task.done()
+        await session.commit()
+        await task
+
+
+async def test_lesson_from_before_a_correction_has_a_note(
+    model: FakeModel, data: Data, http: httpx2.AsyncClient
+) -> None:
+    await write(data.concept)
+    async with new_session() as session:
+        await content.request_lesson(session, data.concept, "")
+    model.gate.clear()
+    task = content.start(data.concept)
+    await model.wait_for_calls(1)
+    async with new_session() as session:
+        (await session.get_one(Concept, data.concept)).description = "Corrected"
+        await session.commit()
+    model.gate.set()
+    assert await task is None
+    assert (await read(http, data.concept))["new_information"]

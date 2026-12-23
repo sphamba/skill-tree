@@ -66,8 +66,14 @@ class Concept(SQLModel, table=True):
     new_information: bool = Field(
         default=False,
         sa_column_kwargs={"server_default": false()},
-        description="A document added passages after the lesson was written.",
+        description="The concept changed after the lesson was written: a document "
+        "added passages, or a correction changed the title or the description.",
     )
+    report: str | None = None
+    """What the learner reported about the concept. It stays until the writer examined
+    it."""
+    report_error: str | None = None
+    """The reason why the correction stopped. It continues when this is empty."""
 
 
 class ConceptParent(SQLModel, table=True):

@@ -307,7 +307,9 @@ test("the old lesson stays until the new one is ready", async ({ page }) => {
     ...ready,
     new_information: true
   });
-  await expect(page.getByText("New information is available")).toBeVisible();
+  await expect(
+    page.getByText("New information about this concept is available")
+  ).toBeVisible();
   await button(page, "Rewrite lesson").first().click();
   const field = page.getByLabel("What do you want to change?");
   await expect(field).toHaveAttribute("maxlength", "500");

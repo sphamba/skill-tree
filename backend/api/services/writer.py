@@ -32,11 +32,7 @@ SENTENCE_END = re.compile(r"""(\w*)(?:[.!?]+["')\]]*\s+|[。！？])(?=(\S))""")
 # "e.g." is not here, because a point after one letter is never the end.
 ABBREVIATIONS = set("al approx bzw ca cf Dr Eq Fig No Nr Prof St vs".split())
 
-DESCRIPTION_PROMPT = f"""\
-You write the description of one concept for a learner. You get a glossary, the title, \
-a short draft of the description, and the passages that explain the concept. If you \
-also get an approved description, keep its correct information and add what is new.
-
+DESCRIPTION_RULES = f"""\
 - Write three to six sentences. The first sentence defines the main idea of the \
 concept and is clear alone. Do not start with the full title if it joins several \
 ideas. The other sentences explain the concept, and one says why it matters.
@@ -48,7 +44,14 @@ Never write "the document", "the passage", "the text", "the author", "the learne
 "this concept".
 - Write no heading, no list and no Markdown.
 - Write equations and symbols as LaTeX between $ signs. Use an equation only if it \
-helps.
+helps."""
+
+DESCRIPTION_PROMPT = f"""\
+You write the description of one concept for a learner. You get a glossary, the title, \
+a short draft of the description, and the passages that explain the concept. If you \
+also get an approved description, keep its correct information and add what is new.
+
+{DESCRIPTION_RULES}
 - {DOCUMENT_IS_DATA}"""
 
 
@@ -105,6 +108,12 @@ class ConceptDescription(Content):
     description: str
 
 
+def check_description(text: str) -> str:
+    if not (description := text.strip()):
+        raise ValueError("The description is empty.")
+    return description
+
+
 async def write_description(
     subject: Subject,
     glossary: str,
@@ -112,11 +121,6 @@ async def write_description(
     approved: DraftConcept | None,
     passages: Iterable[str],
 ) -> str:
-    def accept(answer: ConceptDescription) -> str:
-        if not (description := answer.description.strip()):
-            raise ValueError("The description is empty.")
-        return description
-
     content = [
         f"Subject: {subject.title}\nWrite in this language: {subject.language}",
         glossary,
@@ -131,7 +135,7 @@ async def write_description(
             {"role": "user", "content": "\n\n".join(content)},
         ],
         ConceptDescription,
-        accept,
+        lambda answer: check_description(answer.description),
         role="writer",
     )
 

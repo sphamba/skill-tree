@@ -659,8 +659,12 @@ async def _save(
                 )
             )
             used = {reference.id for reference, _, _ in context.passages}
-            concept.new_information = concept.from_sources and not used.issuperset(
-                current
+            has_new_text = (concept.title, concept.description) != (
+                context.concept.title,
+                context.concept.description,
+            )
+            concept.new_information = has_new_text or (
+                concept.from_sources and not used.issuperset(current)
             )
         concept.content_request = concept.content_request.model_copy(
             update={"lesson": False}

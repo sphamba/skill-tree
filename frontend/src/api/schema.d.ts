@@ -144,6 +144,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/concepts/{concept_id}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report Concept
+         * @description Examine a reported error in the background, and correct the title, the
+         *     description, the icon or the required concepts.
+         *
+         *     The lesson, the exercises and the progress stay. The concept does not change if the
+         *     sources do not confirm the error.
+         */
+        post: operations["report_concept_api_concepts__concept_id__report_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/concepts/{concept_id}/exercises": {
         parameters: {
             query?: never;
@@ -696,6 +720,18 @@ export interface components {
             lesson_pages: number;
             /** New Information */
             new_information: boolean;
+            /** Correcting */
+            correcting: boolean;
+            /** Correction Error */
+            correction_error: string | null;
+        };
+        /** ConceptReport */
+        ConceptReport: {
+            /**
+             * Text
+             * @default
+             */
+            text: string;
         };
         /**
          * ContentState
@@ -1606,6 +1642,48 @@ export interface operations {
                 };
             };
             /** @description The lesson changed or is being written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    report_concept_api_concepts__concept_id__report_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                concept_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConceptReport"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description The model works on the concept, the subject has an open draft, or there is no failed report to continue. */
             409: {
                 headers: {
                     [name: string]: unknown;

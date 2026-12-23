@@ -128,7 +128,7 @@ import {
   symRoundedEdit,
   symRoundedMyLocation
 } from "@quasar/extras/material-symbols-rounded";
-import { useQuasar } from "quasar";
+import { Notify, useQuasar } from "quasar";
 import {
   computed,
   nextTick,
@@ -154,6 +154,7 @@ import {
   missingConcepts,
   nextConcept
 } from "@/learning";
+import { correctionResults } from "@/report";
 import { useLibraryStore } from "@/stores/library";
 import { progressTree, type Key } from "@/tree";
 
@@ -196,6 +197,9 @@ const unlocked = ref<number[]>([]);
 watch(data, (value, old) => {
   if (!value) return;
   library.trees.set(subjectId, value.tree);
+  for (const message of correctionResults(old?.tree, value.tree)) {
+    Notify.create(message);
+  }
   const opened = [...value.statuses.keys()].filter(
     id =>
       value.statuses.get(id) === "available" &&
@@ -207,7 +211,8 @@ void load();
 usePolling(refresh, () =>
   Boolean(
     data.value?.tree.concepts.some(
-      ({ content_state }) => content_state === "writing"
+      ({ content_state, correcting }) =>
+        correcting || content_state === "writing"
     )
   )
 );

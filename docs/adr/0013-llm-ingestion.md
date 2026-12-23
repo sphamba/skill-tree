@@ -66,6 +66,7 @@ flowchart LR
 - The source of an open ingestion cannot be deleted.
 - A subject can get a document only one time. The API refuses a second ingestion with the status 409, but a document with a rejected draft can be read again.
 - A subject has a maximum of one open ingestion, so that two drafts cannot propose the same concepts.
+- The [correction of a concept](0017-lessons.md#concepts) is not possible while the subject has an open ingestion, because the draft uses the present concepts. An ingestion can start during a correction. Then the correction stops with an error before it saves, and the learner can try again after the review. A lock on the subject prevents an ingestion that starts during the save.
 
 ### Outside concepts
 

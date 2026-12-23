@@ -121,7 +121,7 @@
           >
             <span>
               <q-icon :name="symRoundedInfo" size="sm" />
-              New information is available
+              New information about this concept is available
             </span>
             <q-btn
               outline

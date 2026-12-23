@@ -73,6 +73,15 @@ flowchart LR
 - The correction of an exercise keeps the difficulty, the answer type and the attempts. It corrects the cause of the error, and then the exercise gets a new [variant](0022-exercise-variants.md#reports-of-errors).
 - `exercise.report` contains the report until the work is done, and `exercise.report_error` the reason of a failure. A failure keeps the old exercise. After a restart, the app continues the open reports. The API refuses a second report during the work.
 
+#### Concepts
+
+- The learner can also report an error in a concept, at the end of its panel in the skill tree. The text is necessary. One call of the writer gets the concept with its icon as an image, its passages, its required concepts and the glossary, and first writes a finding.
+- The correction can change the title, the description, the icon and the direct required concepts. The theme stays. The code refuses an unknown concept, an empty title or description, a title that a different concept has, and a cycle. The LLM gets the problem and corrects its answer.
+- All changes are in one transaction, with the new embedding if the title or the description changed. If only the new icon fails, the app saves the other corrections and shows the reason.
+- The lesson, the exercises and the completions stay. If the title or the description changed, `concept.new_information` becomes true, and the lesson proposes to rewrite it.
+- `concept.report` and `concept.report_error` have the same function as the columns of the exercise. They are separate from `concept.content_request`, because a report about a concept must not replace a failed request for its lesson, make missing content, or show in the state of the lesson.
+- The API refuses a report while the model writes or corrects content of the concept, and while the subject has an open [ingestion](0013-llm-ingestion.md#draft).
+
 ### Replacement
 
 - The new pages replace the old pages in one transaction. The lesson keeps its id, so that its completions stay. The diagrams are in the pages, so no old data or files stay.
@@ -81,7 +90,7 @@ flowchart LR
 
 ### New information
 
-- `concept.new_information` is true if a document added passages after the lesson was written. This includes a document that arrives while the writer works. The new lesson removes the mark.
+- `concept.new_information` is true if a document added passages after the lesson was written, or if a [report](#concepts) corrected the title or the description. This includes a change that arrives while the writer works. The new lesson removes the mark.
 
 ### Concepts without a source
 

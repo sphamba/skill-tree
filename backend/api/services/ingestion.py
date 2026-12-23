@@ -40,7 +40,7 @@ from api.services.calls import Priority, for_each, priority
 from api.services.concepts import add_requirement
 from api.services.content import write_missing
 from api.services.conversion import ConversionError
-from api.services.embeddings import embed
+from api.services.embeddings import concept_text, embed
 from api.services.extraction import (
     Page,
     extract,
@@ -586,10 +586,6 @@ def _items(result: PageResult) -> int:
     return len(result.concepts) + len(result.exercises)
 
 
-def _concept_text(title: str, description: str) -> str:
-    return f"{title}: {description}"
-
-
 async def _approved_vectors(
     session: AsyncSession, subject_id: int
 ) -> dict[str, list[float]]:
@@ -599,7 +595,7 @@ async def _approved_vectors(
         .where(Theme.subject_id == subject_id, col(Concept.embedding).is_not(None))
     )
     return {
-        _concept_text(row.title, row.description): list(row.embedding)
+        concept_text(row.title, row.description): list(row.embedding)
         for row in rows
         if row.embedding is not None
     }
@@ -610,10 +606,10 @@ async def _similar(
 ) -> list[str]:
     """Find the concepts of the tree that are most similar to the page concepts."""
     texts = {
-        key: _concept_text(concept.title, concept.description)
+        key: concept_text(concept.title, concept.description)
         for key, concept in tree.concepts.items()
     }
-    queries = [_concept_text(item.title, item.description) for item in page.concepts]
+    queries = [concept_text(item.title, item.description) for item in page.concepts]
     if not texts or not queries:
         return []
     missing = sorted({*texts.values(), *queries} - vectors.keys())
@@ -706,7 +702,7 @@ async def approve(session: AsyncSession, ingestion_id: int) -> Ingestion:
     tree = await load_tree(session, ingestion.subject_id, draft)
     await session.rollback()
     changed = {key: tree.concepts[key] for key in (*draft.concepts, *draft.edits)}
-    texts = [_concept_text(item.title, item.description) for item in changed.values()]
+    texts = [concept_text(item.title, item.description) for item in changed.values()]
     with priority.set(Priority.LEARNER):
         vectors = dict(zip(changed, await embed(texts), strict=True))
 

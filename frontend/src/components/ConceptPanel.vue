@@ -155,6 +155,40 @@
           </div>
         </template>
       </q-list>
+      <div class="column items-start gap-md q-pa-md">
+        <div
+          v-if="concept.correcting"
+          role="status"
+          class="note row no-wrap items-center"
+        >
+          <q-spinner size="24px" class="q-mr-md" style="flex: none" />
+          The model examines your report. This can take a few minutes.
+        </div>
+        <div v-else-if="concept.correction_error" role="alert" class="note">
+          <p class="text-negative lines break-word">
+            <q-icon :name="symRoundedWarning" size="sm" />
+            The correction is not complete. {{ concept.correction_error }}
+          </p>
+          <q-btn
+            outline
+            :loading="reporting"
+            :disable="!!noReport"
+            label="Try again"
+            @click="report('')"
+          />
+        </div>
+        <q-btn
+          flat
+          color="secondary"
+          :icon="symRoundedFlag"
+          label="Report an error"
+          :disable="reporting || concept.correcting || !!noReport"
+          @click="askReport(REPORT, true).onOk(report)"
+        />
+        <p v-if="noReport && !concept.correcting" class="text-secondary">
+          {{ noReport }}
+        </p>
+      </div>
     </load-state>
   </section>
 </template>
@@ -164,6 +198,7 @@ import {
   symRoundedCheck,
   symRoundedDescription,
   symRoundedEditNote,
+  symRoundedFlag,
   symRoundedMenuBook,
   symRoundedReplay,
   symRoundedWarning
@@ -173,7 +208,11 @@ import { computed, ref, watch } from "vue";
 import { api, notifyError, type Schemas } from "@/api/client";
 import type { ThemeColor } from "@/colors";
 import { useLoad } from "@/composables/load";
+import { usePolling } from "@/composables/polling";
+import { isOpen } from "@/ingestion";
 import { ANSWER_TYPES } from "@/learning";
+import { askReport } from "@/report";
+import { useLibraryStore } from "@/stores/library";
 import { STRENGTHEN, type ConceptStatus } from "@/tree";
 
 import ConceptSummary from "./ConceptSummary.vue";
@@ -194,13 +233,13 @@ const { subjectId, concept } = defineProps<{
 }>();
 const emit = defineEmits<{
   close: [];
-  /** The app requested content for the concept. */
+  /** The app requested content or a correction for the concept. */
   requested: [];
 }>();
 
 const params = computed(() => ({ subjectId, conceptId: concept.id }));
 
-const { data, error, load } = useLoad(async () => {
+const { data, error, load, refresh } = useLoad(async () => {
   const options = { path: { concept_id: concept.id } };
   const [details, exercises, lesson] = await Promise.all([
     api("get", "/api/concepts/{concept_id}", options),
@@ -236,6 +275,43 @@ async function request() {
     requesting.value = false;
     notifyError(reason);
   }
+  emit("requested");
+}
+
+const REPORT =
+  "The model compares your report with the sources, and corrects the title, the description, the icon or the required concepts if they have the error.";
+
+const library = useLibraryStore();
+const correctsExercise = computed(
+  () => !!data.value?.exercises.some(({ correcting }) => correcting)
+);
+usePolling(refresh, () => correctsExercise.value);
+/** The reason why the learner cannot report an error now. */
+const noReport = computed(() => {
+  if (
+    library.ingestions.some(
+      item => item.subject_id === subjectId && isOpen(item)
+    )
+  ) {
+    return "This subject has an open draft. Approve or reject it before you report an error.";
+  }
+  return concept.content_state === "writing" || correctsExercise.value
+    ? "The model works on the lesson or the exercises. You can report an error when this work is complete."
+    : undefined;
+});
+const reporting = ref(false);
+
+async function report(text: string) {
+  reporting.value = true;
+  try {
+    await api("post", "/api/concepts/{concept_id}/report", {
+      path: { concept_id: concept.id },
+      body: { text }
+    });
+  } catch (reason) {
+    notifyError(reason);
+  }
+  reporting.value = false;
   emit("requested");
 }
 </script>

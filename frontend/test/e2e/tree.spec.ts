@@ -224,6 +224,66 @@ test("the model writes the content of a concept without a source", async ({
   await expect(page.getByText("1 of 5 concepts completed")).toBeVisible();
 });
 
+test("a report corrects a concept, and a failure can continue", async ({
+  page
+}) => {
+  const reports: object[] = [];
+  let changes: object = {};
+  await mockApi(page, {
+    ...answers,
+    "GET /api/subjects/1/tree": route =>
+      route.fulfill({
+        json: {
+          ...tree,
+          concepts: tree.concepts.map(item =>
+            item.id === 2 ? { ...item, ...changes } : item
+          )
+        }
+      }),
+    "POST /api/concepts/2/report": route => {
+      reports.push(route.request().postDataJSON() as object);
+      changes = { correcting: true };
+      return route.fulfill({ status: 202, json: null });
+    }
+  });
+  await page.goto("/subjects/1/tree/2");
+  const button = (name: string) => page.getByRole("button", { name });
+  const working = page.getByText("The model examines your report");
+  await button("Report an error").click();
+  await expect(button("Send the report")).toBeDisabled();
+  await page.getByLabel("What is wrong?").fill("The title is wrong.");
+  await button("Send the report").click();
+  await expect(working).toBeVisible();
+  await expect(button("Report an error")).toBeDisabled();
+
+  changes = { correction_error: "The LLM did not answer." };
+  await expect(page.getByRole("alert")).toContainText("did not answer");
+  await button("Try again").click();
+  await expect(working).toBeVisible();
+  expect(reports).toEqual([{ text: "The title is wrong." }, { text: "" }]);
+
+  changes = { title: "Scalar product" };
+  await expect(
+    page.getByText("The concept “Scalar product” is corrected.")
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Scalar product" })
+  ).toBeVisible();
+  await expect(button("Report an error")).toBeEnabled();
+});
+
+test("an open draft prevents a report about a concept", async ({ page }) => {
+  await mockApi(page, {
+    ...answers,
+    "GET /api/ingestions": [{ id: 1, subject_id: 1, step: "review" }]
+  });
+  await page.goto("/subjects/1/tree/2");
+  await expect(page.getByText("Approve or reject it before")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Report an error" })
+  ).toBeDisabled();
+});
+
 test("the browser history shows the tree of the other subject", async ({
   page
 }) => {

@@ -16,6 +16,10 @@ from api.services.sources import SourceNotFoundError, find_file
 logger = logging.getLogger(__name__)
 
 
+def describe_concept(title: str, description: str, theme: str, subject: str) -> str:
+    return f"Concept: {title}\n{description}\nTheme: {theme}\nSubject: {subject}"
+
+
 async def add_missing_icons(subject_id: int) -> None:
     """Draw icons for the subject, its themes and its concepts.
 
@@ -48,8 +52,9 @@ async def add_missing_icons(subject_id: int) -> None:
         *(
             (
                 concept,
-                f"Concept: {concept.title}\n{concept.description}\n"
-                f"Theme: {theme}\nSubject: {subject.title}",
+                describe_concept(
+                    concept.title, concept.description, theme, subject.title
+                ),
             )
             for concept, theme in concepts
         ),
@@ -74,7 +79,8 @@ async def add_missing_icons(subject_id: int) -> None:
         raise errors.exceptions[0] from errors
 
 
-async def _save(row: Subject | Theme | Concept, svg: str) -> None:
+async def save_icon(svg: str) -> str:
+    """Return the path of the file in the storage folder."""
     path = f"icons/{hashlib.sha256(svg.encode()).hexdigest()}.svg"
     file = get_settings().storage_dir / path
 
@@ -83,6 +89,11 @@ async def _save(row: Subject | Theme | Concept, svg: str) -> None:
         file.write_text(svg, encoding="utf-8")
 
     await asyncio.to_thread(write)
+    return path
+
+
+async def _save(row: Subject | Theme | Concept, svg: str) -> None:
+    path = await save_icon(svg)
     table = type(row)
     async with AsyncSession(get_engine()) as session:
         await session.exec(
