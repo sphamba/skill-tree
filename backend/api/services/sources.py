@@ -314,6 +314,15 @@ async def find_file(stored_path: str) -> Path:
     return await asyncio.to_thread(find)
 
 
+async def find_original(session: AsyncSession, source_id: int) -> tuple[Source, Path]:
+    """Return the source and its file, and release the database connection."""
+    source = await session.get(Source, source_id)
+    if source is None:
+        raise SourceNotFoundError(f"The source {source_id} does not exist.")
+    await session.commit()
+    return source, await find_file(source.file_path)
+
+
 async def delete_source(session: AsyncSession, source_id: int) -> None:
     """Delete the source and its pages, commit, and delete its files."""
     source = await session.get(Source, source_id, with_for_update=True)

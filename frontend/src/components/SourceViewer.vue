@@ -5,9 +5,9 @@
     :maximized="!$q.screen.gt.sm"
     full-height
     :aria-label="reference.source_title"
-    @keydown.left="move(-1)"
-    @keydown.right="move(1)"
-    @before-show="page = reference.page_number"
+    @keydown.left="goTo(page - 1)"
+    @keydown.right="goTo(page + 1)"
+    @before-show="show(reference.page_number)"
   >
     <q-card class="column no-wrap" style="width: 640px">
       <q-card-section class="row no-wrap items-start q-pb-sm">
@@ -39,7 +39,7 @@
                 :alt="`Page ${page} of ${reference.source_title}`"
                 class="block full-width"
                 @load="showBoxes('auto')"
-                @error="error = 'The image of the page is not available.'"
+                @error="showImageError"
               />
               <div
                 v-for="(box, index) in boxes"
@@ -58,28 +58,65 @@
         </load-state>
       </div>
 
-      <q-card-actions align="between" class="no-wrap">
+      <q-card-actions
+        v-if="pages > 1 || hasHighlights"
+        align="center"
+        class="gap-md q-pa-md"
+      >
+        <div v-if="pages > 1" class="full-width row items-center gap-md">
+          <q-btn
+            flat
+            round
+            :disable="page <= 1"
+            :icon="symRoundedChevronLeft"
+            aria-label="Previous page"
+            @click="goTo(page - 1)"
+          />
+          <div
+            class="q-px-md"
+            :class="$q.screen.gt.xs ? 'col' : 'col-12 order-first'"
+          >
+            <q-slider
+              v-model="position"
+              :min="1"
+              :max="pages"
+              thumb-size="30px"
+              track-size="10px"
+              :label-value="`Page ${position} of ${pages}`"
+              aria-label="Page"
+              @change="goTo"
+            />
+          </div>
+          <q-input
+            :model-value="typed ?? position"
+            outlined
+            dense
+            inputmode="numeric"
+            input-class="text-right"
+            :suffix="`of ${pages}`"
+            aria-label="Page number"
+            class="source-viewer__number"
+            :class="{ 'q-mx-auto': !$q.screen.gt.xs }"
+            @update:model-value="typed = String($event ?? '')"
+            @keydown.left.stop
+            @keydown.right.stop
+            @keydown.enter="goToTyped"
+            @blur="goToTyped"
+          />
+          <q-btn
+            flat
+            round
+            :disable="page >= pages"
+            :icon="symRoundedChevronRight"
+            aria-label="Next page"
+            @click="goTo(page + 1)"
+          />
+        </div>
         <q-btn
-          flat
-          round
-          :disable="page <= 1"
-          :icon="symRoundedChevronLeft"
-          aria-label="Previous page"
-          @click="move(-1)"
-        />
-        <q-btn
-          v-if="reference.boxes.length || reference.passages?.length"
+          v-if="hasHighlights"
           outline
           label="Go to the referenced text"
           @click="goToText"
-        />
-        <q-btn
-          flat
-          round
-          :disable="page >= pages"
-          :icon="symRoundedChevronRight"
-          aria-label="Next page"
-          @click="move(1)"
         />
       </q-card-actions>
     </q-card>
@@ -101,12 +138,22 @@ import { passageBoxes, type PageReference } from "@/references";
 import LoadState from "./LoadState.vue";
 import ZoomView from "./ZoomView.vue";
 
-/** Shows the page image of a source with the highlighted text of a reference. */
+/**
+ * Shows the page images of a source. If the reference has boxes or passages, its page has
+ * the highlighted text.
+ */
 const { reference } = defineProps<{ reference: PageReference }>();
 const open = defineModel<boolean>({ required: true });
 
 const page = ref(reference.page_number);
+/** The page of the slider. The user can move it before the page changes. */
+const position = ref(page.value);
+/** The text of the number field while the user changes it. */
+const typed = ref<string>();
 const boxElements = useTemplateRef<HTMLElement[]>("boxElements");
+const hasHighlights = computed(
+  () => reference.boxes.length > 0 || !!reference.passages?.length
+);
 const onReference = computed(() => page.value === reference.page_number);
 
 const {
@@ -126,11 +173,36 @@ const boxes = computed(() => {
     ? [...known, ...passageBoxes(details.value, passages)]
     : known;
 });
+watch(
+  () => reference.source_id,
+  () => {
+    details.value = undefined;
+    error.value = undefined;
+  }
+);
 watch([page, () => reference.source_id], load, { immediate: true });
 
-function move(step: number) {
-  const next = page.value + step;
-  if (next >= 1 && next <= pages.value) page.value = next;
+function show(target: number) {
+  page.value = position.value = target;
+  typed.value = undefined;
+}
+
+/** Shows the nearest page that exists. */
+function goTo(target: number) {
+  if (pages.value) show(Math.min(Math.max(target, 1), pages.value));
+}
+
+function goToTyped() {
+  if (typed.value === undefined) return;
+  const target = Math.round(Number(typed.value.trim() || NaN));
+  goTo(Number.isNaN(target) ? page.value : target);
+}
+
+/** The browser can still load the image of a page that the user left. */
+function showImageError({ target }: Event) {
+  if ((target as Element).isConnected) {
+    error.value = "The image of the page is not available.";
+  }
 }
 
 function showBoxes(behavior: ScrollBehavior) {
@@ -141,7 +213,7 @@ watch(boxes, () => showBoxes("auto"), { flush: "post" });
 
 function goToText() {
   if (onReference.value) showBoxes("smooth");
-  else page.value = reference.page_number;
+  else show(reference.page_number);
 }
 </script>
 
@@ -149,6 +221,10 @@ function goToText() {
 .source-viewer {
   &__pages {
     background: var(--raised);
+  }
+
+  &__number {
+    width: 140px;
   }
 
   &__box {

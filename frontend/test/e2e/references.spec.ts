@@ -38,6 +38,49 @@ const answers = {
   "GET /api/ingestions": []
 };
 
+/** Counts the requests for the pages of source 2. Each picture has the size of a page. */
+async function mockPages(page: Page, pages: number) {
+  const requests: string[] = [];
+  const paths = Array.from(
+    { length: pages },
+    (_, index) => `/api/sources/2/pages/${index + 1}`
+  );
+  await mockApi(page, {
+    ...answers,
+    ...Object.fromEntries(
+      paths.flatMap((path, index) => [
+        [
+          `GET ${path}`,
+          (route: Route) => {
+            requests.push(path);
+            return route.fulfill({
+              json: {
+                page_number: index + 1,
+                pages,
+                text: "",
+                text_boxes: [],
+                pictures: []
+              }
+            });
+          }
+        ],
+        [
+          `GET ${path}/image`,
+          (route: Route) =>
+            route.fulfill({
+              contentType: "image/svg+xml",
+              body: '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800"/>'
+            })
+        ]
+      ])
+    )
+  });
+  return requests;
+}
+
+const openPages = (page: Page) =>
+  page.getByRole("button", { name: "Show the pages of Problem set" }).click();
+
 const upload = (page: Page, ...files: ReturnType<typeof pdf>[]) =>
   page.locator("input[type=file]").setInputFiles(files);
 
@@ -258,4 +301,92 @@ test("a subject does not need a document", async ({ page }) => {
   await expect(
     page.getByText("This subject has no concepts yet")
   ).toBeVisible();
+});
+
+test("the user browses the pages of a document", async ({ page }) => {
+  const requests = await mockPages(page, 981);
+  await page.goto("/subjects/1/references");
+  await openPages(page);
+  const viewer = page.getByRole("dialog", { name: "Problem set" });
+  await expect(viewer.getByText("Page 1 of 981")).toBeVisible();
+  await expect(
+    viewer.getByRole("img", { name: "Page 1 of Problem set" })
+  ).toBeVisible();
+  await expect(viewer.getByText("Go to the referenced text")).toBeHidden();
+
+  const slider = viewer.getByRole("slider", { name: "Page" });
+  const number = viewer.getByRole("textbox", { name: "Page number" });
+  await slider.press("ArrowRight");
+  await expect(viewer.getByText("Page 2 of 981")).toBeVisible();
+  await expect(number).toHaveValue("2");
+  expect(requests).toHaveLength(2);
+
+  // This waits until the panel does not move.
+  await slider.hover();
+  const { x, y, width, height } = (await slider.boundingBox())!;
+  await page.mouse.move(x + 1, y + height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x + width / 2, y + height / 2, { steps: 5 });
+  await expect(number).toHaveValue("491");
+  await expect(viewer.getByText("Page 2 of 981")).toBeVisible();
+  expect(requests).toHaveLength(2);
+  await page.mouse.up();
+  await expect(viewer.getByText("Page 491 of 981")).toBeVisible();
+  expect(requests).toHaveLength(3);
+
+  for (const [text, result] of [
+    ["12", 12],
+    ["5000", 981],
+    ["-3", 1],
+    ["7", 7],
+    ["seven", 7],
+    ["", 7]
+  ] as const) {
+    await number.fill(text);
+    await number.press("ArrowLeft");
+    await expect(number).toHaveValue(text);
+    await number.press("Enter");
+    await expect(number).toHaveValue(String(result));
+    await expect(viewer.getByText(`Page ${result} of 981`)).toBeVisible();
+  }
+  await number.fill("20");
+  await number.blur();
+  await expect(viewer.getByText("Page 20 of 981")).toBeVisible();
+  await viewer.getByRole("button", { name: "Next page" }).click();
+  await expect(number).toHaveValue("21");
+
+  await page.keyboard.press("Escape");
+  await openPages(page);
+  await expect(viewer.getByText("Page 1 of 981")).toBeVisible();
+  await expect(number).toHaveValue("1");
+});
+
+test("a document with one page has no controls", async ({ page }) => {
+  await mockPages(page, 1);
+  await page.goto("/subjects/new");
+  await page.getByLabel("Name").fill("Linear algebra");
+  await page.getByRole("button", { name: "Next" }).click();
+  await openPages(page);
+  const viewer = page.getByRole("dialog", { name: "Problem set" });
+  await expect(viewer.getByText("Page 1 of 1")).toBeVisible();
+  await expect(viewer.getByRole("slider")).toBeHidden();
+  await expect(viewer.getByRole("button", { name: "Next page" })).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("radio", { checked: true })).toHaveCount(0);
+});
+
+test("the viewer explains why it cannot show a document", async ({ page }) => {
+  const detail = "This PDF is damaged. The app cannot show its pages.";
+  await mockApi(page, {
+    ...answers,
+    "GET /api/sources/1/pages/1": (route: Route) =>
+      route.fulfill({ status: 422, json: { detail } })
+  });
+  await page.goto("/subjects/1");
+  await page
+    .getByRole("button", { name: "Show the pages of Lecture notes" })
+    .click();
+  await expect(page.getByRole("dialog").getByRole("alert")).toContainText(
+    detail
+  );
 });

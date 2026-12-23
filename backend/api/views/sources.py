@@ -1,7 +1,10 @@
+import asyncio
 from collections import defaultdict
+from collections.abc import AsyncGenerator, Coroutine
+from contextlib import asynccontextmanager
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Body, HTTPException, UploadFile
+from fastapi import APIRouter, Body, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlmodel import col, func, select
@@ -10,7 +13,7 @@ from api.db import SessionDep
 from api.models import Source, SourceImage, SourcePart, SubjectSource
 from api.models.source import SourceKind, TextBox
 from api.models.types import Box, TrimmedText
-from api.services import sources
+from api.services import originals, sources
 
 router = APIRouter(prefix="/sources", tags=["sources"])
 
@@ -38,10 +41,10 @@ class Picture(BaseModel):
 
 
 class SourcePage(BaseModel):
-    source_part_id: int
     page_number: int
     pages: int
     text: str
+    """Empty before the conversion. Then the page also has no boxes and pictures."""
     text_boxes: list[TextBox]
     pictures: list[Picture]
 
@@ -81,9 +84,15 @@ async def list_sources(session: SessionDep) -> list[SourceSummary]:
     ]
 
 
-@router.get("/{source_id}/pages/{page_number}")
+PAGE_RESPONSES: dict[int | str, dict[str, Any]] = {
+    404: {"description": "The page does not exist."},
+    422: {"description": "The app cannot read the PDF, or a number is not valid."},
+}
+
+
+@router.get("/{source_id}/pages/{page_number}", responses=PAGE_RESPONSES)
 async def read_page(
-    session: SessionDep, source_id: int, page_number: int
+    request: Request, session: SessionDep, source_id: int, page_number: int
 ) -> SourcePage:
     row = (
         await session.exec(
@@ -94,12 +103,22 @@ async def read_page(
         )
     ).first()
     if row is None:
-        raise HTTPException(404, "Page not found")
+        async with original_errors():
+            source, path = await sources.find_original(session, source_id)
+            count = 1
+            if source.kind == SourceKind.DOCUMENT:
+                count = await while_connected(request, originals.count_pages(path))
+        if not 1 <= page_number <= count:
+            raise HTTPException(404, "Page not found")
+        return SourcePage(
+            page_number=page_number, pages=count, text="", text_boxes=[], pictures=[]
+        )
     part_id, text, text_boxes = row
     pages = await session.exec(
-        select(func.count())
-        .select_from(SourcePart)
-        .where(SourcePart.source_id == source_id)
+        # The conversion can skip a page.
+        select(func.max(SourcePart.page_number)).where(
+            SourcePart.source_id == source_id
+        )
     )
     pictures = await session.exec(
         select(SourceImage)
@@ -107,7 +126,6 @@ async def read_page(
         .order_by(col(SourceImage.id))
     )
     return SourcePage(
-        source_part_id=part_id,
         page_number=page_number,
         pages=pages.one(),
         text=text,
@@ -119,6 +137,7 @@ async def read_page(
     )
 
 
+NO_SNIFF = {"X-Content-Type-Options": "nosniff"}
 IMAGE_RESPONSES: dict[int | str, dict[str, Any]] = {
     200: {"content": {"image/jpeg": {}}, "description": "The image."},
     404: {"description": "The image does not exist."},
@@ -128,17 +147,65 @@ IMAGE_RESPONSES: dict[int | str, dict[str, Any]] = {
 @router.get(
     "/{source_id}/pages/{page_number}/image",
     response_class=FileResponse,
-    responses=IMAGE_RESPONSES,
+    responses=IMAGE_RESPONSES
+    | PAGE_RESPONSES
+    | {
+        200: {
+            "content": {"image/jpeg": {}, "image/png": {}, "image/webp": {}},
+            "description": "The image.",
+        }
+    },
 )
 async def read_page_image(
-    session: SessionDep, source_id: int, page_number: int
-) -> FileResponse:
+    request: Request, session: SessionDep, source_id: int, page_number: int
+) -> Response:
     paths = await session.exec(
         select(SourcePart.image_path).where(
             SourcePart.source_id == source_id, SourcePart.page_number == page_number
         )
     )
-    return await image_response(paths.first())
+    if stored_path := paths.first():
+        return await image_response(stored_path)
+    async with original_errors():
+        source, path = await sources.find_original(session, source_id)
+        if source.kind == SourceKind.DOCUMENT:
+            image = await while_connected(
+                request, originals.draw_page(path, page_number)
+            )
+            return Response(image, media_type="image/jpeg", headers=NO_SNIFF)
+    if page_number != 1:
+        raise HTTPException(404, "Page not found")
+    return FileResponse(path, media_type=source.media_type, headers=NO_SNIFF)
+
+
+@asynccontextmanager
+async def original_errors() -> AsyncGenerator[None]:
+    try:
+        yield
+    except sources.SourceNotFoundError as error:
+        raise HTTPException(404, str(error)) from error
+    except originals.UnreadablePdfError as error:
+        raise HTTPException(422, str(error)) from error
+
+
+async def while_connected[T](request: Request, work: Coroutine[Any, Any, T]) -> T:
+    """Cancel the work if the browser closes the connection."""
+
+    async def disconnect() -> None:
+        while (await request.receive())["type"] != "http.disconnect":
+            pass
+
+    task = asyncio.create_task(work)
+    disconnected = asyncio.create_task(disconnect())
+    try:
+        await asyncio.wait({task, disconnected}, return_when=asyncio.FIRST_COMPLETED)
+        if not task.done():
+            raise HTTPException(499, "The browser closed the connection.")
+        return task.result()
+    finally:
+        task.cancel()
+        disconnected.cancel()
+        await asyncio.gather(task, disconnected, return_exceptions=True)
 
 
 @router.get(
@@ -164,7 +231,7 @@ async def image_response(stored_path: str | None) -> FileResponse:
         path = await sources.find_file(stored_path)
     except sources.SourceNotFoundError as error:
         raise HTTPException(404, str(error)) from error
-    return FileResponse(path, headers={"X-Content-Type-Options": "nosniff"})
+    return FileResponse(path, headers=NO_SNIFF)
 
 
 @router.patch(

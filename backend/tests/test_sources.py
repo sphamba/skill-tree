@@ -19,6 +19,7 @@ from docling_core.types.doc import (
 )
 from fastapi import FastAPI, UploadFile
 from openai import AsyncOpenAI
+from PIL import Image
 from sqlmodel import col, delete, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -35,7 +36,7 @@ from api.models import (
 )
 from api.models.source import TextBox
 from api.models.types import EMBEDDING_DIMENSIONS, Box
-from api.services import conversion, embeddings, sources
+from api.services import conversion, embeddings, originals, sources
 from api.services.conversion import (
     ConversionError,
     ConvertedPage,
@@ -471,6 +472,114 @@ def make_pdf(path: Path, *contents: str) -> None:
         + "".join(pages)
         + "trailer <</Root 1 0 R>>\n"
     )
+
+
+async def upload(http: httpx2.AsyncClient, path: Path) -> str:
+    content = await asyncio.to_thread(path.read_bytes)
+    response = await http.post("/sources", files={"file": content})
+    return f"/sources/{response.json()['id']}/pages"
+
+
+async def test_pages_of_an_unread_pdf(
+    http: httpx2.AsyncClient, session: AsyncSession, storage: Path, tmp_path: Path
+) -> None:
+    book = tmp_path / "book.pdf"
+    black = "0 0 200 200 re f"
+    make_pdf(book, "", black, "")
+    pages = await upload(http, book)
+    before = files(storage)
+    page = {"page_number": 2, "pages": 3, "text": "", "text_boxes": [], "pictures": []}
+    assert (await http.get(f"{pages}/2")).json() == page
+    for number, color in ((1, 255), (2, 0)):
+        response = await http.get(f"{pages}/{number}/image")
+        assert response.headers["content-type"] == "image/jpeg"
+        assert response.headers["x-content-type-options"] == "nosniff"
+        image = Image.open(BytesIO(response.content))
+        assert image.size == (conversion.IMAGE_SIZE, conversion.IMAGE_SIZE)
+        assert image.convert("L").getpixel((800, 800)) == color
+    for path in (f"{pages}/4", f"{pages}/0", f"{pages}/-1", "/sources/0/pages/1"):
+        assert (await http.get(path)).status_code == 404
+        assert (await http.get(f"{path}/image")).status_code == 404
+    assert files(storage) == before
+
+    # The conversion ends, and it skipped page 1.
+    (storage / "2.jpg").write_bytes(b"saved")
+    source_id = int(pages.split("/")[2])
+    session.add(
+        SourcePart(
+            source_id=source_id,
+            page_number=2,
+            text="Two",
+            image_path="2.jpg",
+            text_boxes=[],
+        )
+    )
+    await session.flush()
+    assert (await http.get(f"{pages}/2")).json() == page | {"text": "Two", "pages": 2}
+    assert (await http.get(f"{pages}/2/image")).content == b"saved"
+    assert (await http.get(f"{pages}/1/image")).status_code == 200
+
+
+async def test_page_of_an_unread_image(
+    http: httpx2.AsyncClient, tmp_path: Path
+) -> None:
+    drawing = tmp_path / "drawing.webp"
+    Image.new("RGB", (30, 20)).save(drawing)
+    pages = await upload(http, drawing)
+    assert (await http.get(f"{pages}/1")).json()["pages"] == 1
+    response = await http.get(f"{pages}/1/image")
+    assert response.content == drawing.read_bytes()
+    assert response.headers["content-type"] == "image/webp"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert (await http.get(f"{pages}/2")).status_code == 404
+    assert (await http.get(f"{pages}/2/image")).status_code == 404
+
+
+async def test_unreadable_pdf_gives_a_clear_error(
+    http: httpx2.AsyncClient, tmp_path: Path
+) -> None:
+    damaged = tmp_path / "damaged.pdf"
+    damaged.write_bytes(PDF)
+    protected = tmp_path / "protected.pdf"
+    make_pdf(protected, "")
+    key = "0" * 64
+    encryption = f"/Encrypt <</Filter/Standard/V 1/R 2/P -4/O<{key}>/U<{key}>>>"
+    text = protected.read_text().replace("/Root", f"/ID[<00><00>]{encryption}/Root")
+    protected.write_text(text)
+    for path, reason in ((damaged, "is damaged"), (protected, "has a password")):
+        pages = await upload(http, path)
+        for url in (f"{pages}/1", f"{pages}/1/image"):
+            response = await http.get(url)
+            assert response.status_code == 422
+            assert reason in response.json()["detail"]
+
+
+async def test_slow_or_cancelled_drawing_stops_its_process(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    package = tmp_path / "api" / "services"
+    package.mkdir(parents=True)
+    (package / "pdf_page.py").write_text("import time; time.sleep(60)")
+    monkeypatch.setattr(originals, "BACKEND", tmp_path)
+    processes: list[asyncio.subprocess.Process] = []
+    started = asyncio.Event()
+    create = asyncio.create_subprocess_exec
+
+    async def spy(*args: Any, **options: Any) -> asyncio.subprocess.Process:
+        processes.append(await create(*args, **options))
+        started.set()
+        return processes[-1]
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spy)
+    task = asyncio.create_task(originals.draw_page(tmp_path / "book.pdf", 1))
+    await started.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    monkeypatch.setattr(originals, "TIMEOUT", 0.1)
+    with pytest.raises(originals.UnreadablePdfError, match="seconds"):
+        await originals.draw_page(tmp_path / "book.pdf", 1)
+    assert [process.returncode for process in processes] == [-9, -9]
 
 
 def test_ocr_only_for_possible_scans(tmp_path: Path) -> None:

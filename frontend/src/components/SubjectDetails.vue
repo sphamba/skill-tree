@@ -153,6 +153,7 @@
         >
           <q-icon :name="symRoundedDescription" size="xs" class="q-mr-sm" />
           <span class="col break-word">{{ source.title }}</span>
+          <source-view-button :source />
         </li>
       </ul>
     </section>
@@ -183,6 +184,7 @@ import { STRENGTHEN } from "@/tree";
 import { subjectColor, themeColor } from "@/colors";
 import AppIcon from "./AppIcon.vue";
 import IngestionStatus from "./IngestionStatus.vue";
+import SourceViewButton from "./SourceViewButton.vue";
 
 const { subject } = defineProps<{ subject: Schemas["SubjectProgress"] }>();
 

@@ -1116,8 +1116,6 @@ export interface components {
         SourceKind: "document" | "image";
         /** SourcePage */
         SourcePage: {
-            /** Source Part Id */
-            source_part_id: number;
             /** Page Number */
             page_number: number;
             /** Pages */
@@ -1982,14 +1980,19 @@ export interface operations {
                     "application/json": components["schemas"]["SourcePage"];
                 };
             };
-            /** @description Validation Error */
+            /** @description The page does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The app cannot read the PDF, or a number is not valid. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
+                content?: never;
             };
         };
     };
@@ -2012,23 +2015,23 @@ export interface operations {
                 };
                 content: {
                     "image/jpeg": unknown;
+                    "image/png": unknown;
+                    "image/webp": unknown;
                 };
             };
-            /** @description The image does not exist. */
+            /** @description The page does not exist. */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Validation Error */
+            /** @description The app cannot read the PDF, or a number is not valid. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
+                content?: never;
             };
         };
     };

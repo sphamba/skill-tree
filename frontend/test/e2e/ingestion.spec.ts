@@ -182,7 +182,6 @@ async function mockIngestion(page: Page, changes: object = {}) {
       ]
     },
     "GET /api/sources/1/pages/3": {
-      source_part_id: 3,
       page_number: 3,
       pages: 24,
       text: "",
@@ -191,6 +190,13 @@ async function mockIngestion(page: Page, changes: object = {}) {
         { start: 10, end: 20, box },
         { start: 20, end: 30, box }
       ],
+      pictures: []
+    },
+    "GET /api/sources/1/pages/4": {
+      page_number: 4,
+      pages: 24,
+      text: "",
+      text_boxes: [],
       pictures: []
     },
     "GET /api/sources/1/pages/3/image": (route: Route) =>
@@ -384,7 +390,14 @@ test("the review shows the numbers, the changes and the sources", async ({
   await panel.getByText("Page 3", { exact: true }).click();
   const viewer = page.getByRole("dialog", { name: "Lecture notes" });
   await expect(viewer.getByText("Page 3 of 24")).toBeVisible();
-  await expect(viewer.locator(".source-viewer__box")).toHaveCount(2);
+  const boxes = viewer.locator(".source-viewer__box");
+  await expect(boxes).toHaveCount(2);
+  await viewer.getByRole("slider", { name: "Page" }).press("ArrowRight");
+  await expect(viewer.getByText("Page 4 of 24")).toBeVisible();
+  await expect(boxes).toHaveCount(0);
+  await viewer.getByRole("button", { name: "Go to the referenced" }).click();
+  await expect(viewer.getByText("Page 3 of 24")).toBeVisible();
+  await expect(boxes).toHaveCount(2);
 });
 
 test("the user condenses the draft with the keyboard", async ({ page }) => {

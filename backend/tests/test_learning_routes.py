@@ -827,7 +827,6 @@ async def test_llm_failure_saves_nothing(
 async def test_source_page(http: httpx2.AsyncClient, page: Page) -> None:
     path = f"/sources/{page.source.id}/pages"
     assert (await http.get(f"{path}/1")).json() == {
-        "source_part_id": page.part.id,
         "page_number": 1,
         "pages": 1,
         "text": TEXT,

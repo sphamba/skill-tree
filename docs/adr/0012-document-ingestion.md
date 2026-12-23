@@ -20,6 +20,10 @@ The app needs the text, pictures and equations of each page, and their positions
 - OCR runs only on pages with little text, with pictures on more than half of the page, or with fonts that have no Unicode table. On the other pages, OCR made the conversion 1.6 times slower and changed almost no text. A character that stays unknown becomes U+FFFD.
 - Formula enrichment is off, because it needs approximately 30 seconds for each formula on a CPU. Instead, one LLM call for each page with display formulas writes them as LaTeX from the page image. Each formula has a key such as F1, which is different from the number of its equation. Only the text of the formula blocks changes, before the first save. If the answer stays invalid, the page keeps the raw text.
 - The LLM does not transcribe complete pages. In a test, it was approximately 20 times slower than docling, its text positions were not accurate, and it left out rows of a complex table.
+- The app also shows the pages of a document that has no saved pages, for example before or during the conversion. The API draws the page from the original PDF for each request with PDFium, and saves nothing. The size and the quality are the same as those of the saved images. An uploaded image is its own page.
+- PDFium runs in a separate process for each request, because a file from a user can stop it, and it is not thread-safe. The process has a limit of 15 seconds and 2 GB of memory (no memory limit on macOS), and gets no secrets from the environment. A maximum of two run at the same time. The process stops if the browser closes the connection.
+- A page that the conversion skipped is also drawn from the original.
+- The API answers with the status 422 and a reason if the PDF is damaged or has a password.
 
 ## Consequences
 

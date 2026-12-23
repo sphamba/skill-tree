@@ -43,7 +43,7 @@
           />
           <div v-else style="width: 44px" />
         </q-item-section>
-        <q-item-section avatar>
+        <q-item-section v-if="$q.screen.gt.xs" avatar>
           <q-avatar class="q-avatar--file" :icon="kindIcon(source)" />
         </q-item-section>
         <q-item-section>
@@ -56,6 +56,7 @@
           <slot name="details" :source />
         </q-item-section>
       </q-item>
+      <source-view-button :source />
       <slot name="action" :source />
     </li>
   </transition-group>
@@ -71,6 +72,8 @@ import { computed, ref } from "vue";
 
 import type { Schemas } from "@/api/client";
 import { matches } from "@/text";
+
+import SourceViewButton from "./SourceViewButton.vue";
 
 type Source = Schemas["SourceSummary"];
 
