@@ -259,6 +259,12 @@ test("a drawing goes to the scorer as a dark WebP image, with the text", async (
     [0.2, 0.8]
   ]);
   await expect(lines).toHaveCount(2);
+  const [box, line] = [
+    await pad.boundingBox(),
+    await lines.first().boundingBox()
+  ];
+  expect(line!.width).toBeGreaterThan(box!.width * 0.49);
+  expect(line!.height).toBeGreaterThan(box!.height * 0.59);
   await button(page, "Undo").click();
   await expect(lines).toHaveCount(1);
   await button(page, "Clear").click();

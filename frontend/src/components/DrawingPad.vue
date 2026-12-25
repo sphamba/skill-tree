@@ -102,15 +102,11 @@ function start(event: PointerEvent) {
 
 function move(event: PointerEvent) {
   if (event.pointerId !== pointer?.id) return;
-  const events = event.getCoalescedEvents();
-  const points = [...line.value];
-  for (const point of (events.length ? events : [event]).map(position)) {
-    const last = points.at(-1)!;
-    if (Math.hypot(point.x - last.x, point.y - last.y) >= 1.5) {
-      points.push(point);
-    }
+  const point = position(event);
+  const last = line.value.at(-1)!;
+  if (Math.hypot(point.x - last.x, point.y - last.y) >= 1.5) {
+    line.value = [...line.value, point];
   }
-  line.value = points;
 }
 
 function end(event: PointerEvent) {
