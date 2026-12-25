@@ -208,6 +208,15 @@ async def report_lesson(
     return result
 
 
+@router.delete("/{concept_id}/new-information", status_code=status.HTTP_204_NO_CONTENT)
+async def hide_new_information(session: SessionDep, concept_id: int) -> None:
+    """Hide the note about new information until newer information arrives."""
+    await require(session, Concept, concept_id)
+    concept = await session.get_one(Concept, concept_id)
+    concept.new_information = False
+    await session.commit()
+
+
 @router.post(
     "/{concept_id}/report",
     status_code=status.HTTP_202_ACCEPTED,

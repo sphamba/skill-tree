@@ -557,6 +557,12 @@ async def test_new_document_marks_the_lesson(
     }
     await approve()
     assert (await read(http, data.outside))["new_information"]
+    path = f"/concepts/{data.outside}/new-information"
+    for _ in range(2):
+        assert (await http.delete(path)).status_code == 204
+        assert not (await read(http, data.outside))["new_information"]
+    await approve()
+    assert (await read(http, data.outside))["new_information"]
     await write(data.outside)
     assert not (await read(http, data.outside))["new_information"]
     assert "The order is free." in model.prompts[-1]
@@ -863,6 +869,7 @@ async def test_failed_ingestion_keeps_a_running_request(
 async def test_missing_concept(http: httpx2.AsyncClient) -> None:
     assert (await http.get("/concepts/0/lesson")).status_code == 404
     assert (await http.post("/concepts/0/lesson", json={})).status_code == 404
+    assert (await http.delete("/concepts/0/new-information")).status_code == 404
 
 
 def corrected(number: int, text: str, shown: Any = None) -> dict[str, Any]:

@@ -123,12 +123,15 @@
               <q-icon :name="symRoundedInfo" size="sm" />
               New information about this concept is available
             </span>
-            <q-btn
-              outline
-              :disable="busy"
-              label="Rewrite lesson"
-              @click="rewrite"
-            />
+            <div class="row no-wrap gap-md">
+              <q-btn
+                outline
+                :disable="busy"
+                label="Rewrite lesson"
+                @click="rewrite"
+              />
+              <q-btn flat :disable="busy" label="Hide" @click="hideNote" />
+            </div>
           </div>
           <missing-concepts
             v-if="missing.length && page === 1"
@@ -381,6 +384,17 @@ const write = (instruction: string) =>
       body: { instruction }
     })
   );
+
+async function hideNote() {
+  await send(
+    api("delete", "/api/concepts/{concept_id}/new-information", {
+      path: { concept_id: conceptId }
+    })
+  );
+  if (!lesson.value?.new_information) {
+    text.value?.focus({ preventScroll: true });
+  }
+}
 
 const report = (page_id: number) =>
   askReport(

@@ -330,6 +330,28 @@ test("the old lesson stays until the new one is ready", async ({ page }) => {
   await expect(page.getByText("The new content is ready.")).toBeVisible();
 });
 
+test("the learner hides the note about new information", async ({ page }) => {
+  const server = await openLesson(page, "/2", {
+    ...ready,
+    new_information: true
+  });
+  await page.route("**/api/concepts/5/new-information", route => {
+    expect(route.request().method()).toBe("DELETE");
+    server.lesson = ready;
+    return route.fulfill({ status: 204 });
+  });
+  const note = page.getByText(
+    "New information about this concept is available"
+  );
+  await expect(note).toBeVisible();
+  await button(page, "Hide").click();
+  await expect(note).toBeHidden();
+  await expect(heading(page, "The rule")).toBeVisible();
+  await expect(
+    page.getByRole("article", { name: "Page 2 of 3" })
+  ).toBeFocused();
+});
+
 test("a report corrects a page, and the learner stays on it", async ({
   page
 }) => {

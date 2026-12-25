@@ -91,6 +91,7 @@ flowchart LR
 ### New information
 
 - `concept.new_information` is true if a document added passages after the lesson was written, or if a [report](#concepts) corrected the title or the description. This includes a change that arrives while the writer works. The new lesson removes the mark.
+- The learner can hide the note about the new information. This also removes the mark, so the note stays hidden until newer information arrives.
 
 ### Concepts without a source
 
