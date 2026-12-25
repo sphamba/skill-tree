@@ -35,7 +35,8 @@ from api.services.variants import lock_try, seen_variant
 
 router = APIRouter(prefix="/exercises", tags=["exercises"])
 
-MAX_BODY_SIZE = 1024 * 1024
+# A full drawing of the maximum size needs up to 4 MiB as PNG in base64.
+MAX_BODY_SIZE = 4 * 1024 * 1024
 NOT_FOUND = "This exercise does not exist. It was possibly deleted or replaced."
 
 # PostgreSQL cannot store the character U+0000.
@@ -170,7 +171,7 @@ async def preview_answer(
     responses={
         404: {"description": "The exercise does not exist."},
         409: {"description": "The variant is too old."},
-        413: {"description": "The request is larger than 1 MiB."},
+        413: {"description": "The request is larger than 4 MiB."},
         502: {"description": "The LLM gave no valid text."},
         503: {"description": "The LLM is not available."},
     },
@@ -204,7 +205,7 @@ async def read_answer_drawing(
     responses={
         404: {"description": "The exercise does not exist."},
         409: {"description": "The variant is too old, or it has a newer attempt."},
-        413: {"description": "The request is larger than 1 MiB."},
+        413: {"description": "The request is larger than 4 MiB."},
         502: {"description": "The LLM gave no valid score."},
         503: {"description": "The LLM is not available."},
     },

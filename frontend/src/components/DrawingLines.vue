@@ -11,6 +11,7 @@
     <path
       v-for="(stroke, index) in strokes"
       :key="index"
+      v-memo="[stroke]"
       :d="strokePath(stroke)"
     />
   </svg>

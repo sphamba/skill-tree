@@ -865,7 +865,7 @@ export interface components {
             /**
              * Drawing
              * Format: base64
-             * @description A WebP or PNG image in base64, without a `data:` prefix. Each side has a maximum of 1024 pixels. Draw dark lines, also in dark mode: the model sees the drawing on a white background. An empty drawing does not count as an answer.
+             * @description A WebP or PNG image in base64, without a `data:` prefix. Each side has a maximum of 2048 pixels. Draw dark lines, also in dark mode: the model sees the drawing on a white background. An empty drawing does not count as an answer.
              */
             drawing: string;
         };
@@ -1819,7 +1819,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request is larger than 1 MiB. */
+            /** @description The request is larger than 4 MiB. */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -1889,7 +1889,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request is larger than 1 MiB. */
+            /** @description The request is larger than 4 MiB. */
             413: {
                 headers: {
                     [name: string]: unknown;

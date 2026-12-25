@@ -127,6 +127,7 @@
           :key="tryKey"
           v-model:text="answer.text"
           v-model:strokes="answer.strokes"
+          :question="exercise.text"
           :reference-answer="
             result?.solution.answer_type === 'open'
               ? result.solution.reference_answer

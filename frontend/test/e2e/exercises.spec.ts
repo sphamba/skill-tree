@@ -305,6 +305,147 @@ test("a drawing goes to the scorer as a dark WebP image, with the text", async (
   expect(side).toBeLessThanOrEqual(1024);
 });
 
+const fullScreen = (page: Page) =>
+  page.getByRole("dialog", { name: "Drawing" });
+
+test("the full screen has a canvas without edges", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await openPage(page, []);
+  await page.goto("/subjects/2/tree");
+  const attempts = await openPage(page, [openQuestion], [1]);
+  const small = page.getByRole("img", { name: "Your drawing" });
+  await page.getByRole("tab", { name: "Drawing" }).click();
+  await draw(page, small, [
+    [0.4, 0.4],
+    [0.6, 0.6]
+  ]);
+  const smallBox = await small.locator("path").boundingBox();
+  const scrollY = await page.evaluate(() => window.scrollY);
+  const entries = await page.evaluate(() => history.length);
+  await button(page, "Full screen").press("Enter");
+
+  const screen = fullScreen(page);
+  const canvas = screen.getByRole("img", { name: "Your drawing" });
+  const lines = canvas.locator("path");
+  const box = (await canvas.boundingBox())!;
+  const layer = (await screen.boundingBox())!;
+  expect(layer).toEqual({ x: 0, y: 0, width: 1280, height: 600 });
+  const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  /** The center of a line, from the center of the canvas. */
+  const place = async (index = 0) => {
+    const line = (await lines.nth(index).boundingBox())!;
+    return {
+      x: Math.round(line.x + line.width / 2 - center.x),
+      y: Math.round(line.y + line.height / 2 - center.y),
+      width: Math.round(line.width)
+    };
+  };
+  const width = Math.round(smallBox!.width);
+  await expect.poll(place).toEqual({ x: 0, y: 0, width });
+
+  await test.step("the right button and the wheel pan", async () => {
+    await page.mouse.move(center.x, center.y);
+    await page.mouse.down({ button: "right" });
+    await page.mouse.move(center.x - 500, center.y - 100, { steps: 4 });
+    await page.mouse.up({ button: "right" });
+    expect(await place()).toEqual({ x: -500, y: -100, width });
+    await page.mouse.wheel(300, 700);
+    await expect.poll(place).toEqual({ x: -800, y: -800, width });
+    await draw(page, canvas, [
+      [0.5, 0.5],
+      [0.7, 0.8]
+    ]);
+    await expect(lines).toHaveCount(2);
+    expect((await place(1)).x).toBeGreaterThan(0);
+  });
+
+  await test.step("Ctrl and the wheel zoom at the pointer", async () => {
+    const before = await place(1);
+    await page.mouse.move(center.x, center.y);
+    await page.keyboard.down("Control");
+    await page.mouse.wheel(0, -10);
+    await expect
+      .poll(async () => (await place(1)).width / before.width)
+      .toBeCloseTo(Math.exp(0.1), 1);
+    for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 100);
+    await page.keyboard.up("Control");
+    await expect
+      .poll(async () => (await place(1)).width / before.width)
+      .toBeCloseTo(0.1, 1);
+    await screen.getByRole("button", { name: "Show all" }).click();
+    await expect
+      .poll(async () => {
+        const [first, second] = [await place(), await place(1)];
+        return [first.x + second.x < 5, first.x < 0, second.x > 0];
+      })
+      .toEqual([true, true, true]);
+  });
+
+  await test.step("Ctrl+Z removes a line, and the question opens", async () => {
+    await draw(page, canvas, [
+      [0.1, 0.1],
+      [0.2, 0.2]
+    ]);
+    await expect(lines).toHaveCount(3);
+    await page.keyboard.press("Control+z");
+    await expect(lines).toHaveCount(2);
+    const toggle = screen.getByRole("button", { name: "Question" });
+    const text = screen.getByText(openQuestion.text);
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(text).toBeHidden();
+    await toggle.press("Enter");
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(text).toBeVisible();
+  });
+
+  await test.step("Escape and Back close the layer", async () => {
+    await page.keyboard.press("Escape");
+    await expect(screen).toHaveCount(0);
+    await expect(button(page, "Full screen")).toBeFocused();
+    const [pad, first, second] = [
+      (await small.boundingBox())!,
+      (await small.locator("path").first().boundingBox())!,
+      (await small.locator("path").last().boundingBox())!
+    ];
+    expect(first.x).toBeGreaterThan(pad.x);
+    expect(first.y).toBeGreaterThan(pad.y);
+    expect(second.x + second.width).toBeLessThan(pad.x + pad.width);
+    expect(second.y + second.height).toBeLessThan(pad.y + pad.height);
+    await draw(page, small, [
+      [0.1, 0.8],
+      [0.2, 0.9]
+    ]);
+    await expect(small.locator("path")).toHaveCount(3);
+
+    await button(page, "Full screen").click();
+    await expect(lines).toHaveCount(3);
+    await page.goBack();
+    await expect(screen).toHaveCount(0);
+    await expect(small.locator("path")).toHaveCount(3);
+    expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
+    expect(await page.evaluate(() => history.length)).toBe(entries + 1);
+  });
+
+  await button(page, "Check the answer").click();
+  await expect(page.getByText("Correct", { exact: true })).toBeVisible();
+  const webp = Buffer.from(attempts[0]!.drawing!, "base64");
+  const { width: imageWidth, height } = await page.evaluate(
+    async bytes => {
+      const image = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
+      return { width: image.width, height: image.height };
+    },
+    [...webp]
+  );
+  expect(imageWidth).toBeGreaterThan(1024);
+  expect(imageWidth).toBeLessThanOrEqual(2048);
+  expect(height).toBeGreaterThan(700);
+
+  // One step back leaves the exercise.
+  await page.goBack();
+  await expect(page).toHaveURL("/subjects/2/tree");
+});
+
 test("a browser that cannot write WebP sends the drawing as PNG", async ({
   page
 }) => {
@@ -861,6 +1002,23 @@ test("the learner confirms or corrects what the model reads in a drawing", async
   );
 });
 
+test("the full screen without a change keeps the text of a calculation", async ({
+  page
+}) => {
+  await openCalculation(page);
+  await page.getByRole("textbox", { name: "Your answer" }).fill("omega^2");
+  await page.getByRole("tab", { name: "Drawing" }).click();
+  await button(page, "Full screen").click();
+  await page.keyboard.press("Control+z");
+  await fullScreen(page)
+    .getByRole("button", { name: "Close", exact: true })
+    .click();
+  await expect(fullScreen(page)).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Your answer" })).toHaveValue(
+    "omega^2"
+  );
+});
+
 test("a calculation without an answer shows the solution", async ({ page }) => {
   await openCalculation(page);
   await button(page, "I don’t know").click();
@@ -894,5 +1052,80 @@ test.describe("on a touch screen", () => {
     await button(page, "Square root").tap();
     await expect(field).toHaveValue("2√(");
     await expect(field).toBeFocused();
+  });
+
+  test("two fingers move the full screen canvas and do not draw", async ({
+    page
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await openCalculation(page);
+    const small = page.getByRole("img", { name: "Your drawing" });
+    await draw(page, small, line);
+    const row = [
+      (await button(page, "Undo").boundingBox())!,
+      (await button(page, "Full screen").boundingBox())!
+    ];
+    expect(row[0]!.y).toBe(row[1]!.y);
+    await button(page, "Full screen").tap();
+    const canvas = fullScreen(page).getByRole("img", { name: "Your drawing" });
+    const lines = canvas.locator("path");
+    await expect(lines).toHaveCount(1);
+    const path = await lines.first().getAttribute("d");
+    const size = async () => (await lines.first().boundingBox())!.width;
+    const width = await size();
+
+    const client = await page.context().newCDPSession(page);
+    const touch = (
+      type: "touchStart" | "touchMove" | "touchEnd",
+      ...points: [number, number][]
+    ) =>
+      client.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: points.map(([x, y], id) => ({ x, y, id }))
+      });
+    await touch("touchStart", [150, 400]);
+    await touch("touchMove", [150, 430]);
+    await expect(canvas.locator("path")).toHaveCount(1);
+    await touch("touchStart", [150, 430], [210, 430]);
+    await touch("touchMove", [120, 430], [240, 430]);
+    await expect.poll(async () => (await size()) / width).toBeCloseTo(2, 1);
+    // The finger that stays does not draw.
+    await touch("touchEnd", [120, 430]);
+    await touch("touchMove", [120, 500]);
+    await touch("touchEnd");
+    await expect(lines).toHaveCount(1);
+    await expect(lines).toHaveAttribute("d", path!);
+
+    await touch("touchStart", [100, 300]);
+    await touch("touchMove", [140, 340]);
+    await touch("touchEnd");
+    await expect(lines).toHaveCount(2);
+
+    // After a pen, one finger is the palm, but two fingers still zoom.
+    const pen = (
+      type: "mousePressed" | "mouseMoved" | "mouseReleased",
+      x = 0
+    ) =>
+      client.send("Input.dispatchMouseEvent", {
+        type,
+        x: 100 + x,
+        y: 600,
+        button: "left",
+        buttons: 1,
+        pointerType: "pen"
+      });
+    await pen("mousePressed");
+    await pen("mouseMoved", 50);
+    await pen("mouseReleased", 50);
+    await expect(lines).toHaveCount(3);
+    await touch("touchStart", [100, 300]);
+    await touch("touchMove", [140, 340]);
+    await touch("touchEnd");
+    const before = await size();
+    await touch("touchStart", [100, 300], [200, 300]);
+    await touch("touchMove", [125, 300], [175, 300]);
+    await touch("touchEnd");
+    await expect.poll(async () => (await size()) / before).toBeCloseTo(0.5, 1);
+    await expect(lines).toHaveCount(3);
   });
 });

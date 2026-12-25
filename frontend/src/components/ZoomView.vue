@@ -100,10 +100,11 @@ import { morph } from "@/motion";
 import type { Point } from "@/tree-layout";
 import {
   fitScale,
-  measurePointers,
+  movePointer,
   moveView,
   type Size,
-  type View
+  type View,
+  type ViewChange
 } from "@/zoom";
 
 /**
@@ -175,7 +176,7 @@ async function close() {
   closing.value = false;
 }
 
-function change(options: Parameters<typeof moveView>[3]) {
+function change(options: ViewChange) {
   view.value = moveView(view.value!, picture.value, screen.value, options);
 }
 const zoom = (factor: number, from = CENTER) => change({ factor, from });
@@ -206,14 +207,7 @@ function move(event: PointerEvent) {
   const point = pointOf(event);
   isMoved ||= Math.hypot(point.x - start.x, point.y - start.y) > 8;
   if (!isMoved) return;
-  const before = measurePointers([...pointers.values()] as [Point, Point?]);
-  pointers.set(event.pointerId, point);
-  const after = measurePointers([...pointers.values()] as [Point, Point?]);
-  change({
-    factor: before.distance ? after.distance / before.distance : 1,
-    from: before.center,
-    to: after.center
-  });
+  change(movePointer(pointers, event.pointerId, point));
 }
 
 function zoomWithWheel(event: WheelEvent) {
@@ -291,14 +285,7 @@ function moveWithKey(event: KeyboardEvent) {
 }
 
 .layer {
-  width: 100%;
-  max-width: none;
-  height: 100%;
-  max-height: none;
-  padding: 0;
-  color: inherit;
   background: rgb(0 0 0 / 80%);
-  border: 0;
   animation: darken var(--move-time);
 
   &::backdrop {

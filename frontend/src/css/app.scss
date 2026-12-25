@@ -897,6 +897,22 @@ p:last-child {
   }
 }
 
+/* A layer above the app */
+dialog.fixed-full {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  padding: 0;
+  color: inherit;
+  border: 0;
+}
+
+/* The page must not scroll below the drawing area. */
+html:has(.drawing-screen[open]) {
+  overflow: hidden;
+}
+
 /* Quasar has no classes for the gap. */
 .gap-md {
   gap: 12px;

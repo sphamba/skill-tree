@@ -78,7 +78,8 @@ erDiagram
 - The feedback to a drawing starts with what the LLM read, so that the learner can see a reading error. A part that the LLM cannot read gets no score.
 - A drawing is a base64 field of the JSON request, because the drawings are small and one request format is then sufficient for all answers.
 - A wrong drawing does not make the score of a correct text lower, but the feedback says what is wrong in the drawing. The LLM gives one score for the text alone and one for the full answer, and the code uses the higher one. With only one score, the LLM gave 0.5 to a correct text with a wrong drawing, also when the prompt did not permit it.
-- A drawing has a maximum of 1024 by 1024 pixels. The browser sends WebP, which is approximately two times smaller than PNG. A browser that cannot write WebP, such as Safari, sends PNG. The backend accepts both, in a request of a maximum of 1 MiB. It reads the size before it decodes the pixels.
+- A drawing has a maximum of 2048 by 2048 pixels, so that handwriting on a large canvas stays readable. The browser enlarges a small drawing up to two times, to a maximum of 1024 pixels. It sends a drawing between 1024 and 2048 pixels at its own size, and makes a larger one smaller without a message.
+- The browser sends WebP, which is approximately 1.6 times smaller than PNG for a full page. A browser that cannot write WebP, such as Safari, sends PNG. The backend accepts both, in a request of a maximum of 4 MiB. In a test, a full page of 2048 by 2048 pixels needed 1.2 to 2.1 MiB in base64 as WebP, and 1.9 to 3.9 MiB as PNG. The backend reads the size before it decodes the pixels.
 - The scorer gets a new PNG on a white background, because all LLM servers can read PNG. Thus, a transparent drawing is readable if its lines are dark.
 - A drawing without lines is not an answer.
 - No database transaction is open during the LLM call. If the call fails, the attempt is not saved.

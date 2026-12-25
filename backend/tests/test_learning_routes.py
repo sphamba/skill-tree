@@ -571,6 +571,26 @@ async def test_drawing_attempt(
         assert image.getpixel((50, 50)) == (0, 0, 0)
 
 
+async def test_drawing_of_the_maximum_size(
+    http: httpx2.AsyncClient,
+    session: AsyncSession,
+    concept: Concept,
+    model: FakeModel,
+) -> None:
+    model.answer = {"text_score": 0, "score": 1, "feedback": "Good."}
+    exercise_id = await add_exercise(session, concept, OPEN)
+    image = Image.new("RGBA", (MAX_SIDE, MAX_SIDE))
+    image.paste(Image.effect_noise((700, 700), 64), (0, 0))
+    output = BytesIO()
+    image.save(output, "PNG")
+    drawing = base64(output.getvalue())
+    assert MAX_BODY_SIZE / 4 < len(drawing) < MAX_BODY_SIZE
+    response = await http.post(
+        f"/exercises/{exercise_id}/attempts", json=SEEN | {"drawing": drawing}
+    )
+    assert response.status_code == 201
+
+
 async def test_calculation(
     http: httpx2.AsyncClient,
     session: AsyncSession,

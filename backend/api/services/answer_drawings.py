@@ -3,7 +3,7 @@ from io import BytesIO
 
 from PIL import Image
 
-MAX_SIDE = 1024
+MAX_SIDE = 2048
 MIN_CONTRAST = 64
 
 

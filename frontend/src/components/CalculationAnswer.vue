@@ -49,7 +49,11 @@
       />
     </template>
     <div v-else-if="input === 'drawing'" class="q-mt-md">
-      <drawing-pad v-model="strokes" :disable="disable || reading" />
+      <drawing-pad
+        v-model="strokes"
+        :question="exercise.text"
+        :disable="disable || reading"
+      />
       <q-btn
         outline
         class="full-width q-mt-sm"

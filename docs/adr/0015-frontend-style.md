@@ -15,6 +15,11 @@ All pages need the same look, in light and dark mode, on phones and desktops. Qu
 - `themeColor()` and `subjectColor()` return a style. In an element with this style, `--theme` is the color of shapes and text, and `--on-theme` is the color of text on `--theme`. A test calculates that the first 30 colors have a contrast of at least 4.5:1 (WCAG AA) in both modes.
 - The app shows SVG drawings inline, so that they use the CSS variables `--drawing-*` and change with the mode. The backend sanitizes the SVG.
 - The learner draws an answer as lines, and the app shows them as SVG in the color of the text. Thus, they stay sharp after a rotation or a change of the mode. The app makes the PNG for the API only when it sends the answer.
+- The drawing area can fill the window (`DrawingScreen.vue`), on a canvas without edges. It is a native modal `<dialog>`, as in `ZoomView.vue`, and does not use the Fullscreen API of the browser.
+  - One finger, a pen or the left button draws. Two fingers, the right button or the wheel pan. Two fingers or Ctrl with the wheel zoom from 10% to 400%. After a pen was used, one finger does nothing, because it can be the palm.
+  - The zoom changes the view and not the points. Thus, all lines have the same width on the canvas and in the image for the API.
+  - The small area in the page has no zoom, because its wheel and its height belong to the page. It always shows the full drawing. The lines stay in their place if they are in the area.
+  - The layer adds an entry with the same state to the browser history. Thus, the Back button of a phone closes the layer and not the exercise. Quasar has this function only for Cordova and Capacitor.
 - On a phone, the page becomes smaller when the keyboard opens (`interactive-widget=resizes-content`), so that a footer stays above it. Safari does not have this function, and `useKeyboardHeight()` gives the height of the keyboard.
 - The icons are SVG paths from `@quasar/extras` (Material Symbols Rounded). The build contains only the imported icons.
 - The app contains its fonts: TeX Gyre Adventor for headings and Noto Sans for text, as WOFF2 files with Latin and Greek letters. The app makes no request to a font service. `src/css/fonts/` contains their sources and licenses.

@@ -55,7 +55,7 @@
         />
       </q-tab-panel>
       <q-tab-panel name="drawing" class="q-pa-none">
-        <drawing-pad v-model="strokes" :disable />
+        <drawing-pad v-model="strokes" :question :disable />
       </q-tab-panel>
     </q-tab-panels>
     <p class="text-secondary text-body2 q-mt-sm">
@@ -78,7 +78,11 @@ import DrawingPad from "./DrawingPad.vue";
 import MarkdownText from "./MarkdownText.vue";
 
 /** A text, a drawing, or both. With a reference answer, they show beside it. */
-defineProps<{ referenceAnswer?: string | undefined; disable: boolean }>();
+defineProps<{
+  question: string;
+  referenceAnswer?: string | undefined;
+  disable: boolean;
+}>();
 const text = defineModel<string>("text", { required: true });
 const strokes = defineModel<Stroke[]>("strokes", { required: true });
 
