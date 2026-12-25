@@ -701,10 +701,10 @@ onBeforeUnmount(() => {
   }
 }
 
-/* The footer must not fill a phone in landscape. */
+/* The footer must not fill a phone in landscape. There, it comes after the answer. */
 @media (max-height: 420px) {
   .q-footer {
-    position: absolute;
+    position: static;
   }
 }
 </style>
