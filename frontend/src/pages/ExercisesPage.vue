@@ -701,10 +701,13 @@ onBeforeUnmount(() => {
   }
 }
 
-/* The footer must not fill a phone in landscape. There, it comes after the answer. */
+/* The footer must not fill a low screen, for example in landscape or above a keyboard.
+   There, it comes after the answer, in the space that Quasar reserves below the page. */
 @media (max-height: 420px) {
   .q-footer {
-    position: static;
+    position: absolute;
+    top: 100%;
+    bottom: auto;
   }
 }
 </style>

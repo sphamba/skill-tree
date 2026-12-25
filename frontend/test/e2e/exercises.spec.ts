@@ -792,6 +792,34 @@ test.describe("on a phone", () => {
       .toBeGreaterThan(48);
   });
 
+  for (const [name, height] of [
+    ["Text", 360],
+    ["Drawing", 360],
+    ["Text", 700]
+  ] as const) {
+    test(`the page ends with the footer, ${name} at ${height} px`, async ({
+      page
+    }) => {
+      await openPage(page, [openQuestion]);
+      await page.getByRole("tab", { name }).click();
+      await page.setViewportSize({ width: 360, height });
+      const last =
+        name === "Text" ? page.getByLabel("Your answer") : button(page, "Undo");
+      const footer = page.locator(".q-footer");
+      await expect
+        .poll(async () => {
+          await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+          const { y, height: size } = (await footer.boundingBox())!;
+          const content = (await last.boundingBox())!;
+          return {
+            below: Math.abs(Math.round(height - y - size)),
+            covered: content.y + content.height > y
+          };
+        })
+        .toEqual({ below: 0, covered: false });
+    });
+  }
+
   test("the drawing area is in view and keeps its lines after a rotation", async ({
     page
   }) => {
