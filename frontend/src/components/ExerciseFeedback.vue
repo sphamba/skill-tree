@@ -25,10 +25,14 @@
       :text="result.feedback"
       class="q-mt-sm"
     />
-    <reference-list
+    <q-expansion-item
       v-if="result.references.length"
-      :references="result.references"
-    />
+      :default-opened="shown.kind !== 'correct'"
+      label="References"
+      header-class="text-subtitle1 q-px-sm"
+    >
+      <reference-list :references="result.references" />
+    </q-expansion-item>
     <q-btn
       flat
       color="secondary"

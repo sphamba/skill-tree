@@ -173,6 +173,9 @@ test("a wrong exercise comes back at the end, then the results show", async ({
   await expect(page.getByText("I read your answer.")).toBeVisible();
   await expect(page.getByText("The diagonal has ones.")).toBeVisible();
   await expect(page.getByText("Ones on the diagonal")).toBeVisible();
+  await expect(page.getByText("Lecture notes")).toBeHidden();
+  await button(page, 'Expand "References"').click();
+  await expect(page.getByText("Lecture notes")).toBeVisible();
 
   await button(page, "Next exercise").click();
   await expect(page.getByText("Exercise 1 of 2, new try")).toBeVisible();
