@@ -81,6 +81,24 @@ test("a long title gets more width, and a long word stays complete", () => {
   });
 });
 
+test("the lines to an unlocked concept and its theme are thick", () => {
+  const tree = mount(SkillTree, {
+    props: {
+      themes,
+      concepts: [
+        concept("a", "t1", [], "available"),
+        concept("b", "t1", ["a"], "locked"),
+        concept("c", "t2", ["b"], "locked")
+      ]
+    },
+    global: { plugins: [Quasar] },
+    attachTo: document.body
+  });
+  // The trunk to the first theme, and the line from its title to "a".
+  expect(tree.findAll(".line-parent.line--reached")).toHaveLength(2);
+  tree.unmount();
+});
+
 test("a draft without progress grows while it is on the screen", async () => {
   const tree = mount(SkillTree, {
     props: {

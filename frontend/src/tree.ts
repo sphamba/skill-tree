@@ -82,9 +82,9 @@ export const STRENGTHEN = {
 export const isFilled = (status: ConceptStatus) =>
   status === "completed" || status === "existing" || status === "changed";
 
-/** A thick colored line goes to a concept that the learner started or that is in the subject. */
+/** A thick colored line goes to a concept that is unlocked, started or in the subject. */
 export const isReached = ({ status, passed }: TreeConcept) =>
-  isFilled(status) || !!passed;
+  isFilled(status) || status === "available" || !!passed;
 
 export const exerciseCount = ({ status, exercises, passed = 0 }: TreeConcept) =>
   exercises && (status === "available" || (status === "locked" && passed))
