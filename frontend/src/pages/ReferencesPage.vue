@@ -1,5 +1,5 @@
 <template>
-  <q-page class="q-pa-md" @dragover.prevent @drop.prevent>
+  <q-page :style-fn="pageStyle" @dragover.prevent @drop.prevent>
     <app-header
       title="References"
       :subtitle="subject?.title"
@@ -7,69 +7,75 @@
       back-label="Back to the subjects"
     />
 
-    <div class="q-mx-auto" style="max-width: 860px">
-      <load-state
-        :ready="!!library.data"
-        :error="library.error"
-        @retry="library.load"
-      >
-        <p v-if="subjectId && !subject">This subject does not exist.</p>
-        <source-uploader class="q-mb-lg" @uploaded="selected = $event.id" />
+    <page-content class="q-pa-md">
+      <div class="q-mx-auto" style="max-width: 860px">
+        <load-state
+          :ready="!!library.data"
+          :error="library.error"
+          @retry="library.load"
+        >
+          <p v-if="subjectId && !subject">This subject does not exist.</p>
+          <source-uploader class="q-mb-lg" @uploaded="selected = $event.id" />
 
-        <h2 class="text-h5 q-mb-xs">Your library</h2>
-        <p class="text-secondary">
-          All subjects share these documents.
-          {{
-            !subject
-              ? "To read a document, open the references of a subject."
-              : open
-                ? ""
-                : "Select a document that is not in this subject. The app reads it and adds its concepts."
-          }}
-        </p>
-        <source-list v-model="selected" :sources :is-selectable="isSelectable">
-          <template #caption="{ source }">
-            <template v-if="source.subject_ids.length">
-              - Used in {{ subjectTitles(source) }}
+          <h2 class="text-h5 q-mb-xs">Your library</h2>
+          <p class="text-secondary">
+            All subjects share these documents.
+            {{
+              !subject
+                ? "To read a document, open the references of a subject."
+                : open
+                  ? ""
+                  : "Select a document that is not in this subject. The app reads it and adds its concepts."
+            }}
+          </p>
+          <source-list
+            v-model="selected"
+            :sources
+            :is-selectable="isSelectable"
+          >
+            <template #caption="{ source }">
+              <template v-if="source.subject_ids.length">
+                - Used in {{ subjectTitles(source) }}
+              </template>
             </template>
-          </template>
-          <template v-if="subject" #details="{ source }">
-            <ingestion-status
-              v-if="open?.source_id === source.id"
-              :key="open.id"
-              :ingestion="open"
-              class="self-start q-mt-sm"
-            />
-            <q-item-label
-              v-else
-              caption
-              :class="{ 'text-positive': status(source) === 'included' }"
-            >
-              <q-icon :name="statuses[status(source)].icon" size="xs" />
-              {{ statuses[status(source)].text }}
-            </q-item-label>
-          </template>
-          <template #action="{ source }">
-            <q-btn
-              flat
-              round
-              color="secondary"
-              :icon="symRoundedEdit"
-              :aria-label="`Change the name of ${source.title}`"
-              @click="rename(source)"
-            />
-            <q-btn
-              flat
-              round
-              color="secondary"
-              :icon="symRoundedDelete"
-              :aria-label="`Delete ${source.title}`"
-              @click="confirmDelete(source)"
-            />
-          </template>
-        </source-list>
-      </load-state>
-    </div>
+            <template v-if="subject" #details="{ source }">
+              <ingestion-status
+                v-if="open?.source_id === source.id"
+                :key="open.id"
+                :ingestion="open"
+                class="self-start q-mt-sm"
+              />
+              <q-item-label
+                v-else
+                caption
+                :class="{ 'text-positive': status(source) === 'included' }"
+              >
+                <q-icon :name="statuses[status(source)].icon" size="xs" />
+                {{ statuses[status(source)].text }}
+              </q-item-label>
+            </template>
+            <template #action="{ source }">
+              <q-btn
+                flat
+                round
+                color="secondary"
+                :icon="symRoundedEdit"
+                :aria-label="`Change the name of ${source.title}`"
+                @click="rename(source)"
+              />
+              <q-btn
+                flat
+                round
+                color="secondary"
+                :icon="symRoundedDelete"
+                :aria-label="`Delete ${source.title}`"
+                @click="confirmDelete(source)"
+              />
+            </template>
+          </source-list>
+        </load-state>
+      </div>
+    </page-content>
 
     <q-footer v-if="library.data && subject">
       <div
@@ -131,6 +137,7 @@ import { api, ApiError, notifyError, type Schemas } from "@/api/client";
 import AppHeader from "@/components/AppHeader.vue";
 import IngestionStatus from "@/components/IngestionStatus.vue";
 import LoadState from "@/components/LoadState.vue";
+import PageContent, { pageStyle } from "@/components/PageContent.vue";
 import SourceList from "@/components/SourceList.vue";
 import SourceUploader from "@/components/SourceUploader.vue";
 import { isOpen, sourceStatus, type SourceStatus } from "@/ingestion";

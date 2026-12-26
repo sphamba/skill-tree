@@ -1,6 +1,6 @@
 <template>
   <q-page
-    class="row no-wrap"
+    :style-fn="pageStyle"
     tabindex="-1"
     @keydown.esc="concept && wide && close()"
   >
@@ -45,49 +45,53 @@
       </template>
     </app-header>
 
-    <div class="col" style="min-width: 0">
-      <load-state :ready="!!data" :error @retry="load">
-        <div v-if="!data?.tree.concepts.length" class="q-pa-xl text-center">
-          <h2 class="text-h5 q-mb-md">This subject has no concepts yet</h2>
-          <p>
-            Select a document. The app reads it and proposes the themes and
-            concepts of the subject.
-          </p>
-          <q-btn
-            color="primary"
-            :icon="symRoundedDescription"
-            label="Open the references"
-            :to="{ name: 'references', params: { subjectId } }"
-          />
+    <page-content>
+      <div class="row no-wrap">
+        <div class="col" style="min-width: 0">
+          <load-state :ready="!!data" :error @retry="load">
+            <div v-if="!data?.tree.concepts.length" class="q-pa-xl text-center">
+              <h2 class="text-h5 q-mb-md">This subject has no concepts yet</h2>
+              <p>
+                Select a document. The app reads it and proposes the themes and
+                concepts of the subject.
+              </p>
+              <q-btn
+                color="primary"
+                :icon="symRoundedDescription"
+                label="Open the references"
+                :to="{ name: 'references', params: { subjectId } }"
+              />
+            </div>
+            <skill-tree
+              v-else
+              ref="skillTree"
+              v-model:theme="theme"
+              v-bind="data.view"
+              :selected="concept?.id"
+              :next="next?.id"
+              :change
+              @select="open"
+            />
+          </load-state>
         </div>
-        <skill-tree
-          v-else
-          ref="skillTree"
-          v-model:theme="theme"
-          v-bind="data.view"
-          :selected="concept?.id"
-          :next="next?.id"
-          :change
-          @select="open"
-        />
-      </load-state>
-    </div>
 
-    <transition name="panel">
-      <aside
-        v-if="wide && panel && concept"
-        ref="aside"
-        class="side-panel concept-panel"
-        tabindex="-1"
-      >
-        <concept-panel
-          v-bind="panel"
-          :key="panel.concept.id"
-          @close="close"
-          @requested="load"
-        />
-      </aside>
-    </transition>
+        <transition name="panel">
+          <aside
+            v-if="wide && panel && concept"
+            ref="aside"
+            class="side-panel concept-panel"
+            tabindex="-1"
+          >
+            <concept-panel
+              v-bind="panel"
+              :key="panel.concept.id"
+              @close="close"
+              @requested="load"
+            />
+          </aside>
+        </transition>
+      </div>
+    </page-content>
 
     <template v-if="!wide">
       <q-footer v-if="next" class="q-pa-sm">
@@ -146,6 +150,7 @@ import { subjectColor, themeColor } from "@/colors";
 import AppHeader from "@/components/AppHeader.vue";
 import ConceptPanel from "@/components/ConceptPanel.vue";
 import LoadState from "@/components/LoadState.vue";
+import PageContent, { pageStyle } from "@/components/PageContent.vue";
 import SkillTree from "@/components/SkillTree.vue";
 import { useLoad } from "@/composables/load";
 import { usePolling } from "@/composables/polling";

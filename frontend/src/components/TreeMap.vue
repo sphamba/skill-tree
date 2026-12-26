@@ -495,6 +495,8 @@ function describe(concept: TreeConcept) {
 
 const scroller = useTemplateRef("scroller");
 const map = useTemplateRef("map");
+/** The scroller moves the map to the sides, and the content of the page moves it up and down. */
+const page = () => scroller.value!.closest(".page-content")!;
 
 /** Scrolls to a concept if it is on the map, and gives it the focus if necessary. */
 function show(
@@ -505,14 +507,15 @@ function show(
   if (!position) return false;
   const { left, top } = map.value!.getBoundingClientRect();
   const view = scroller.value!.getBoundingClientRect();
+  const pageView = page().getBoundingClientRect();
   const x = left + position.x - view.left;
-  const y = top + position.y;
+  const y = top + position.y - pageView.top;
   const isVisible =
-    x > 60 && x < view.width - 160 && y > 140 && y < window.innerHeight - 100;
+    x > 60 && x < view.width - 160 && y > 80 && y < pageView.height - 80;
   if (!onlyIfHidden || !isVisible) {
     const behavior = smooth ? "smooth" : "instant";
     scroller.value!.scrollBy({ left: x - view.width / 2, behavior });
-    window.scrollBy({ top: y - window.innerHeight / 2, behavior });
+    page().scrollBy({ top: y - pageView.height / 2, behavior });
   }
   if (focus) {
     map
@@ -523,7 +526,7 @@ function show(
   }
   return true;
 }
-defineExpose({ show });
+defineExpose({ show, showTop: () => page().scrollTo(0, 0) });
 
 /** Keeps the concept in the middle of the screen at its place when the tree changes. */
 watch(layout, async ({ concepts: positions }, { concepts: old }) => {
@@ -544,7 +547,7 @@ watch(layout, async ({ concepts: positions }, { concepts: old }) => {
   const y = moved.top + to.y - before.top - from.y;
   // Each call stops a smooth scroll.
   if (x) scroller.value!.scrollLeft += x;
-  if (y && window.scrollY) window.scrollBy({ top: y, behavior: "instant" });
+  if (y && page().scrollTop) page().scrollBy({ top: y, behavior: "instant" });
   const after = map.value!.getBoundingClientRect();
   if (isReduced()) return;
   // The concepts start their transition at the old positions of the old map.
@@ -585,7 +588,7 @@ function startDrag(down: PointerEvent) {
     dragged = true;
     scroller.value?.classList.add("scroller--dragged");
     scroller.value?.scrollBy({ left: x - event.clientX, behavior: "instant" });
-    window.scrollBy({ top: y - event.clientY, behavior: "instant" });
+    page().scrollBy({ top: y - event.clientY, behavior: "instant" });
     ({ clientX: x, clientY: y } = event);
   };
   const stop = () => {

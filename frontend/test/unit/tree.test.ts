@@ -139,13 +139,15 @@ test("the lines to an unlocked concept and its theme are thick", () => {
 });
 
 test("a draft without progress grows while it is on the screen", async () => {
+  // The tree scrolls the content of its page.
+  document.body.innerHTML = '<div class="page-content"></div>';
   const tree = mount(SkillTree, {
     props: {
       themes: themes.slice(0, 1),
       concepts: [concept("a", "t1", [], "existing")]
     },
     global: { plugins: [Quasar] },
-    attachTo: document.body
+    attachTo: ".page-content"
   });
   const button = (id: string) => tree.get(`[data-concept="${id}"]`);
   const element = button("a").element;

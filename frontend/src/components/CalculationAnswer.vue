@@ -309,10 +309,9 @@ function insert(characters: string) {
 </script>
 
 <style scoped lang="scss">
-/* The header and the footer must not hide the field above the keyboard, or a problem. */
 .read-problem,
 :deep(input) {
-  scroll-margin: 70px 0 220px;
+  scroll-margin: 12px 0 60px;
 }
 
 /* A long unit must not hide the field on a phone. */

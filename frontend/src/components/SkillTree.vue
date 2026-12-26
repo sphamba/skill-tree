@@ -198,7 +198,7 @@ watch(map, shown => {
   if (visited.value !== undefined && shown.show(visited.value, { focus: true }))
     return;
   const target = selected ?? next;
-  if (target === undefined || !shown.show(target)) window.scrollTo(0, 0);
+  if (target === undefined || !shown.show(target)) shown.showTop();
 });
 watch(
   () => selected,
@@ -230,7 +230,7 @@ function swipe({ direction }: { direction?: string }) {
 
 .tabs {
   position: sticky;
-  top: var(--header-height);
+  top: 0;
   z-index: 1;
   background: var(--page);
   border-bottom: 1px solid var(--line);

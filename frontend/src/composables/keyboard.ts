@@ -1,4 +1,4 @@
-import { onBeforeUnmount, ref } from "vue";
+import { nextTick, onBeforeUnmount, ref } from "vue";
 
 /**
  * The height that the on-screen keyboard hides at the bottom of the page. It is 0 in
@@ -8,7 +8,7 @@ export function useKeyboardHeight() {
   const height = ref(0);
   const viewport = window.visualViewport;
 
-  function update() {
+  async function update() {
     if (!viewport || viewport.scale > 1) return;
     height.value = Math.max(
       0,
@@ -18,6 +18,8 @@ export function useKeyboardHeight() {
           viewport.offsetTop
       )
     );
+    // The page is lower after the update.
+    await nextTick();
     if (document.activeElement?.matches("textarea, input")) {
       document.activeElement.scrollIntoView({ block: "nearest" });
     }

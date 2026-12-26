@@ -1,6 +1,6 @@
 <template>
   <q-page
-    class="row no-wrap"
+    :style-fn="pageStyle"
     tabindex="-1"
     @keydown.esc="shownConcept && wide && close()"
   >
@@ -25,167 +25,177 @@
       </template>
     </app-header>
 
-    <div v-if="!state" class="col">
-      <load-state :ready="data === null" :error @retry="load">
-        <div class="q-pa-xl text-center">
-          <h2 class="text-h5 q-pb-md">This ingestion does not exist</h2>
-          <q-btn
-            color="primary"
-            :icon="symRoundedDescription"
-            label="Open the references"
-            :to="{ name: 'references', params: { subjectId } }"
-          />
+    <page-content>
+      <div class="row no-wrap">
+        <div v-if="!state" class="col">
+          <load-state :ready="data === null" :error @retry="load">
+            <div class="q-pa-xl text-center">
+              <h2 class="text-h5 q-pb-md">This ingestion does not exist</h2>
+              <q-btn
+                color="primary"
+                :icon="symRoundedDescription"
+                label="Open the references"
+                :to="{ name: 'references', params: { subjectId } }"
+              />
+            </div>
+          </load-state>
         </div>
-      </load-state>
-    </div>
 
-    <template v-else-if="state.draft">
-      <div class="col" style="min-width: 0">
-        <template v-if="!wide">
-          <div class="q-pa-md">
+        <template v-else-if="state.draft">
+          <div class="col" style="min-width: 0">
+            <template v-if="!wide">
+              <div class="q-pa-md">
+                <load-state ready :error @retry="load" />
+                <ingestion-progress v-bind="progress" @resume="resume" />
+              </div>
+              <q-tabs v-model="tab" no-caps aria-label="Views of the draft">
+                <q-tab name="tree" label="Tree" />
+                <q-tab name="summary" label="Summary">
+                  <q-badge
+                    v-if="failedPages"
+                    color="negative"
+                    class="q-mt-xs badge"
+                    :label="`${plural(failedPages, 'page')} failed`"
+                  />
+                </q-tab>
+              </q-tabs>
+              <draft-summary
+                v-if="tab === 'summary'"
+                v-bind="state.draft"
+                :busy
+                class="q-pa-md"
+                @select="open"
+                @resume="resume"
+              />
+            </template>
+            <template v-if="wide || tab === 'tree'">
+              <p
+                v-if="!state.draft.view.concepts.length"
+                class="q-pa-xl text-center text-secondary"
+              >
+                The tree has no concepts yet.
+                {{
+                  isWorking(state.ingestion) ? "New concepts appear here." : ""
+                }}
+              </p>
+              <skill-tree
+                v-else
+                v-model:theme="theme"
+                v-bind="state.draft.view"
+                :selected="shownConcept?.concept.id"
+                @select="open"
+              />
+            </template>
+          </div>
+
+          <template v-if="wide">
+            <aside v-show="!shownConcept" class="side-panel panel q-pa-md">
+              <load-state ready :error @retry="load" />
+              <ingestion-progress
+                v-bind="progress"
+                class="q-mb-lg"
+                @resume="resume"
+              />
+              <draft-summary
+                v-bind="state.draft"
+                :busy
+                @select="open"
+                @resume="resume"
+              />
+            </aside>
+            <transition name="rise">
+              <aside
+                v-if="shownConcept"
+                ref="aside"
+                class="side-panel panel"
+                tabindex="-1"
+              >
+                <draft-concept
+                  v-bind="shownConcept"
+                  :key="shownConcept.concept.id"
+                  :source="sourceOrId"
+                  @close="close"
+                  @select="open"
+                />
+              </aside>
+            </transition>
+          </template>
+          <q-dialog
+            v-else
+            :model-value="!!shownConcept"
+            position="bottom"
+            no-route-dismiss
+            :aria-label="panel?.concept.title"
+            @update:model-value="close"
+          >
+            <q-card v-if="panel" class="full-width">
+              <draft-concept
+                v-bind="panel"
+                :key="panel.concept.id"
+                :source="sourceOrId"
+                @close="close"
+                @select="open"
+              />
+            </q-card>
+          </q-dialog>
+
+          <condense-dialog
+            v-model="condensing"
+            :count="draftSize"
+            @condense="condense"
+          />
+        </template>
+
+        <div v-else class="col q-pa-md">
+          <div class="q-mx-auto q-mt-lg" style="max-width: 560px">
             <load-state ready :error @retry="load" />
             <ingestion-progress v-bind="progress" @resume="resume" />
-          </div>
-          <q-tabs v-model="tab" no-caps aria-label="Views of the draft">
-            <q-tab name="tree" label="Tree" />
-            <q-tab name="summary" label="Summary">
-              <q-badge
-                v-if="failedPages"
-                color="negative"
-                class="q-mt-xs badge"
-                :label="`${plural(failedPages, 'page')} failed`"
+            <section v-if="state.failedConcepts.length" class="q-mt-lg">
+              <h3 class="text-subtitle1 text-negative">
+                <q-icon :name="symRoundedWarning" size="sm" />
+                {{ plural(state.failedConcepts.length, "concept") }} without a
+                complete lesson and exercises
+              </h3>
+              <p class="text-body2 text-secondary">
+                Open a concept to try again.
+              </p>
+              <q-list role="none" separator>
+                <q-item
+                  v-for="{ id, title } in state.failedConcepts"
+                  :key="id"
+                  class="q-px-sm"
+                  :to="{ name: 'tree', params: { subjectId, conceptId: id } }"
+                >
+                  <q-item-section class="break-word">{{
+                    title
+                  }}</q-item-section>
+                  <q-item-section side>
+                    <q-icon :name="symRoundedChevronRight" size="sm" />
+                  </q-item-section>
+                </q-item>
+              </q-list>
+            </section>
+            <div class="row gap-md q-mt-lg">
+              <q-btn
+                v-if="state.ingestion.step === 'rejected'"
+                color="primary"
+                :icon="symRoundedDescription"
+                label="Open the references"
+                :to="{ name: 'references', params: { subjectId } }"
               />
-            </q-tab>
-          </q-tabs>
-          <draft-summary
-            v-if="tab === 'summary'"
-            v-bind="state.draft"
-            :busy
-            class="q-pa-md"
-            @select="open"
-            @resume="resume"
-          />
-        </template>
-        <template v-if="wide || tab === 'tree'">
-          <p
-            v-if="!state.draft.view.concepts.length"
-            class="q-pa-xl text-center text-secondary"
-          >
-            The tree has no concepts yet.
-            {{ isWorking(state.ingestion) ? "New concepts appear here." : "" }}
-          </p>
-          <skill-tree
-            v-else
-            v-model:theme="theme"
-            v-bind="state.draft.view"
-            :selected="shownConcept?.concept.id"
-            @select="open"
-          />
-        </template>
-      </div>
-
-      <template v-if="wide">
-        <aside v-show="!shownConcept" class="side-panel panel q-pa-md">
-          <load-state ready :error @retry="load" />
-          <ingestion-progress
-            v-bind="progress"
-            class="q-mb-lg"
-            @resume="resume"
-          />
-          <draft-summary
-            v-bind="state.draft"
-            :busy
-            @select="open"
-            @resume="resume"
-          />
-        </aside>
-        <transition name="rise">
-          <aside
-            v-if="shownConcept"
-            ref="aside"
-            class="side-panel panel"
-            tabindex="-1"
-          >
-            <draft-concept
-              v-bind="shownConcept"
-              :key="shownConcept.concept.id"
-              :source="sourceOrId"
-              @close="close"
-              @select="open"
-            />
-          </aside>
-        </transition>
-      </template>
-      <q-dialog
-        v-else
-        :model-value="!!shownConcept"
-        position="bottom"
-        no-route-dismiss
-        :aria-label="panel?.concept.title"
-        @update:model-value="close"
-      >
-        <q-card v-if="panel" class="full-width">
-          <draft-concept
-            v-bind="panel"
-            :key="panel.concept.id"
-            :source="sourceOrId"
-            @close="close"
-            @select="open"
-          />
-        </q-card>
-      </q-dialog>
-
-      <condense-dialog
-        v-model="condensing"
-        :count="draftSize"
-        @condense="condense"
-      />
-    </template>
-
-    <div v-else class="col q-pa-md">
-      <div class="q-mx-auto q-mt-lg" style="max-width: 560px">
-        <load-state ready :error @retry="load" />
-        <ingestion-progress v-bind="progress" @resume="resume" />
-        <section v-if="state.failedConcepts.length" class="q-mt-lg">
-          <h3 class="text-subtitle1 text-negative">
-            <q-icon :name="symRoundedWarning" size="sm" />
-            {{ plural(state.failedConcepts.length, "concept") }} without a
-            complete lesson and exercises
-          </h3>
-          <p class="text-body2 text-secondary">Open a concept to try again.</p>
-          <q-list role="none" separator>
-            <q-item
-              v-for="{ id, title } in state.failedConcepts"
-              :key="id"
-              class="q-px-sm"
-              :to="{ name: 'tree', params: { subjectId, conceptId: id } }"
-            >
-              <q-item-section class="break-word">{{ title }}</q-item-section>
-              <q-item-section side>
-                <q-icon :name="symRoundedChevronRight" size="sm" />
-              </q-item-section>
-            </q-item>
-          </q-list>
-        </section>
-        <div class="row gap-md q-mt-lg">
-          <q-btn
-            v-if="state.ingestion.step === 'rejected'"
-            color="primary"
-            :icon="symRoundedDescription"
-            label="Open the references"
-            :to="{ name: 'references', params: { subjectId } }"
-          />
-          <q-btn
-            v-else
-            color="primary"
-            :outline="isPaused(state.ingestion)"
-            :icon="symRoundedAccountTree"
-            label="Open the skill tree"
-            :to="{ name: 'tree', params: { subjectId } }"
-          />
+              <q-btn
+                v-else
+                color="primary"
+                :outline="isPaused(state.ingestion)"
+                :icon="symRoundedAccountTree"
+                label="Open the skill tree"
+                :to="{ name: 'tree', params: { subjectId } }"
+              />
+            </div>
+          </div>
         </div>
       </div>
-    </div>
+    </page-content>
 
     <q-footer v-if="!wide && actions.length" class="q-pa-sm">
       <div class="row no-wrap" style="gap: 8px">
@@ -232,6 +242,7 @@ import DraftConcept from "@/components/DraftConcept.vue";
 import DraftSummary from "@/components/DraftSummary.vue";
 import IngestionProgress from "@/components/IngestionProgress.vue";
 import LoadState from "@/components/LoadState.vue";
+import PageContent, { pageStyle } from "@/components/PageContent.vue";
 import SkillTree from "@/components/SkillTree.vue";
 import { useLoad } from "@/composables/load";
 import { usePolling } from "@/composables/polling";

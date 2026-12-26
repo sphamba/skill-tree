@@ -666,6 +666,7 @@ p:last-child {
 
 .panel-leave-active {
   position: fixed !important;
+  top: var(--header-height) !important;
   right: 0;
   transition:
     transform var(--leave-time) ease-in,
@@ -864,6 +865,17 @@ p:last-child {
 }
 
 /* Page parts */
+.page-content {
+  position: relative;
+  height: var(--content-height);
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+
+  .side-panel {
+    top: 0;
+  }
+}
+
 .side-panel {
   min-height: calc(100dvh - var(--header-height));
   background: var(--surface);
@@ -907,11 +919,6 @@ dialog.fixed-full {
   padding: 0;
   color: inherit;
   border: 0;
-}
-
-/* The page must not scroll below the drawing area. */
-html:has(.drawing-screen[open]) {
-  overflow: hidden;
 }
 
 /* Quasar has no classes for the gap. */

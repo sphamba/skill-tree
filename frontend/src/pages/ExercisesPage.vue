@@ -1,5 +1,8 @@
 <template>
-  <q-page :style="theme">
+  <q-page
+    :style="theme"
+    :style-fn="offset => pageStyle(offset + keyboardHeight)"
+  >
     <app-header
       :title="concept?.title ?? 'Exercises'"
       :icon="concept"
@@ -16,206 +19,206 @@
       />
     </app-header>
 
-    <load-state :ready="!!session" :error="error" @retry="start">
-      <div v-if="!session!.exercises.length" class="q-pa-xl text-center">
-        <div v-if="correcting" role="status">
-          <q-spinner size="40px" class="q-mb-md" />
-          <h2 class="text-h5 q-mb-md">The model examines your report</h2>
-          <p class="q-mb-md">
-            The exercise comes back here when the model is ready.
-          </p>
-        </div>
-        <h2 v-else class="text-h5 q-mb-md">
-          This concept has no exercises yet
-        </h2>
-        <q-btn
-          outline
-          :icon="symRoundedAccountTree"
-          label="Skill tree"
-          :to="{ name: 'tree', params: { subjectId, conceptId } }"
-        />
-      </div>
-
-      <div v-else-if="!exercise" class="content q-py-lg">
-        <div
-          v-if="correcting"
-          role="status"
-          class="note row no-wrap items-center q-mb-lg"
-        >
-          <q-spinner size="24px" class="q-mr-md" style="flex: none" />
-          The model examines your report. When it is ready, you can try the
-          exercise again.
-        </div>
-        <exercise-results
-          :subject-id
-          :concept-id
-          :session="session!"
-          :strengthen
-          :was-completed
-          @restart="start"
-        />
-      </div>
-
-      <div v-else class="content q-pt-sm q-pb-lg">
-        <exercise-steps class="q-mb-md" :states :present="position" />
-        <missing-concepts
-          v-if="missing.length && isFirst"
-          class="q-mb-md"
-          :subject-id
-          :concepts="missing"
-        />
-        <div class="row items-center q-mb-sm text-secondary text-body2">
-          <difficulty-dots :level="exercise.difficulty" />
-          <span class="q-ml-sm" aria-hidden="true"
-            >Difficulty {{ exercise.difficulty }} of 5</span
-          >
+    <page-content ref="content">
+      <load-state :ready="!!session" :error="error" @retry="start">
+        <div v-if="!session!.exercises.length" class="q-pa-xl text-center">
+          <div v-if="correcting" role="status">
+            <q-spinner size="40px" class="q-mb-md" />
+            <h2 class="text-h5 q-mb-md">The model examines your report</h2>
+            <p class="q-mb-md">
+              The exercise comes back here when the model is ready.
+            </p>
+          </div>
+          <h2 v-else class="text-h5 q-mb-md">
+            This concept has no exercises yet
+          </h2>
           <q-btn
-            v-if="!result"
-            flat
-            class="q-ml-auto"
-            :disable="busy"
-            :icon="symRoundedFlag"
-            label="Report an error"
-            @click="report"
+            outline
+            :icon="symRoundedAccountTree"
+            label="Skill tree"
+            :to="{ name: 'tree', params: { subjectId, conceptId } }"
           />
         </div>
-        <p
-          v-if="exercise.correction_error"
-          class="note text-negative lines break-word"
-        >
-          <q-icon :name="symRoundedWarning" size="sm" />
-          The model did not correct this exercise. To try again, report the
-          error again. {{ exercise.correction_error }}
-        </p>
-        <div
-          ref="question"
-          tabindex="-1"
-          role="heading"
-          aria-level="2"
-          class="question q-mb-md"
-        >
-          <markdown-text :text="exercise.text" />
-        </div>
-        <exercise-choices
-          v-if="exercise.answer_type === 'multiple_choice'"
-          :key="tryKey"
-          v-model="answer.selected"
-          :choices="exercise.choices"
-          :solution="
-            result?.solution.answer_type === 'multiple_choice'
-              ? result.solution.choices
-              : undefined
-          "
-          :disable="busy"
-        />
-        <calculation-answer
-          v-else-if="exercise.answer_type === 'calculation'"
-          :key="tryKey"
-          v-model:text="answer.text"
-          v-model:strokes="answer.strokes"
-          :exercise
-          :solution="
-            result?.solution.answer_type === 'calculation'
-              ? result.solution
-              : undefined
-          "
-          :solved="!!result && isPassed(result.score)"
-          :disable="busy"
-        />
-        <open-answer
-          v-else
-          :key="tryKey"
-          v-model:text="answer.text"
-          v-model:strokes="answer.strokes"
-          :question="exercise.text"
-          :reference-answer="
-            result?.solution.answer_type === 'open'
-              ? result.solution.reference_answer
-              : undefined
-          "
-          :disable="busy"
-        />
-      </div>
-    </load-state>
 
-    <q-footer
-      v-if="exercise"
-      ref="footer"
-      :style="{ marginBottom: `${keyboardHeight}px` }"
-    >
-      <div class="content q-py-md">
-        <div aria-live="polite">
-          <exercise-feedback
-            v-if="result"
-            :result
-            :confidence="answer.confidence"
-            :dont-know
-            @report="report"
+        <div v-else-if="!exercise" class="content q-py-lg">
+          <div
+            v-if="correcting"
+            role="status"
+            class="note row no-wrap items-center q-mb-lg"
+          >
+            <q-spinner size="24px" class="q-mr-md" style="flex: none" />
+            The model examines your report. When it is ready, you can try the
+            exercise again.
+          </div>
+          <exercise-results
+            :subject-id
+            :concept-id
+            :session="session!"
+            :strengthen
+            :was-completed
+            @restart="start"
           />
         </div>
-        <div v-if="sendError" role="alert" class="text-negative q-mb-sm">
-          <q-icon :name="symRoundedWarning" size="sm" />
-          {{ sendError }}
-        </div>
-        <div v-if="!result" class="relative-position">
-          <div :class="{ invisible: waiting }">
-            <div class="row justify-between text-subtitle1 non-selectable">
-              <span>How sure are you?</span>
-              <span aria-hidden="true">{{ answer.confidence }}%</span>
-            </div>
-            <div class="q-px-md">
-              <q-slider
-                v-model="answer.confidence"
-                :min="0"
-                :max="100"
-                :step="10"
-                thumb-size="30px"
-                track-size="10px"
-                :disable="busy"
-                :label-value="`${answer.confidence}%`"
-                aria-label="How sure are you?"
-              />
-            </div>
-            <div class="row no-wrap gap-md q-mt-sm">
-              <q-btn
-                outline
-                class="q-px-md"
-                :disable="busy"
-                label="I don’t know"
-                @click="send(true)"
-              />
-              <q-btn
-                ref="check"
-                color="primary"
-                class="col q-px-sm"
-                :disable="busy || !hasAnswer"
-                label="Check the answer"
-                @click="send(false)"
-              />
-            </div>
+
+        <div v-else class="content q-pt-sm q-pb-lg">
+          <exercise-steps class="q-mb-md" :states :present="position" />
+          <missing-concepts
+            v-if="missing.length && isFirst"
+            class="q-mb-md"
+            :subject-id
+            :concepts="missing"
+          />
+          <div class="row items-center q-mb-sm text-secondary text-body2">
+            <difficulty-dots :level="exercise.difficulty" />
+            <span class="q-ml-sm" aria-hidden="true"
+              >Difficulty {{ exercise.difficulty }} of 5</span
+            >
+            <q-btn
+              v-if="!result"
+              flat
+              class="q-ml-auto"
+              :disable="busy"
+              :icon="symRoundedFlag"
+              label="Report an error"
+              @click="report"
+            />
           </div>
-          <div
-            role="status"
-            class="absolute-full row flex-center no-pointer-events"
+          <p
+            v-if="exercise.correction_error"
+            class="note text-negative lines break-word"
           >
-            <template v-if="waiting">
-              <q-spinner size="28px" class="q-mr-md" />
-              {{ waiting }}
-            </template>
+            <q-icon :name="symRoundedWarning" size="sm" />
+            The model did not correct this exercise. To try again, report the
+            error again. {{ exercise.correction_error }}
+          </p>
+          <div
+            ref="question"
+            tabindex="-1"
+            role="heading"
+            aria-level="2"
+            class="question q-mb-md"
+          >
+            <markdown-text :text="exercise.text" />
           </div>
+          <exercise-choices
+            v-if="exercise.answer_type === 'multiple_choice'"
+            :key="tryKey"
+            v-model="answer.selected"
+            :choices="exercise.choices"
+            :solution="
+              result?.solution.answer_type === 'multiple_choice'
+                ? result.solution.choices
+                : undefined
+            "
+            :disable="busy"
+          />
+          <calculation-answer
+            v-else-if="exercise.answer_type === 'calculation'"
+            :key="tryKey"
+            v-model:text="answer.text"
+            v-model:strokes="answer.strokes"
+            :exercise
+            :solution="
+              result?.solution.answer_type === 'calculation'
+                ? result.solution
+                : undefined
+            "
+            :solved="!!result && isPassed(result.score)"
+            :disable="busy"
+          />
+          <open-answer
+            v-else
+            :key="tryKey"
+            v-model:text="answer.text"
+            v-model:strokes="answer.strokes"
+            :question="exercise.text"
+            :reference-answer="
+              result?.solution.answer_type === 'open'
+                ? result.solution.reference_answer
+                : undefined
+            "
+            :disable="busy"
+          />
         </div>
-        <q-btn
-          v-else
-          ref="continue"
-          color="primary"
-          class="full-width"
-          :icon-right="symRoundedArrowForward"
-          :label="nextLabel"
-          :loading="busy"
-          @click="next"
-        />
-      </div>
-    </q-footer>
+      </load-state>
+    </page-content>
+
+    <teleport v-if="exercise" :to="content?.$el" :disabled="!isLow">
+      <q-footer ref="footer" :style="{ marginBottom: `${keyboardHeight}px` }">
+        <div class="content q-py-md">
+          <div aria-live="polite">
+            <exercise-feedback
+              v-if="result"
+              :result
+              :confidence="answer.confidence"
+              :dont-know
+              @report="report"
+            />
+          </div>
+          <div v-if="sendError" role="alert" class="text-negative q-mb-sm">
+            <q-icon :name="symRoundedWarning" size="sm" />
+            {{ sendError }}
+          </div>
+          <div v-if="!result" class="relative-position">
+            <div :class="{ invisible: waiting }">
+              <div class="row justify-between text-subtitle1 non-selectable">
+                <span>How sure are you?</span>
+                <span aria-hidden="true">{{ answer.confidence }}%</span>
+              </div>
+              <div class="q-px-md">
+                <q-slider
+                  v-model="answer.confidence"
+                  :min="0"
+                  :max="100"
+                  :step="10"
+                  thumb-size="30px"
+                  track-size="10px"
+                  :disable="busy"
+                  :label-value="`${answer.confidence}%`"
+                  aria-label="How sure are you?"
+                />
+              </div>
+              <div class="row no-wrap gap-md q-mt-sm">
+                <q-btn
+                  outline
+                  class="q-px-md"
+                  :disable="busy"
+                  label="I don’t know"
+                  @click="send(true)"
+                />
+                <q-btn
+                  ref="check"
+                  color="primary"
+                  class="col q-px-sm"
+                  :disable="busy || !hasAnswer"
+                  label="Check the answer"
+                  @click="send(false)"
+                />
+              </div>
+            </div>
+            <div
+              role="status"
+              class="absolute-full row flex-center no-pointer-events"
+            >
+              <template v-if="waiting">
+                <q-spinner size="28px" class="q-mr-md" />
+                {{ waiting }}
+              </template>
+            </div>
+          </div>
+          <q-btn
+            v-else
+            ref="continue"
+            color="primary"
+            class="full-width"
+            :icon-right="symRoundedArrowForward"
+            :label="nextLabel"
+            :loading="busy"
+            @click="next"
+          />
+        </div>
+      </q-footer>
+    </teleport>
   </q-page>
 </template>
 
@@ -258,6 +261,7 @@ import LoadState from "@/components/LoadState.vue";
 import MarkdownText from "@/components/MarkdownText.vue";
 import MissingConcepts from "@/components/MissingConcepts.vue";
 import OpenAnswer from "@/components/OpenAnswer.vue";
+import PageContent, { pageStyle } from "@/components/PageContent.vue";
 import { useKeyboardHeight } from "@/composables/keyboard";
 import { useLoad } from "@/composables/load";
 import { usePolling } from "@/composables/polling";
@@ -400,6 +404,10 @@ let closed = false;
 /** Changes for each try, so that the answer components start again. */
 const tryKey = ref(0);
 
+const $q = useQuasar();
+/** The footer must not fill a low screen, for example in landscape or above a keyboard. */
+const isLow = computed(() => $q.screen.height <= 420);
+const content = useTemplateRef("content");
 const question = useTemplateRef("question");
 const checkButton = useTemplateRef<QBtn>("check");
 const continueButton = useTemplateRef<QBtn>("continue");
@@ -427,7 +435,7 @@ async function start() {
     );
     await nextTick();
     // The drawing area scrolls into view, but the learner reads the question first.
-    window.scrollTo({ top: 0 });
+    content.value?.scrollTo(0);
   }
 }
 void start();
@@ -513,7 +521,7 @@ async function send(unknown: boolean) {
 async function showQuestion() {
   reset();
   await nextTick();
-  window.scrollTo({ top: 0 });
+  content.value?.scrollTo(0);
   question.value?.focus({ preventScroll: true });
 }
 
@@ -629,7 +637,6 @@ async function next(event: Event) {
   });
 }
 
-const $q = useQuasar();
 const isUnchecked = () => !!exercise.value && isStarted.value && !result.value;
 
 /** The answer to the open dialog. A second navigation waits for the same answer. */
@@ -667,7 +674,7 @@ async function finish() {
     reset();
     session.value = { ...session.value!, queue: [] };
     await nextTick();
-    window.scrollTo({ top: 0 });
+    content.value?.scrollTo(0);
   });
 }
 
@@ -708,13 +715,15 @@ onBeforeUnmount(() => {
   }
 }
 
-/* The footer must not fill a low screen, for example in landscape or above a keyboard.
-   There, it comes after the answer, in the space that Quasar reserves below the page. */
-@media (max-height: 420px) {
+/* On a low screen, the footer comes after the answer and scrolls with it. The negative
+   margin removes the space that Quasar reserves for a fixed footer. */
+.page-content:has(.q-footer) {
+  --height: calc(100dvh - var(--header-height));
+  height: var(--height);
+  margin-bottom: calc(var(--content-height) - var(--height));
+
   .q-footer {
-    position: absolute;
-    top: 100%;
-    bottom: auto;
+    position: relative;
   }
 }
 </style>

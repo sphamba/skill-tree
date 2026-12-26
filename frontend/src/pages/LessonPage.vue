@@ -19,11 +19,7 @@
       />
     </app-header>
 
-    <div
-      ref="content"
-      class="lesson-content relative-position"
-      @scrollend="saveScroll"
-    >
+    <page-content ref="content">
       <load-state :ready="!!data" :error @retry="load">
         <div v-if="!lesson || !concept" class="q-pa-xl text-center">
           <h2 class="text-h5 q-mb-md">
@@ -174,7 +170,7 @@
           </article>
         </div>
       </load-state>
-    </div>
+    </page-content>
 
     <q-footer v-if="shown">
       <div class="footer row items-center justify-center q-pa-sm">
@@ -263,6 +259,7 @@ import LessonIllustration from "@/components/LessonIllustration.vue";
 import LoadState from "@/components/LoadState.vue";
 import MarkdownText from "@/components/MarkdownText.vue";
 import MissingConcepts from "@/components/MissingConcepts.vue";
+import PageContent, { pageStyle } from "@/components/PageContent.vue";
 import ReferenceList from "@/components/ReferenceList.vue";
 import { useLoad } from "@/composables/load";
 import { usePolling } from "@/composables/polling";
@@ -345,23 +342,12 @@ function turn(step: number) {
   }
 }
 
-/** The space between the header and the footer. Only the content in it scrolls. */
-const pageStyle = (offset: number) => ({
-  "--content-height": `calc(100dvh - ${offset}px)`
-});
-
 const content = useTemplateRef("content");
 const text = useTemplateRef("text");
-/** The browser history keeps the scroll position of the window only. */
-function saveScroll() {
-  const lessonScroll = content.value?.scrollTop;
-  window.history.replaceState({ ...window.history.state, lessonScroll }, "");
-}
 watch(
   [text, () => page],
   () => {
-    const { lessonScroll = 0 } = window.history.state;
-    content.value?.scrollTo({ top: lessonScroll });
+    content.value?.restore();
     text.value?.focus({ preventScroll: true });
   },
   { flush: "post" }
@@ -499,12 +485,6 @@ const leaveFor = (id: number) =>
 </script>
 
 <style scoped lang="scss">
-.lesson-content {
-  height: var(--content-height);
-  overflow: hidden auto;
-  overscroll-behavior: contain;
-}
-
 .empty {
   max-width: 640px;
   margin: 0 auto;

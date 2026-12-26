@@ -60,6 +60,7 @@ function close() {
   height: clamp(220px, 38svh, 420px);
   border: 2px solid var(--outline);
   border-radius: 14px;
-  scroll-margin: 90px 0 220px;
+  /* The buttons below the area are in view too. */
+  scroll-margin: 32px 0 60px;
 }
 </style>

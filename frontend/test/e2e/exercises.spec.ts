@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+import { contentScroll, documentRange, scrollToEnd } from "./fixed-page";
 import { mockApi } from "./mock-api";
 
 const concept = (id: number, title: string, parent_ids: number[]) => ({
@@ -325,7 +326,7 @@ test("the full screen has a canvas without edges", async ({ page }) => {
     [0.6, 0.6]
   ]);
   const smallBox = await small.locator("path").boundingBox();
-  const scrollY = await page.evaluate(() => window.scrollY);
+  const scroll = await contentScroll(page);
   const entries = await page.evaluate(() => history.length);
   await button(page, "Full screen").press("Enter");
 
@@ -427,7 +428,7 @@ test("the full screen has a canvas without edges", async ({ page }) => {
     await page.goBack();
     await expect(screen).toHaveCount(0);
     await expect(small.locator("path")).toHaveCount(3);
-    expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
+    expect(await contentScroll(page)).toBe(scroll);
     expect(await page.evaluate(() => history.length)).toBe(entries + 1);
   });
 
@@ -796,6 +797,30 @@ test.describe("on a phone", () => {
       .toBeGreaterThan(48);
   });
 
+  test("the field stays above a keyboard that does not resize the page", async ({
+    page
+  }) => {
+    await openPage(page, [
+      { ...openQuestion, text: "A long question.\n\n".repeat(20) }
+    ]);
+    const field = page.getByLabel("Your answer");
+    await field.focus();
+    await page.evaluate(() => {
+      const viewport = window.visualViewport!;
+      const height = viewport.height - 280;
+      Object.defineProperty(viewport, "height", { value: height });
+      viewport.dispatchEvent(new Event("resize"));
+    });
+    const footer = page.locator(".q-footer");
+    await expect
+      .poll(async () => {
+        const { y, height } = (await field.boundingBox())!;
+        return (await footer.boundingBox())!.y - y - height;
+      })
+      .toBeGreaterThanOrEqual(0);
+    await expect(field).toBeInViewport({ ratio: 1 });
+  });
+
   for (const [name, height] of [
     ["Text", 360],
     ["Drawing", 360],
@@ -804,6 +829,8 @@ test.describe("on a phone", () => {
     test(`the page ends with the footer, ${name} at ${height} px`, async ({
       page
     }) => {
+      // One tab opens at this height. The other one changes to it.
+      if (name === "Text") await page.setViewportSize({ width: 360, height });
       await openPage(page, [openQuestion]);
       await page.getByRole("tab", { name }).click();
       await page.setViewportSize({ width: 360, height });
@@ -812,15 +839,16 @@ test.describe("on a phone", () => {
       const footer = page.locator(".q-footer");
       await expect
         .poll(async () => {
-          await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+          await scrollToEnd(page);
           const { y, height: size } = (await footer.boundingBox())!;
           const content = (await last.boundingBox())!;
           return {
             below: Math.abs(Math.round(height - y - size)),
-            covered: content.y + content.height > y
+            covered: content.y + content.height > y,
+            range: await documentRange(page)
           };
         })
-        .toEqual({ below: 0, covered: false });
+        .toEqual({ below: 0, covered: false, range: 0 });
     });
   }
 
@@ -1071,7 +1099,7 @@ test.describe("on a touch screen", () => {
   }) => {
     await openCalculation(page);
     await expect(page.getByText("Draw your answer here")).toBeVisible();
-    expect(await page.evaluate(() => scrollY)).toBe(0);
+    expect(await contentScroll(page)).toBe(0);
     await draw(page, page.getByRole("img", { name: "Your drawing" }), line);
     await button(page, "Read the drawing").tap();
     const problem = (await page.getByRole("alert").boundingBox())!;

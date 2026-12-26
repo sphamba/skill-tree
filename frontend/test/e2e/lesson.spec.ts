@@ -1,5 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import {
+  contentScroll,
+  expectFixedPage,
+  pageContent,
+  scrollToEnd
+} from "./fixed-page";
 import { mockApi } from "./mock-api";
 
 const concept = (id: number, title: string, changes: object = {}) => ({
@@ -327,9 +333,15 @@ test("the old lesson stays until the new one is ready", async ({ page }) => {
   await expect(button(page, "Rewrite lesson")).toBeDisabled();
   await expect(heading(page, "The rule")).toBeVisible();
 
+  await page.setViewportSize({ width: 360, height: 300 });
+  await scrollToEnd(page);
+  await expect
+    .poll(() => page.evaluate(() => history.state.contentScroll))
+    .toBeGreaterThan(20);
   server.lesson = { ...ready, pages: lessonPages("The new lesson", 11) };
   await expect(heading(page, "The new lesson")).toBeVisible();
   await expect(page).toHaveURL("/subjects/2/concepts/5/lesson/1");
+  await expect.poll(() => contentScroll(page)).toBe(0);
   await expect(page.getByText("The new content is ready.")).toBeVisible();
 });
 
@@ -493,44 +505,32 @@ test.describe("on a phone", () => {
       references
     }));
     await openLesson(page, "", { ...ready, pages });
-    const content = page.locator(".lesson-content");
-    const footer = page.locator(".q-footer");
-    const expectFixedPage = async () => {
-      expect(
-        await page.evaluate(() => {
-          const { scrollHeight } = document.documentElement;
-          return [scrollHeight - window.innerHeight, window.scrollY];
-        })
-      ).toEqual([0, 0]);
-      await expect(footer).toBeInViewport({ ratio: 1 });
-    };
+    const content = pageContent(page);
     const toEnd = () =>
       page.getByText("Report an error").scrollIntoViewIfNeeded();
 
     await button(page, 'Expand "References"').tap();
     await expect(page.getByText("Lecture notes")).toBeVisible();
     await toEnd();
-    await expectFixedPage();
+    await expectFixedPage(page);
     await button(page, 'Collapse "References"').tap();
     await expect(page.getByText("Lecture notes")).toBeHidden();
-    await expectFixedPage();
+    await expectFixedPage(page);
 
     await toEnd();
     await button(page, "Next page").tap();
     await expect(heading(page, "The rule")).toBeAttached();
     await expect(content).toHaveJSProperty("scrollTop", 0);
-    await expectFixedPage();
+    await expectFixedPage(page);
     await page.keyboard.press("PageDown");
-    await expect
-      .poll(() => content.evaluate(({ scrollTop }) => scrollTop))
-      .toBeGreaterThan(100);
+    await expect.poll(() => contentScroll(page)).toBeGreaterThan(100);
 
     await button(page, "Next page").tap();
     await expect(
       page.getByRole("link", { name: "Do the exercises" })
     ).toBeVisible();
     await expect(content).toHaveJSProperty("scrollTop", 0);
-    await expectFixedPage();
+    await expectFixedPage(page);
   });
 
   test("two fingers zoom a picture, but not the page", async ({ page }) => {

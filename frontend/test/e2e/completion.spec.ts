@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { contentScroll, pageContent } from "./fixed-page";
 import { mockApi } from "./mock-api";
 
 const concept = (
@@ -168,11 +169,16 @@ interface Frame {
 const recorded = (page: Page) =>
   page.evaluate(() => (window as unknown as { frames: Frame[] }).frames);
 
-/** The distance between a concept and the middle of the screen. */
+/** The distance between a concept and the middle of the page content. */
 const distance = (page: Page, name: string) =>
   node(page, name).evaluate(element => {
-    const { top, height } = element.getBoundingClientRect();
-    return Math.abs(top + height / 2 - window.innerHeight / 2);
+    const middle = (item: Element) => {
+      const { top, height } = item.getBoundingClientRect();
+      return top + height / 2;
+    };
+    return Math.abs(
+      middle(element) - middle(element.closest(".page-content")!)
+    );
   });
 
 test.describe("on a desktop", () => {
@@ -268,7 +274,7 @@ test.describe("on a desktop", () => {
     await mockTree(page);
     await page.goto("/subjects/1/tree/2");
     await expect(node(page, "Dot product")).toBeVisible();
-    await page.evaluate(() => window.scrollTo(0, 0));
+    await pageContent(page).evaluate(element => element.scrollTo(0, 0));
     await page.getByRole("link", { name: "Do the exercises" }).click();
     await answer(page);
     await page.goBack();
@@ -289,10 +295,9 @@ test.describe("on a desktop", () => {
     await page.mouse.move(640, 250);
     await page.mouse.wheel(0, -20);
     await expect(filling(page)).toBeHidden();
-    const scroll = () => page.evaluate(() => window.scrollY);
-    const before = await scroll();
+    const before = await contentScroll(page);
     await page.waitForTimeout(500);
-    expect(await scroll()).toBe(before);
+    expect(await contentScroll(page)).toBe(before);
     await expect(node(page, "Dot product")).toHaveClass(/concept--filled/);
     await expect(node(page, "Matrix")).toHaveClass(/concept--available/);
   });

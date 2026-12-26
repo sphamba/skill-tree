@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { contentScroll } from "./fixed-page";
 import { mockApi } from "./mock-api";
 
 const concept = (
@@ -387,13 +388,13 @@ test("the mouse moves the tree and does not open a concept", async ({
   await page.goto("/subjects/1/tree");
   const next = node(page, "Dot product");
   await expect(next).toBeInViewport();
-  const before = await page.evaluate(() => window.scrollY);
+  const before = await contentScroll(page);
   await next.hover();
   await page.mouse.down();
   await page.mouse.move(500, 120, { steps: 4 });
   await page.mouse.up();
   await expect(page).toHaveURL("/subjects/1/tree");
-  expect(await page.evaluate(() => window.scrollY)).not.toBe(before);
+  expect(await contentScroll(page)).not.toBe(before);
   await next.click();
   await expect(page).toHaveURL("/subjects/1/tree/2");
 });

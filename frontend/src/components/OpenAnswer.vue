@@ -94,9 +94,8 @@ const viewBox = computed(() =>
 </script>
 
 <style scoped lang="scss">
-/* The header and the footer must not hide the field above the keyboard. */
 :deep(textarea) {
-  scroll-margin: 70px 0 190px;
+  scroll-margin: 12px 0 32px;
 }
 
 .answer {
