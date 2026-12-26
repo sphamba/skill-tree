@@ -1,5 +1,5 @@
 <template>
-  <q-page :style="theme">
+  <q-page :style="theme" :style-fn="pageStyle">
     <app-header
       :title="concept?.title ?? 'Lesson'"
       :icon="concept"
@@ -19,150 +19,162 @@
       />
     </app-header>
 
-    <load-state :ready="!!data" :error @retry="load">
-      <div v-if="!lesson || !concept" class="q-pa-xl text-center">
-        <h2 class="text-h5 q-mb-md">This subject does not have this concept</h2>
-        <q-btn
-          outline
-          :icon="symRoundedAccountTree"
-          label="Skill tree"
-          :to="{ name: 'tree', params: { subjectId } }"
-        />
-      </div>
-
-      <div
-        v-else-if="!lesson.pages.length"
-        class="empty column items-center gap-lg q-pa-lg text-center"
-      >
-        <missing-concepts
-          v-if="missing.length"
-          :subject-id
-          :concepts="missing"
-        />
-        <div v-if="lesson.state === 'writing'" role="status">
-          <q-spinner size="40px" class="q-mb-md" />
-          <h2 class="text-h5 q-mb-md">The model writes this lesson</h2>
-          <p>
-            This can take a few minutes. You can leave this page. The work
-            continues.
-          </p>
-        </div>
-        <div v-else>
-          <h2 class="text-h5 q-mb-md">This concept has no lesson yet</h2>
-          <p
-            v-if="lesson.error"
-            role="alert"
-            class="text-negative lines break-word"
-          >
-            <q-icon :name="symRoundedWarning" size="sm" /> {{ lesson.error }}
-          </p>
-          <p v-if="!concept.from_sources">{{ NO_SOURCE }}</p>
+    <div
+      ref="content"
+      class="lesson-content relative-position"
+      @scrollend="saveScroll"
+    >
+      <load-state :ready="!!data" :error @retry="load">
+        <div v-if="!lesson || !concept" class="q-pa-xl text-center">
+          <h2 class="text-h5 q-mb-md">
+            This subject does not have this concept
+          </h2>
           <q-btn
-            color="primary"
-            :loading="busy"
-            :icon="symRoundedEditNote"
-            :label="lesson.error ? 'Try again' : 'Write the lesson'"
-            @click="write('')"
+            outline
+            :icon="symRoundedAccountTree"
+            label="Skill tree"
+            :to="{ name: 'tree', params: { subjectId } }"
           />
         </div>
-      </div>
 
-      <div v-else-if="!shown" class="q-pa-xl text-center">
-        <h2 class="text-h5 q-mb-md">This lesson has no page {{ page }}</h2>
-        <q-btn
-          color="primary"
-          label="Go to the first page"
-          :to="pageLink(1)"
-          replace
-        />
-      </div>
-
-      <div v-else class="lesson">
-        <figure class="row flex-center">
-          <lesson-illustration
-            :key="shown.id"
-            :illustration="shown.illustration"
-            class="illustration"
-          />
-        </figure>
-        <article
-          ref="text"
-          tabindex="-1"
-          :aria-label="`Page ${page} of ${lesson.pages.length}`"
-          class="column no-wrap gap-md"
+        <div
+          v-else-if="!lesson.pages.length"
+          class="empty column items-center gap-lg q-pa-lg text-center"
         >
-          <div
-            v-if="lesson.state === 'writing'"
-            role="status"
-            class="note row no-wrap items-center"
-          >
-            <q-spinner size="24px" class="q-mr-md" style="flex: none" />
-            {{
-              lesson.correcting
-                ? "The model examines your report. You can read this lesson until the correction is ready."
-                : "The model writes new content. You can read this lesson until it is ready."
-            }}
-          </div>
-          <div v-else-if="lesson.error" role="alert" class="note">
-            <p class="text-negative lines break-word">
-              <q-icon :name="symRoundedWarning" size="sm" />
-              The new content is not complete. {{ lesson.error }}
-            </p>
-            <q-btn
-              outline
-              :loading="busy"
-              label="Try again"
-              @click="write('')"
-            />
-          </div>
-          <div
-            v-else-if="lesson.new_information"
-            class="note row items-center justify-between gap-md"
-          >
-            <span>
-              <q-icon :name="symRoundedInfo" size="sm" />
-              New information about this concept is available
-            </span>
-            <div class="row no-wrap gap-md">
-              <q-btn
-                outline
-                :disable="busy"
-                label="Rewrite lesson"
-                @click="rewrite"
-              />
-              <q-btn flat :disable="busy" label="Hide" @click="hideNote" />
-            </div>
-          </div>
           <missing-concepts
-            v-if="missing.length && page === 1"
+            v-if="missing.length"
             :subject-id
             :concepts="missing"
           />
-          <markdown-text
-            :text="shown.text"
-            class="text"
-            @concept="openConcept"
-          />
-          <reference-list
-            v-if="shown.references.length"
-            :references="shown.references"
-          />
-          <p v-if="!concept.from_sources" class="text-body2 text-secondary">
-            <q-icon :name="STATUS.outside.icon" size="xs" />
-            {{ NO_SOURCE }}
-          </p>
+          <div v-if="lesson.state === 'writing'" role="status">
+            <q-spinner size="40px" class="q-mb-md" />
+            <h2 class="text-h5 q-mb-md">The model writes this lesson</h2>
+            <p>
+              This can take a few minutes. You can leave this page. The work
+              continues.
+            </p>
+          </div>
+          <div v-else>
+            <h2 class="text-h5 q-mb-md">This concept has no lesson yet</h2>
+            <p
+              v-if="lesson.error"
+              role="alert"
+              class="text-negative lines break-word"
+            >
+              <q-icon :name="symRoundedWarning" size="sm" /> {{ lesson.error }}
+            </p>
+            <p v-if="!concept.from_sources">{{ NO_SOURCE }}</p>
+            <q-btn
+              color="primary"
+              :loading="busy"
+              :icon="symRoundedEditNote"
+              :label="lesson.error ? 'Try again' : 'Write the lesson'"
+              @click="write('')"
+            />
+          </div>
+        </div>
+
+        <div v-else-if="!shown" class="q-pa-xl text-center">
+          <h2 class="text-h5 q-mb-md">This lesson has no page {{ page }}</h2>
           <q-btn
-            flat
-            color="secondary"
-            class="self-start"
-            :icon="symRoundedFlag"
-            label="Report an error"
-            :disable="busy || lesson.state === 'writing'"
-            @click="report(shown.id)"
+            color="primary"
+            label="Go to the first page"
+            :to="pageLink(1)"
+            replace
           />
-        </article>
-      </div>
-    </load-state>
+        </div>
+
+        <div v-else class="lesson">
+          <figure class="row flex-center">
+            <lesson-illustration
+              :key="shown.id"
+              :illustration="shown.illustration"
+              class="illustration"
+            />
+          </figure>
+          <article
+            ref="text"
+            tabindex="-1"
+            :aria-label="`Page ${page} of ${lesson.pages.length}`"
+            class="column no-wrap gap-md"
+          >
+            <div
+              v-if="lesson.state === 'writing'"
+              role="status"
+              class="note row no-wrap items-center"
+            >
+              <q-spinner size="24px" class="q-mr-md" style="flex: none" />
+              {{
+                lesson.correcting
+                  ? "The model examines your report. You can read this lesson until the correction is ready."
+                  : "The model writes new content. You can read this lesson until it is ready."
+              }}
+            </div>
+            <div v-else-if="lesson.error" role="alert" class="note">
+              <p class="text-negative lines break-word">
+                <q-icon :name="symRoundedWarning" size="sm" />
+                The new content is not complete. {{ lesson.error }}
+              </p>
+              <q-btn
+                outline
+                :loading="busy"
+                label="Try again"
+                @click="write('')"
+              />
+            </div>
+            <div
+              v-else-if="lesson.new_information"
+              class="note row items-center justify-between gap-md"
+            >
+              <span>
+                <q-icon :name="symRoundedInfo" size="sm" />
+                New information about this concept is available
+              </span>
+              <div class="row no-wrap gap-md">
+                <q-btn
+                  outline
+                  :disable="busy"
+                  label="Rewrite lesson"
+                  @click="rewrite"
+                />
+                <q-btn flat :disable="busy" label="Hide" @click="hideNote" />
+              </div>
+            </div>
+            <missing-concepts
+              v-if="missing.length && page === 1"
+              :subject-id
+              :concepts="missing"
+            />
+            <markdown-text
+              :text="shown.text"
+              class="text"
+              @concept="openConcept"
+            />
+            <q-expansion-item
+              v-if="shown.references.length"
+              :key="shown.id"
+              label="References"
+              header-class="text-subtitle1 q-px-sm"
+            >
+              <reference-list :references="shown.references" />
+            </q-expansion-item>
+            <p v-if="!concept.from_sources" class="text-body2 text-secondary">
+              <q-icon :name="STATUS.outside.icon" size="xs" />
+              {{ NO_SOURCE }}
+            </p>
+            <q-btn
+              flat
+              color="secondary"
+              class="self-start"
+              :icon="symRoundedFlag"
+              label="Report an error"
+              :disable="busy || lesson.state === 'writing'"
+              @click="report(shown.id)"
+            />
+          </article>
+        </div>
+      </load-state>
+    </div>
 
     <q-footer v-if="shown">
       <div class="footer row items-center justify-center q-pa-sm">
@@ -233,7 +245,6 @@ import {
 import { Notify, useQuasar } from "quasar";
 import {
   computed,
-  nextTick,
   onBeforeUnmount,
   onMounted,
   ref,
@@ -334,15 +345,26 @@ function turn(step: number) {
   }
 }
 
+/** The space between the header and the footer. Only the content in it scrolls. */
+const pageStyle = (offset: number) => ({
+  "--content-height": `calc(100dvh - ${offset}px)`
+});
+
+const content = useTemplateRef("content");
 const text = useTemplateRef("text");
-watch(text, article => article?.focus({ preventScroll: true }));
+/** The browser history keeps the scroll position of the window only. */
+function saveScroll() {
+  const lessonScroll = content.value?.scrollTop;
+  window.history.replaceState({ ...window.history.state, lessonScroll }, "");
+}
 watch(
-  () => page,
-  async () => {
-    await nextTick();
-    window.scrollTo({ top: 0 });
+  [text, () => page],
+  () => {
+    const { lessonScroll = 0 } = window.history.state;
+    content.value?.scrollTo({ top: lessonScroll });
     text.value?.focus({ preventScroll: true });
-  }
+  },
+  { flush: "post" }
 );
 
 /** Dialogs, menus, text fields and wide equations use the arrow keys themselves. */
@@ -477,6 +499,12 @@ const leaveFor = (id: number) =>
 </script>
 
 <style scoped lang="scss">
+.lesson-content {
+  height: var(--content-height);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+
 .empty {
   max-width: 640px;
   margin: 0 auto;
@@ -528,20 +556,19 @@ article {
   .lesson {
     display: grid;
     grid-template-columns: minmax(0, 11fr) minmax(0, 9fr);
-    min-height: inherit;
+    min-height: 100%;
   }
 
   figure {
-    --figure-height: calc(100dvh - var(--header-height) - 63px);
     position: sticky;
-    top: var(--header-height);
-    height: var(--figure-height);
+    top: 0;
+    height: var(--content-height);
     padding: 32px;
   }
 
   .illustration {
     max-width: 760px;
-    max-height: calc(var(--figure-height) - 64px);
+    max-height: calc(var(--content-height) - 64px);
   }
 
   article {

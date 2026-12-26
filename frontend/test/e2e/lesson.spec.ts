@@ -124,6 +124,8 @@ test("the learner reads the pages with the buttons, the dots and the keyboard", 
   await expect(button(page, "Previous page")).toBeDisabled();
   await page.keyboard.press("ArrowLeft");
 
+  await expect(page.getByText("Lecture notes")).toBeHidden();
+  await button(page, 'Expand "References"').click();
   await page.getByText("Lecture notes").click();
   await expect(page.getByRole("dialog")).toContainText("Page 3 of 9");
   await expect(page.locator(".q-dialog__inner")).toBeFocused();
@@ -216,6 +218,7 @@ test("the page of a source opens in a layer above its dialog", async ({
       body: '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800"/>'
     })
   );
+  await button(page, 'Expand "References"').click();
   await page.getByText("Lecture notes").click();
   const open = page.getByRole("button", { name: "Open larger: Page 3 of" });
   await open.click();
@@ -479,6 +482,55 @@ test.describe("on a phone", () => {
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth)
     ).toBe(360);
+  });
+
+  test("only the content between the header and the footer scrolls", async ({
+    page
+  }) => {
+    const pages = lessonPages("A linear map").map(item => ({
+      ...item,
+      text: item.text + "\n\nThe grid lines stay parallel.".repeat(20),
+      references
+    }));
+    await openLesson(page, "", { ...ready, pages });
+    const content = page.locator(".lesson-content");
+    const footer = page.locator(".q-footer");
+    const expectFixedPage = async () => {
+      expect(
+        await page.evaluate(() => {
+          const { scrollHeight } = document.documentElement;
+          return [scrollHeight - window.innerHeight, window.scrollY];
+        })
+      ).toEqual([0, 0]);
+      await expect(footer).toBeInViewport({ ratio: 1 });
+    };
+    const toEnd = () =>
+      page.getByText("Report an error").scrollIntoViewIfNeeded();
+
+    await button(page, 'Expand "References"').tap();
+    await expect(page.getByText("Lecture notes")).toBeVisible();
+    await toEnd();
+    await expectFixedPage();
+    await button(page, 'Collapse "References"').tap();
+    await expect(page.getByText("Lecture notes")).toBeHidden();
+    await expectFixedPage();
+
+    await toEnd();
+    await button(page, "Next page").tap();
+    await expect(heading(page, "The rule")).toBeAttached();
+    await expect(content).toHaveJSProperty("scrollTop", 0);
+    await expectFixedPage();
+    await page.keyboard.press("PageDown");
+    await expect
+      .poll(() => content.evaluate(({ scrollTop }) => scrollTop))
+      .toBeGreaterThan(100);
+
+    await button(page, "Next page").tap();
+    await expect(
+      page.getByRole("link", { name: "Do the exercises" })
+    ).toBeVisible();
+    await expect(content).toHaveJSProperty("scrollTop", 0);
+    await expectFixedPage();
   });
 
   test("two fingers zoom a picture, but not the page", async ({ page }) => {
