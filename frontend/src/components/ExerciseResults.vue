@@ -227,7 +227,7 @@ const next = computed(() => {
     concept && {
       icon: symRoundedPlayArrow,
       label: `Next concept: ${concept.title}`,
-      to: { name: "lesson", params: { subjectId, conceptId: concept.id } }
+      to: { name: "tree", params: { subjectId, conceptId: concept.id } }
     }
   );
 });

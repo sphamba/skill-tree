@@ -40,7 +40,7 @@
         :icon="symRoundedPlayArrow"
         :label="`Continue: ${next.title}`"
         :to="{
-          name: 'lesson',
+          name: 'tree',
           params: { subjectId: subject.id, conceptId: next.id }
         }"
       />

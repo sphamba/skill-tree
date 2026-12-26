@@ -90,7 +90,8 @@ test("the learner finds a subject and continues with the next concept", async ({
   await page.getByRole("link", { name: "Continue: Concept 2" }).hover();
   await expect(page.getByText("to strengthen")).toBeHidden();
   await page.getByRole("link", { name: "Continue: Concept 2" }).click();
-  await expect(page).toHaveURL("/subjects/2/concepts/2/lesson");
+  await expect(page).toHaveURL("/subjects/2/tree/2");
+  await expect(page.getByRole("region", { name: "Concept 2" })).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL("/subjects/2");
 });
