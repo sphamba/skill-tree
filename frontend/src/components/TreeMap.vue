@@ -296,11 +296,13 @@ const nodes = computed(() =>
       const ports = [
         ...needs.map((port, index) => ({
           concept: port,
+          source: port,
           label: "Prerequisite",
           y: (index + 0.5) * PORT_HEIGHT - up
         })),
         ...opens.map((port, index) => ({
           concept: port,
+          source: concept,
           label: "Opens",
           y: down - (opens.length - index - 0.5) * PORT_HEIGHT
         }))
@@ -350,11 +352,11 @@ const lines = computed(() => {
       return {
         key: `port ${concept.id} ${port.concept.id}`,
         path: `M${start} ${y + side * radius * 0.87}Q${start} ${y + port.y} ${x + radius + TITLE_GAP} ${y + port.y}`,
-        color: colors.get(port.concept.theme)!,
+        color: colors.get(port.source.theme)!,
         kind: "prerequisite",
         reached: false,
         outside: false,
-        hot: true
+        hot: isFilled(port.source.status)
       };
     })
   );

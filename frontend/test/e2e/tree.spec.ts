@@ -434,6 +434,46 @@ test.describe("on a phone", () => {
     await expect(vectors).toHaveAttribute("aria-selected", "true");
   });
 
+  test("a line to another theme is thick and colored if its source is completed", async ({
+    page
+  }) => {
+    let completed = false;
+    await mockApi(page, {
+      ...answers,
+      "GET /api/subjects/1/tree": route =>
+        route.fulfill({
+          json: {
+            ...tree,
+            concepts: tree.concepts.with(1, { ...tree.concepts[1]!, completed })
+          }
+        })
+    });
+    const line = page.locator(".line-prerequisite");
+    const open = async (theme: number, name: string) => {
+      await page.goto(`/subjects/1/tree?theme=${theme}`);
+      await expect(node(page, name)).toBeVisible();
+      await expect(line).toHaveCount(1);
+    };
+    const grey = "rgb(119, 128, 139)";
+    await open(1, "Dot product");
+    await expect(line).toHaveCSS("stroke", grey);
+    await expect(line).toHaveCSS("stroke-width", "2px");
+    await open(2, "Matrix");
+    await expect(line).toHaveCSS("stroke", grey);
+    await expect(line).toHaveCSS("stroke-width", "2px");
+
+    completed = true;
+    await open(1, "Dot product");
+    const color = await page
+      .getByRole("heading", { name: "Vectors" })
+      .evaluate(heading => getComputedStyle(heading).color);
+    await expect(line).toHaveCSS("stroke", color);
+    await expect(line).toHaveCSS("stroke-width", "4px");
+    await open(2, "Matrix");
+    await expect(line).toHaveCSS("stroke", color);
+    await expect(line).toHaveCSS("stroke-width", "4px");
+  });
+
   test("an unknown theme in the URL shows the default theme", async ({
     page
   }) => {
