@@ -164,8 +164,12 @@ for (const { name, path, open, shorten } of pages) {
     await page.goto(`/subjects/1/${path}`);
     await expect(page.locator(".q-footer")).toBeVisible();
     await open?.(page);
-    await scrollToEnd(page);
-    expect(await contentScroll(page)).toBeGreaterThan(100);
+    await expect
+      .poll(async () => {
+        await scrollToEnd(page);
+        return contentScroll(page);
+      })
+      .toBeGreaterThan(100);
     await expectFixedPage(page);
     await shorten(page);
     await expectFixedPage(page);
