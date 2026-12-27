@@ -5,7 +5,6 @@
       :model-value="shownTheme"
       class="tabs"
       active-class="tab--active"
-      indicator-color="transparent"
       no-caps
       outside-arrows
       aria-label="Themes"
@@ -240,13 +239,23 @@ function swipe({ direction }: { direction?: string }) {
   flex: 1 0 84px;
   max-width: 128px;
   min-height: 78px;
-  padding: 4px 6px;
+  padding: 4px 6px 0;
   border: 2px solid transparent;
+  border-bottom-width: 6px;
   border-radius: $generic-border-radius;
+  transition:
+    scale var(--press-time) var(--spring),
+    color 0.3s,
+    background-color 0.3s,
+    border-color 0.3s;
 
   :deep(.q-tab__content) {
     width: 100%;
     min-width: 0;
+  }
+
+  :deep(.q-tab__indicator) {
+    display: none;
   }
 }
 

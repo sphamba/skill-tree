@@ -421,6 +421,8 @@ test.describe("on a phone", () => {
     const vectors = page.getByRole("tab", { name: "Vectors. 1 of 2" });
     const matrices = page.getByRole("tab", { name: "Matrices. 0 of 2" });
     await expect(vectors).toHaveAttribute("aria-selected", "true");
+    await expect(vectors).toHaveCSS("border-bottom-width", "6px");
+    await expect(vectors.locator(".q-tab__indicator")).toBeHidden();
     await expect(node(page, "Determinant")).toBeHidden();
 
     await page.getByRole("button", { name: "Matrix. Opens" }).tap();
