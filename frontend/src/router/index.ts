@@ -12,7 +12,9 @@ export default defineRouter(() => {
     history: createWebHistory(import.meta.env.QUASAR_VUE_ROUTER_BASE),
     routes,
     scrollBehavior: (to, from, savedPosition) =>
-      savedPosition ?? (to.name === from.name ? undefined : { top: 0 })
+      savedPosition ??
+      // The tree goes to a concept itself.
+      (to.name === from.name || to.name === "tree" ? undefined : { top: 0 })
   });
   slidePages(router);
   router.onError((error, to) => {
