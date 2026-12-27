@@ -194,8 +194,9 @@ test("a wrong exercise comes back at the end, then the results show", async ({
   await expect(page.getByText("after 2 tries")).toHaveCount(1);
   await expect(page.getByText("You completed the concept")).toBeVisible();
   await expect(
-    page.getByRole("link", { name: "Next concept: Vector" })
-  ).toHaveAttribute("href", "/subjects/2/concepts/4/lesson");
+    page.getByRole("link", { name: "Skill tree", exact: true })
+  ).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Next concept/ })).toBeHidden();
   expect(attempts).toEqual([
     { ...seen, selected_choices: [1], dont_know: false, confidence: 0.9 },
     expect.objectContaining({ text: "Ones on the diagonal", drawing: null }),

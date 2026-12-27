@@ -82,7 +82,7 @@
             @click="emit('restart')"
           />
           <q-btn
-            v-if="next"
+            v-if="next && !isUnseen"
             class="break-word"
             :outline="!concept?.completed"
             :color="concept?.completed ? 'primary' : undefined"
@@ -98,7 +98,8 @@
             :to="{ name: 'lesson', params: { subjectId, conceptId } }"
           />
           <q-btn
-            outline
+            :outline="!isUnseen"
+            :color="isUnseen ? 'primary' : undefined"
             :icon="symRoundedAccountTree"
             label="Skill tree"
             :to="{ name: 'tree', params: { subjectId, conceptId } }"
@@ -181,6 +182,14 @@ const {
 void load();
 const concept = computed(() =>
   tree.value?.concepts.find(({ id }) => id === conceptId)
+);
+/** The tree did not show the completion yet. */
+const isUnseen = computed(
+  () =>
+    !strengthen &&
+    !!concept.value?.completed &&
+    library.trees.get(subjectId)?.concepts.find(({ id }) => id === conceptId)
+      ?.completed === false
 );
 /** The theme or the subject that this session completed. */
 const finished = computed(() => {

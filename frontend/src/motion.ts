@@ -6,7 +6,7 @@ import { pageDirection } from "@/router/routes";
 const property = (name: string) =>
   getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 /** 0 without the style sheet. */
-const time = (name: string) => Number.parseFloat(property(name)) || 0;
+export const time = (name: string) => Number.parseFloat(property(name)) || 0;
 export const isReduced = () =>
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 export const longMove = () => ({
@@ -44,6 +44,10 @@ export async function morph(
 }
 
 const SLIDE = 48;
+let arrival: Promise<unknown> = Promise.resolve();
+/** Settles when the present page is at its place. */
+export const pageArrival = () => arrival;
+
 /**
  * Changes the page with a slide. Only the old page is a picture, because the user cannot
  * click an element that is in a view transition. The new page is live, and an animation
@@ -51,24 +55,38 @@ const SLIDE = 48;
  */
 export function slidePage(direction: 1 | -1, update: () => unknown) {
   const root = document.documentElement;
+  let arrive: (moves?: Promise<unknown>) => void;
+  arrival = new Promise(resolve => (arrive = resolve));
 
   async function change() {
     root.classList.remove("slides");
-    await update();
-    if (isReduced()) return;
+    let moves;
+    try {
+      await update();
+      if (!isReduced()) moves = slideParts();
+    } finally {
+      arrive(moves);
+    }
+  }
+
+  function slideParts() {
     // A transform of the page would move its fixed header and footer.
     const parts = document.querySelectorAll(
       ".q-page > :not(.q-header, .q-footer)"
     );
-    for (const part of parts) {
-      part.animate(
-        [
-          { transform: `translateX(${direction * SLIDE}px)`, opacity: 0 },
-          { transform: "none", opacity: 1 }
-        ],
-        longMove()
-      );
-    }
+    return Promise.allSettled(
+      Array.from(
+        parts,
+        part =>
+          part.animate(
+            [
+              { transform: `translateX(${direction * SLIDE}px)`, opacity: 0 },
+              { transform: "none", opacity: 1 }
+            ],
+            longMove()
+          ).finished
+      )
+    );
   }
 
   if (!document.startViewTransition) return change();

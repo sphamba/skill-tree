@@ -67,7 +67,7 @@
           v-bind="data.view"
           :selected="concept?.id"
           :next="next?.id"
-          :unlocked="shownUnlocks"
+          :change
           @select="open"
         />
       </load-state>
@@ -132,6 +132,8 @@ import { Notify, useQuasar } from "quasar";
 import {
   computed,
   nextTick,
+  onBeforeUnmount,
+  onMounted,
   ref,
   shallowRef,
   useTemplateRef,
@@ -154,9 +156,10 @@ import {
   missingConcepts,
   nextConcept
 } from "@/learning";
+import { isReduced, pageArrival, time } from "@/motion";
 import { correctionResults } from "@/report";
 import { useLibraryStore } from "@/stores/library";
-import { progressTree, type Key } from "@/tree";
+import { progressTree, treeChange, type Key, type TreeChange } from "@/tree";
 
 const { subjectId, conceptId = undefined } = defineProps<{
   subjectId: number;
@@ -192,22 +195,20 @@ const { data, error, load, refresh } = useLoad(async (): Promise<TreeData> => {
 });
 const seen = library.trees.get(subjectId);
 if (seen) data.value = withStatuses(seen);
-/** The concepts that became available since the learner saw the tree. */
-const unlocked = ref<number[]>([]);
+const practiced = library.practiced.get(subjectId) ?? [];
+/** What became different since the learner saw the tree. */
+const change = shallowRef<TreeChange>();
 watch(data, (value, old) => {
   if (!value) return;
   library.trees.set(subjectId, value.tree);
   for (const message of correctionResults(old?.tree, value.tree)) {
     Notify.create(message);
   }
-  const opened = [...value.statuses.keys()].filter(
-    id =>
-      value.statuses.get(id) === "available" &&
-      old?.statuses.get(id) === "locked"
-  );
-  if (opened.length) unlocked.value = opened;
+  const found = old && treeChange(old.tree, value.tree, practiced);
+  if (!found) return;
+  completed = found.completed;
+  if (!isReduced()) change.value = found;
 });
-void load();
 usePolling(refresh, () =>
   Boolean(
     data.value?.tree.concepts.some(
@@ -225,8 +226,16 @@ const progress = computed(() => {
   };
 });
 const next = computed(() => data.value && nextConcept(data.value.tree));
+/** The learner possibly completed this concept. The new tree tells it. */
+const practicedConcept = practiced
+  .map(id => seen?.concepts.find(item => item.id === id))
+  .findLast(item => item && !item.completed);
+/** The page goes to the practiced concept, and the URL still has a different place. */
+const isArriving = ref(!!practicedConcept);
 const concept = computed(() =>
-  data.value?.tree.concepts.find(({ id }) => id === conceptId)
+  isArriving.value
+    ? undefined
+    : data.value?.tree.concepts.find(({ id }) => id === conceptId)
 );
 
 /** The content of the panel. It stays while the drawer closes. */
@@ -245,14 +254,6 @@ function showPanel(value: Schemas["ConceptNode"] | undefined) {
 }
 watch(concept, showPanel, { immediate: true });
 
-/** The drawer of a phone hides the tree, so the animation waits until it closes. */
-const shownUnlocks = computed(() =>
-  wide.value || !concept.value ? unlocked.value : []
-);
-watch(shownUnlocks, ids => {
-  if (ids.length) setTimeout(() => (unlocked.value = []), 2000);
-});
-
 const place = (id: number | undefined, themeId: Key | undefined) => ({
   name: "tree",
   params: { subjectId, conceptId: id ?? null },
@@ -260,7 +261,10 @@ const place = (id: number | undefined, themeId: Key | undefined) => ({
 });
 
 const theme = computed<Key | undefined>({
-  get: () => Number(route.query.theme) || undefined,
+  get: () =>
+    isArriving.value
+      ? practicedConcept!.theme_id
+      : Number(route.query.theme) || undefined,
   set: id => {
     if (id !== theme.value) void router.push(place(undefined, id));
   }
@@ -282,6 +286,93 @@ function close() {
 
 const skillTree = useTemplateRef("skillTree");
 const aside = useTemplateRef("aside");
+
+let completed: Key | undefined;
+let isClosed = false;
+/** The tree goes to the next concept only if the learner does nothing before. */
+let canMove = !!practicedConcept;
+const stay = () => (canMove = false);
+const actions = ["pointerdown", "wheel", "keydown", "popstate"];
+onMounted(() => {
+  for (const name of actions) {
+    window.addEventListener(name, stay, { capture: true, passive: true });
+  }
+});
+let timer: ReturnType<typeof setTimeout> | undefined;
+onBeforeUnmount(() => {
+  isClosed = true;
+  clearTimeout(timer);
+  for (const name of actions) window.removeEventListener(name, stay, true);
+});
+
+/** Shows a concept without its panel. */
+async function visit({ id, theme_id }: Schemas["ConceptNode"]) {
+  await router.replace(place(undefined, wide.value ? undefined : theme_id));
+  isArriving.value = false;
+  await nextTick();
+  skillTree.value?.show(id, { focus: true });
+}
+
+async function arrive() {
+  const asked = route.fullPath;
+  if (practicedConcept) await visit(practicedConcept);
+  await load();
+  if (isClosed) return;
+  if (!error.value) library.practiced.delete(subjectId);
+  if (!practicedConcept || !canMove) return;
+  if (completed === undefined) {
+    stay();
+    void router.replace(asked);
+  } else if (isReduced()) void goToNext();
+  else if (completed !== practicedConcept.id) {
+    void visit(data.value!.tree.concepts.find(({ id }) => id === completed)!);
+  }
+}
+void arrive();
+
+const wait = (name: string) =>
+  new Promise(resolve => (timer = setTimeout(resolve, time(name))));
+
+/** Shows the parts of the change one after the other, then goes to the next concept. */
+async function play() {
+  await pageArrival();
+  if (isClosed) return;
+  const show = async (part: number, name: string) => {
+    change.value = { ...change.value!, part };
+    await wait(name);
+  };
+  await show(1, "--grow-time");
+  await show(2, "--wave-time");
+  await show(3, "--celebrate-time");
+  if (canMove && next.value) {
+    if (!wide.value && next.value.theme_id !== theme.value) {
+      // The other theme shows its lines and concepts when it arrives.
+      change.value = { ...change.value!, part: 2 };
+      await goToNext();
+      await wait("--wave-time");
+      await show(3, "--celebrate-time");
+    } else void goToNext();
+  }
+  stay();
+  change.value = undefined;
+}
+
+/** The drawer of a phone hides the tree, so the change waits until it closes. */
+watch(
+  () => !!change.value && (wide.value || !concept.value),
+  isVisible => {
+    if (isVisible && change.value?.part === 0) void play();
+  }
+);
+
+async function goToNext() {
+  if (!next.value) return;
+  const { id, theme_id } = next.value;
+  if (wide.value || theme_id === theme.value) {
+    skillTree.value?.show(id, { smooth: !isReduced() });
+  } else await visit(next.value);
+}
+
 watch(
   concept,
   async (value, old) => {

@@ -11,6 +11,9 @@ The app shows the concepts of a subject as a tree, for the learner and for the r
 - SVG paths show the lines, and HTML buttons show the concepts. Thus, the keyboard and screen readers work without more code.
 - A small screen shows one theme at a time. The concepts of other themes that a concept needs or opens are small circles beside it.
 - A mark with an icon shows a concept to [strengthen](0020-repetition.md). The legend and the accessible name of the concept also contain it.
+- A line in a theme is thick and has the color of the theme if the learner can start its target. A dotted line to another theme is thick and has the color of the theme of its source if the source is completed, also if the target stays locked. All other lines are grey.
+- The dots of grey and colored lines have the same distance and the same centers. Thus, a dot stays at its place when the line changes.
+- The tree page scrolls to a concept itself, so the router does not scroll it to the top.
 - `SkillTree.vue` gets lists of themes and concepts. It does not know if they come from a subject or from a draft.
 
 ### Layout

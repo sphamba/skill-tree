@@ -25,6 +25,8 @@ export interface Line {
   to: string | number;
   kind: "parent" | "prerequisite";
   path: string;
+  /** The path starts at `to`. */
+  reversed: boolean;
 }
 
 export interface Point {
@@ -460,7 +462,8 @@ export function layoutTree(
     from: from.id,
     to: to.id!,
     kind,
-    path: kind === "parent" ? parentPath(from, to) : prerequisitePath(from, to)
+    path: kind === "parent" ? parentPath(from, to) : prerequisitePath(from, to),
+    reversed: kind === "prerequisite" && from.row > to.row
   }));
   const point = (item: Item): Point => ({ x: item.x, y: yOf(item) });
   return {

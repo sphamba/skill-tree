@@ -12,11 +12,11 @@
       @update:model-value="showTheme"
     >
       <q-tab
-        v-for="{ id, title, icon, note, color } in coloredThemes"
+        v-for="{ id, title, icon, note, label, color } in coloredThemes"
         :key="id"
         :name="id"
         :style="color"
-        :aria-label="[title, note].filter(Boolean).join('. ')"
+        :aria-label="label"
       >
         <app-icon :item="{ title, icon }" size="28px" />
         <span class="ellipsis full-width text-caption">{{ title }}</span>
@@ -98,6 +98,7 @@ import {
   STATUS,
   STRENGTHEN,
   type Key,
+  type TreeChange,
   type TreeConcept,
   type TreeTheme
 } from "@/tree";
@@ -114,7 +115,7 @@ const {
   concepts,
   selected = undefined,
   next = undefined,
-  unlocked = []
+  change = undefined
 } = defineProps<{
   themes: TreeTheme[];
   concepts: TreeConcept[];
@@ -122,8 +123,8 @@ const {
   selected?: Key | undefined;
   /** The concept to learn next. The tree starts there. */
   next?: Key | undefined;
-  /** The concepts that show how they become available. */
-  unlocked?: Key[];
+  /** The change that the tree shows now. */
+  change?: TreeChange | undefined;
 }>();
 const emit = defineEmits<{ select: [id: Key] }>();
 /** The theme on a small screen. */
@@ -131,8 +132,15 @@ const theme = defineModel<Key | undefined>("theme");
 
 const $q = useQuasar();
 const compact = computed(() => !$q.screen.gt.sm);
+const shownThemes = computed(() =>
+  change?.part === 0 ? change.before.themes : themes
+);
 const coloredThemes = computed(() =>
-  themes.map((item, index) => ({ ...item, color: themeColor(index) }))
+  shownThemes.value.map((item, index) => ({
+    ...item,
+    label: [item.title, themes[index]?.note].filter(Boolean).join(". "),
+    color: themeColor(index)
+  }))
 );
 const colors = computed(
   () => new Map(coloredThemes.value.map(({ id, color }) => [id, color]))
@@ -167,7 +175,7 @@ const mapProps = computed(() => ({
   current: selected ?? visited.value,
   selected,
   next,
-  unlocked
+  change
 }));
 
 /** Only the concepts that come after the first picture of the tree appear slowly. */
@@ -181,7 +189,9 @@ function goTo(id: Key) {
   theme.value = themeOf(id);
   map.value?.show(id, { focus: true, smooth: true });
 }
-defineExpose({ goTo });
+const show: InstanceType<typeof TreeMap>["show"] = (id, options) =>
+  !!map.value?.show(id, options);
+defineExpose({ goTo, show });
 
 watch(map, shown => {
   if (!shown) return;

@@ -24,6 +24,17 @@ const layoutOf = (concepts: number, themes: number, maxWidth = 420) => {
   return { input, layout: layoutTree(input, { ...options, maxWidth }) };
 };
 
+test("a line to another theme starts at its source, or is reversed", () => {
+  const { layout } = layoutOf(80, 5);
+  const lines = layout.lines.filter(({ kind }) => kind === "prerequisite");
+  expect(new Set(lines.map(({ reversed }) => reversed)).size).toBe(2);
+  for (const { from, to, path, reversed } of lines) {
+    const start = layout.concepts.get(reversed ? to : from!)!;
+    const [x, y] = path.slice(1).split(/[ VC]/).map(Number);
+    expect(Math.hypot(x! - start.x, y! - start.y)).toBeCloseTo(28);
+  }
+});
+
 /** Points on a path of M, V, L and C commands. */
 function pointsOf(path: string): Point[] {
   const points: Point[] = [];

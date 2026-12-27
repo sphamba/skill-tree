@@ -18,22 +18,10 @@ const concept = (id: number, theme_id: number, title: string) => ({
   new_information: false
 });
 
-/** The first concept opens the two other ones. */
 async function openApp(page: Page, path: string) {
   const concepts = ["Vector", "Dot product", "Cross product"].map(
     (title, index) => concept(index + 1, 1, title)
   );
-  const exercise = {
-    id: 11,
-    difficulty: 1,
-    answer_type: "multiple_choice",
-    text: "Which one is a vector?",
-    choices: ["An arrow", "A number"],
-    variant: 0,
-    attempts: 0,
-    passed: false,
-    last_attempt_at: null
-  };
   const subject = (id: number) => ({
     id,
     title: `Subject ${id}`,
@@ -60,7 +48,7 @@ async function openApp(page: Page, path: string) {
     ...Object.fromEntries(
       concepts.flatMap(item => [
         [`GET /api/concepts/${item.id}`, { ...item, references: [] }],
-        [`GET /api/concepts/${item.id}/exercises`, [exercise]],
+        [`GET /api/concepts/${item.id}/exercises`, []],
         [
           `GET /api/concepts/${item.id}/lesson`,
           {
@@ -81,27 +69,7 @@ async function openApp(page: Page, path: string) {
           }
         ]
       ])
-    ),
-    "POST /api/exercises/11/attempts": route => {
-      concepts[0]!.completed = true;
-      return route.fulfill({
-        status: 201,
-        json: {
-          score: 1,
-          feedback: null,
-          references: [],
-          solution: {
-            answer_type: "multiple_choice",
-            text: exercise.text,
-            choices: exercise.choices.map((text, index) => ({
-              text,
-              correct: !index,
-              explanation: null
-            }))
-          }
-        }
-      });
-    }
+    )
   });
   await page.goto(path);
 }
@@ -203,29 +171,6 @@ test("reduced motion has fades, but no movement", async ({ page }) => {
   expect(moves.filter(move => !/none|matrix|translateX\(0/.test(move))).toEqual(
     []
   );
-});
-
-test("the tree shows one time that concepts became available", async ({
-  page
-}) => {
-  await openApp(page, "/subjects/20/tree/1");
-  await page.getByRole("link", { name: "Do the exercises" }).click();
-  await page.getByText("An arrow").click();
-  await page.getByRole("button", { name: "Check the answer" }).click();
-  await page.getByRole("button", { name: "Show the results" }).click();
-  await expect(page.getByText(/You completed the concept/)).toBeVisible();
-
-  const unlocked = page.locator(".concept--unlocked");
-  const tree = page.getByRole("link", { name: "Back to the skill tree" });
-  await tree.click();
-  await expect(unlocked).toHaveCount(2);
-  await expect(unlocked).toHaveCount(0);
-
-  await page.getByRole("link", { name: "Open the lesson" }).click();
-  await tree.click();
-  await expect(page.getByText("1 of 3 concepts completed")).toBeVisible();
-  await page.waitForLoadState("networkidle");
-  await expect(unlocked).toHaveCount(0);
 });
 
 test("the Back button gives the scroll position and the focus", async ({

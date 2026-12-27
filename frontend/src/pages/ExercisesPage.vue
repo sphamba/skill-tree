@@ -419,6 +419,9 @@ async function start() {
   await load();
   if (data.value && !error.value) {
     wasCompleted.value = !!concept.value?.completed;
+    if (!library.trees.has(subjectId)) {
+      library.trees.set(subjectId, data.value.tree);
+    }
     session.value = (strengthen ? startStrengthening : startSession)(
       data.value.exercises
     );
@@ -462,6 +465,10 @@ async function send(unknown: boolean) {
             confidence: confidence / 100
           }
     });
+    if (isPassed(result.value.score) && !wasCompleted.value) {
+      const before = library.practiced.get(subjectId) ?? [];
+      library.practiced.set(subjectId, [...before, conceptId]);
+    }
   } catch (attemptReason) {
     let reason = attemptReason;
     if (!closed && reason instanceof ApiError && reason.status === 409) {

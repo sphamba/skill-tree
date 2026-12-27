@@ -10,7 +10,7 @@ import {
 } from "@quasar/extras/material-symbols-rounded";
 
 import type { Schemas } from "@/api/client";
-import { conceptStatuses, isCounted } from "@/learning";
+import { conceptStatuses, isCounted, nextConcept } from "@/learning";
 import type { Box } from "@/tree-layout";
 
 export type Key = string | number;
@@ -114,6 +114,68 @@ export function progressTree(tree: Schemas["SubjectTree"]) {
     strengthen: tree.to_strengthen.includes(concept.id)
   }));
   return { themes, concepts };
+}
+
+/** What the learner sees while the tree changes, part by part. */
+export interface TreeChange {
+  /** The concept where the change starts. */
+  completed: Key | undefined;
+  /** The new tree without the change. */
+  before: {
+    themes: TreeTheme[];
+    concepts: TreeConcept[];
+    next: Key | undefined;
+  };
+  /** 0: nothing, 1: the completed concept, 2: its lines, 3: all other changes. */
+  part: number;
+}
+
+/**
+ * The last completion between two trees, with the concepts that it unlocks. Without a
+ * completion, only the unlocked concepts change. `practiced` has the latest concept last.
+ */
+export function treeChange(
+  old: Schemas["SubjectTree"],
+  tree: Schemas["SubjectTree"],
+  practiced: number[]
+): TreeChange | undefined {
+  const known = new Map(old.concepts.map(concept => [concept.id, concept]));
+  const done = tree.concepts
+    .filter(({ id, completed }) => completed && !known.get(id)?.completed)
+    .map(({ id }) => id);
+  const completed = practiced.findLast(id => done.includes(id)) ?? done.at(-1);
+  if (completed !== undefined) {
+    const passed = known.get(completed)?.exercises_passed ?? 0;
+    const before = {
+      ...tree,
+      concepts: tree.concepts.map(concept =>
+        concept.id === completed
+          ? { ...concept, completed: false, exercises_passed: passed }
+          : concept
+      )
+    };
+    return {
+      completed,
+      before: { ...progressTree(before), next: nextConcept(before)?.id },
+      part: 0
+    };
+  }
+  const statuses = conceptStatuses(old);
+  const { themes, concepts } = progressTree(tree);
+  const locked = concepts.map(concept =>
+    concept.status === "available" &&
+    statuses.get(Number(concept.id)) === "locked"
+      ? { ...concept, status: "locked" as const }
+      : concept
+  );
+  if (locked.every((concept, index) => concept === concepts[index])) {
+    return undefined;
+  }
+  return {
+    completed,
+    before: { themes, concepts: locked, next: nextConcept(old)?.id },
+    part: 0
+  };
 }
 
 export interface Neighbors {

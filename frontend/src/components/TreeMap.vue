@@ -6,20 +6,30 @@
       :style="{ width: `${layout.width}px`, height: `${layout.height}px` }"
     >
       <svg :width="layout.width" :height="layout.height" aria-hidden="true">
+        <mask
+          v-for="{ mask, path, reversed } in lines.filter(({ mask }) => mask)"
+          :id="mask"
+          :key="mask"
+          maskUnits="userSpaceOnUse"
+          x="0"
+          y="0"
+          :width="layout.width"
+          :height="layout.height"
+        >
+          <path
+            class="wave"
+            pathLength="1"
+            :d="path"
+            :style="{ '--from': reversed ? -1 : 1 }"
+          />
+        </mask>
         <path
-          v-for="{ key, path, color, classes } in lines"
+          v-for="{ key, path, color, classes, mask } in lines"
           :key
           :d="path"
           :class="classes"
           :style="color"
-        />
-        <path
-          v-for="{ from, to, path } in unlockedLines"
-          :key="`unlock ${from} ${to}`"
-          class="line-unlock"
-          pathLength="1"
-          :d="path"
-          :style="colors.get(byId.get(to)!.theme)"
+          :mask="mask && `url(#${mask})`"
         />
       </svg>
 
@@ -52,19 +62,16 @@
               type="button"
               class="absolute row no-wrap items-center concept pressable"
               :class="[
-                `concept--${node.concept.status}`,
+                lookClasses(node.concept),
                 {
-                  'concept--filled': isFilled(node.concept.status),
                   'concept--current': node.concept.id === current,
-                  'concept--next': node.concept.id === next,
-                  'concept--unlocked': unlocked.includes(node.concept.id)
+                  'concept--next': isShownNext(node.concept)
                 }
               ]"
               :style="{
                 left: `${-node.radius}px`,
                 gap: `${TITLE_GAP}px`,
-                transformOrigin: `${node.radius}px 0`,
-                '--order': Math.min(4, unlocked.indexOf(node.concept.id))
+                transformOrigin: `${node.radius}px 0`
               }"
               :data-concept="node.concept.id"
               :aria-label="describe(node.concept)"
@@ -77,12 +84,20 @@
                   :size="`${node.radius * 2}px`"
                   class="block circle"
                 />
-                <span
-                  v-if="STATUS[node.concept.status].badge"
-                  class="absolute flex flex-center badge"
-                >
-                  <q-icon :name="STATUS[node.concept.status].icon" />
-                </span>
+                <app-icon
+                  v-if="change?.part && node.concept.id === change.completed"
+                  :item="node.concept"
+                  :size="`${node.radius * 2}px`"
+                  class="absolute-top-left circle circle--fill"
+                />
+                <transition name="q-transition--scale">
+                  <span
+                    v-if="STATUS[look(node.concept).status].badge"
+                    class="absolute flex flex-center badge"
+                  >
+                    <q-icon :name="STATUS[look(node.concept).status].icon" />
+                  </span>
+                </transition>
                 <span
                   v-if="node.concept.failed"
                   class="absolute flex flex-center badge badge--failed"
@@ -95,9 +110,11 @@
                 >
                   <q-icon :name="STRENGTHEN.icon" />
                 </span>
-                <span v-if="exerciseCount(node.concept)" class="absolute count">
-                  {{ exerciseCount(node.concept) }}
-                </span>
+                <transition name="q-transition--fade">
+                  <span v-if="shownCount(node.concept)" class="absolute count">
+                    {{ shownCount(node.concept) }}
+                  </span>
+                </transition>
               </span>
               <span
                 class="break-word title"
@@ -111,10 +128,7 @@
               :key="port.concept.id"
               type="button"
               class="absolute row no-wrap items-center port pressable"
-              :class="[
-                `concept--${port.concept.status}`,
-                { 'concept--filled': isFilled(port.concept.status) }
-              ]"
+              :class="lookClasses(port.concept)"
               :style="{
                 ...colors.get(port.concept.theme),
                 left: `${node.radius + TITLE_GAP - 6}px`,
@@ -165,6 +179,7 @@ import {
   TITLE_GAP,
   type Key,
   type Neighbors,
+  type TreeChange,
   type TreeConcept,
   type TreeTheme
 } from "@/tree";
@@ -179,7 +194,7 @@ const {
   current = undefined,
   selected = undefined,
   next = undefined,
-  unlocked = []
+  change = undefined
 } = defineProps<{
   /** The themes on the map. Links to other themes show as small circles. */
   themes: (TreeTheme & { color: ThemeColor })[];
@@ -191,8 +206,8 @@ const {
   selected?: Key | undefined;
   /** The concept to learn next. */
   next?: Key | undefined;
-  /** The concepts that show how they become available. */
-  unlocked?: Key[];
+  /** The change that the map shows now. */
+  change?: TreeChange | undefined;
 }>();
 const emit = defineEmits<{ select: [id: Key]; jump: [id: Key] }>();
 
@@ -297,12 +312,14 @@ const nodes = computed(() =>
         ...needs.map((port, index) => ({
           concept: port,
           source: port,
+          reversed: true,
           label: "Prerequisite",
           y: (index + 0.5) * PORT_HEIGHT - up
         })),
         ...opens.map((port, index) => ({
           concept: port,
           source: concept,
+          reversed: false,
           label: "Opens",
           y: down - (opens.length - index - 0.5) * PORT_HEIGHT
         }))
@@ -316,20 +333,57 @@ const nodesOf = (theme: Key) =>
   nodes.value.filter(({ concept }) => concept.theme === theme);
 
 const byId = computed(() => new Map(concepts.map(item => [item.id, item])));
+const old = computed(
+  () =>
+    new Map((change?.before.concepts ?? concepts).map(item => [item.id, item]))
+);
+
+/** A concept keeps its old look until its part of the change. */
+const look = (concept: TreeConcept) =>
+  change && change.part < (concept.id === change.completed ? 2 : 3)
+    ? (old.value.get(concept.id) ?? concept)
+    : concept;
+function lookClasses(concept: TreeConcept) {
+  const { status } = look(concept);
+  const isChanged =
+    look(concept) === concept && old.value.get(concept.id)?.status !== status;
+  const isCompleted = concept.id === change?.completed;
+  return [
+    `concept--${status}`,
+    {
+      "concept--filled": isFilled(status),
+      "concept--done": isChanged && isCompleted,
+      "concept--unlocked": isChanged && !isCompleted
+    }
+  ];
+}
+const shownCount = (concept: TreeConcept) =>
+  exerciseCount(
+    change?.part && concept.id === change.completed ? concept : look(concept)
+  );
+const isShownNext = (concept: TreeConcept) =>
+  change?.part === 0
+    ? concept.id === change.before.next
+    : concept.id === next && look(concept).status === concept.status;
 
 const lines = computed(() => {
+  type States = Map<Key, TreeConcept>;
   const trunk = themes.map(({ id, color }, index) => ({
     key: `trunk ${id}`,
     path: layout.value.themes[index]!.path,
     color,
     kind: "parent",
-    reached: concepts.some(
-      concept => concept.theme === id && isReached(concept)
-    ),
+    source: undefined as Key | undefined,
+    reversed: false,
+    isReached: (states: States) =>
+      [...states.values()].some(
+        concept => concept.theme === id && isReached(concept)
+      ),
     outside: false,
     hot: false
   }));
-  const links = layout.value.lines.map(({ from, to, kind, path }) => {
+  const links = layout.value.lines.map(line => {
+    const { from, to, kind, path, reversed } = line;
     const target = byId.value.get(to)!;
     const source = from === undefined ? target : byId.value.get(from)!;
     return {
@@ -337,7 +391,12 @@ const lines = computed(() => {
       path,
       color: colors.get(source.theme)!,
       kind,
-      reached: kind === "parent" && isReached(target),
+      source: from,
+      reversed,
+      isReached: (states: States) =>
+        kind === "parent"
+          ? isReached(states.get(to)!)
+          : isFilled(states.get(from!)!.status),
       outside: target.status === "outside",
       hot:
         selected !== undefined &&
@@ -354,14 +413,17 @@ const lines = computed(() => {
         path: `M${start} ${y + side * radius * 0.87}Q${start} ${y + port.y} ${x + radius + TITLE_GAP} ${y + port.y}`,
         color: colors.get(port.source.theme)!,
         kind: "prerequisite",
-        reached: false,
+        source: port.source.id,
+        reversed: port.reversed,
+        isReached: (states: States) =>
+          isFilled(states.get(port.source.id)!.status),
         outside: false,
-        hot: isFilled(port.source.status)
+        hot: false
       };
     })
   );
   const order = (line: (typeof trunk)[number]) =>
-    Number(line.kind === "parent") + 2 * Number(line.reached);
+    Number(line.kind === "parent") + 2 * Number(line.isReached(byId.value));
   const all = [...trunk, ...links].sort((a, b) => order(a) - order(b));
   return [
     ...all.map(line => ({ ...line, hot: false })),
@@ -370,11 +432,19 @@ const lines = computed(() => {
       .filter(({ hot }) => hot)
       .map(line => ({ ...line, key: `${line.key} hot` })),
     ...ports
-  ].flatMap(({ key, path, color, kind, reached, outside, hot }) => {
-    const line = {
+  ].flatMap(({ key, path, reversed, color, kind, outside, hot, ...line }) => {
+    const reached = line.isReached(byId.value);
+    const isChanged = reached !== line.isReached(old.value);
+    const isWave =
+      isChanged &&
+      line.source !== undefined &&
+      line.source === change!.completed;
+    const shown = {
       key,
       path,
+      reversed,
       color,
+      mask: isWave ? `wave ${key}`.replaceAll(" ", "-") : undefined,
       classes: [
         `line-${kind}`,
         {
@@ -384,17 +454,28 @@ const lines = computed(() => {
         }
       ]
     };
-    return hot && reached
-      ? [{ key: `${key} edge`, path, color, classes: ["line-edge"] }, line]
-      : [line];
+    const edge = {
+      ...shown,
+      key: `${key} edge`,
+      mask: shown.mask && `${shown.mask}-edge`,
+      classes: ["line-edge"]
+    };
+    const all = hot && reached && kind === "parent" ? [edge, shown] : [shown];
+    if (!isChanged) return all;
+    // The new line covers the old one, which stays below it until the end of the change.
+    const before = {
+      ...shown,
+      key: `${key} old`,
+      mask: undefined,
+      classes: [
+        `line-${kind}`,
+        "line--old",
+        { "line--outside": outside, "line--hot": hot }
+      ]
+    };
+    return change!.part < (isWave ? 2 : 3) ? [before] : [before, ...all];
   });
 });
-
-const unlockedLines = computed(() =>
-  layout.value.lines.filter(
-    ({ from, to }) => from !== undefined && unlocked.includes(to)
-  )
-);
 
 function describe(concept: TreeConcept) {
   const { title, status, exercises, passed = 0, failed, requires } = concept;
@@ -459,13 +540,11 @@ watch(layout, async ({ concepts: positions }, { concepts: old }) => {
   const [from, to] = [old.get(anchor)!, positions.get(anchor)!];
   await nextTick();
   const moved = map.value!.getBoundingClientRect();
-  scroller.value!.scrollLeft += moved.left + to.x - before.left - from.x;
-  if (window.scrollY) {
-    window.scrollBy({
-      top: moved.top + to.y - before.top - from.y,
-      behavior: "instant"
-    });
-  }
+  const x = moved.left + to.x - before.left - from.x;
+  const y = moved.top + to.y - before.top - from.y;
+  // Each call stops a smooth scroll.
+  if (x) scroller.value!.scrollLeft += x;
+  if (y && window.scrollY) window.scrollBy({ top: y, behavior: "instant" });
   const after = map.value!.getBoundingClientRect();
   if (isReduced()) return;
   // The concepts start their transition at the old positions of the old map.
@@ -607,13 +686,33 @@ path {
       box-shadow var(--grow-time);
   }
 
-  /* A color goes to the concepts that became available, then they jump. */
-  .line-unlock {
-    animation: fill-line 0.5s 0.3s ease-in-out both;
+  .circle :deep(.drawing *) {
+    transition:
+      fill var(--grow-time),
+      stroke var(--grow-time);
   }
 
-  .concept--unlocked .circle {
-    animation: jump 0.4s calc(0.55s + var(--order) * 0.08s);
+  /* A line that changes has its own animation. */
+  .line--old,
+  [mask] {
+    transition: none;
+  }
+
+  .wave {
+    transition: none;
+    animation: wave var(--wave-time) ease-in-out;
+  }
+
+  .circle--fill {
+    animation: fill var(--grow-time) ease-in-out;
+  }
+
+  .concept--done > :first-child {
+    animation: bounce var(--move-time);
+  }
+
+  .concept--unlocked > :first-child {
+    animation: jump 0.4s;
   }
 }
 
@@ -625,27 +724,37 @@ path {
   }
 }
 
-.line-unlock {
-  stroke: var(--theme);
-  stroke-width: 10px;
+/* It uncovers a line from its source, so that the dots of the line do not move. */
+.wave {
+  stroke: #fff;
+  stroke-width: 20px;
   stroke-linecap: butt;
-  stroke-dasharray: 1 1;
-  stroke-dashoffset: 1;
+  stroke-dasharray: 1 2;
 }
 
-@keyframes fill-line {
+@keyframes wave {
   from {
-    stroke-dashoffset: 1;
+    stroke-dashoffset: var(--from);
+  }
+}
+
+.circle--fill {
+  clip-path: circle(50%);
+}
+
+@keyframes fill {
+  from {
+    clip-path: circle(0);
+  }
+}
+
+@keyframes bounce {
+  40% {
+    transform: scale(1.12);
   }
 
-  70% {
-    stroke-dashoffset: 0;
-    opacity: 1;
-  }
-
-  to {
-    stroke-dashoffset: 0;
-    opacity: 0;
+  75% {
+    transform: scale(0.97);
   }
 }
 
@@ -677,12 +786,16 @@ path {
 .line-prerequisite {
   stroke: var(--outline);
   stroke-width: 2px;
-  stroke-dasharray: 1 8;
+  /* The dots have the same centers as the larger dots. */
+  stroke-dasharray: 1 10;
+  stroke-dashoffset: -0.5px;
 
+  &.line--reached,
   &.line--hot {
     stroke: var(--theme);
     stroke-width: 4px;
     stroke-dasharray: 2 9;
+    stroke-dashoffset: 0;
   }
 }
 
@@ -743,19 +856,6 @@ button {
   box-shadow: inset 0 0 0 3px var(--theme);
 }
 
-.concept--filled .circle {
-  color: var(--on-theme);
-  background: var(--theme);
-
-  :deep(.drawing) {
-    --drawing-text: var(--on-theme);
-    --drawing-line: var(--on-theme);
-    --drawing-theme: var(--on-theme);
-    --drawing-accent: var(--on-theme);
-    --drawing-background: var(--theme);
-  }
-}
-
 .concept--new .circle {
   background: color-mix(in srgb, var(--theme) 18%, var(--node));
 }
@@ -781,6 +881,21 @@ button {
 .concept--outside .circle {
   border: 3px dashed var(--outline);
   box-shadow: none;
+}
+
+.concept--filled .circle,
+.concept .circle--fill {
+  color: var(--on-theme);
+  background: var(--theme);
+  box-shadow: inset 0 0 0 3px var(--theme);
+
+  :deep(.drawing) {
+    --drawing-text: var(--on-theme);
+    --drawing-line: var(--on-theme);
+    --drawing-theme: var(--on-theme);
+    --drawing-accent: var(--on-theme);
+    --drawing-background: var(--theme);
+  }
 }
 
 .concept--next .circle {

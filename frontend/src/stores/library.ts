@@ -28,8 +28,16 @@ export const useLibraryStore = defineStore("library", () => {
     }
   }
 
-  /** The tree of each subject as the learner saw it last. A page can show it immediately. */
+  /**
+   * The tree of each subject as the learner saw it last, or as it was before the first
+   * exercises. A page can show it immediately.
+   */
   const trees = new Map<number, Schemas["SubjectTree"]>();
+  /**
+   * For each subject, the concepts with a passed exercise since the learner saw the tree,
+   * in this order. The last one that is completed is the last completion.
+   */
+  const practiced = new Map<number, number[]>();
 
   return {
     data,
@@ -39,6 +47,7 @@ export const useLibraryStore = defineStore("library", () => {
     sources,
     ingestions,
     addSource,
-    trees
+    trees,
+    practiced
   };
 });

@@ -8,6 +8,7 @@ import {
   measureText,
   neighborsOutside,
   progressTree,
+  treeChange,
   type TreeConcept
 } from "@/tree";
 
@@ -65,6 +66,44 @@ test("a theme counts a concept without a source only if it has exercises", () =>
   expect(progressTree(tree).themes[0]!.note).toBe(
     `${completed.length} of ${own.length + 1}`
   );
+});
+
+test("the last completion changes the tree, and the others are there at once", () => {
+  const { concepts, ...rest } = sampleTree(5, 1);
+  const treeOf = (completed: number[], passed: number[] = completed) => ({
+    ...rest,
+    concepts: concepts.map(item => ({
+      ...item,
+      from_sources: true,
+      exercises: 2,
+      parent_ids: { 3: [1], 4: [2], 5: [1, 2] }[item.id] ?? [],
+      prerequisite_ids: [],
+      completed: completed.includes(item.id),
+      exercises_passed: passed.includes(item.id) ? 2 : 0
+    }))
+  });
+  const old = treeOf([]);
+  const states = (...parameters: Parameters<typeof treeChange>) => {
+    const change = treeChange(...parameters);
+    return (
+      change && [
+        change.completed,
+        change.before.next,
+        change.before.concepts.map(({ status }) => status[0]).join("")
+      ]
+    );
+  };
+  expect(states(old, treeOf([1]), [1])).toEqual([1, 1, "aalll"]);
+  expect(states(old, treeOf([1, 2]), [2, 1])).toEqual([1, 1, "aclal"]);
+  expect(states(old, treeOf([1, 2]), [1, 2, 3])).toEqual([2, 2, "caall"]);
+  expect(states(old, treeOf([], [1]), [1])).toBeUndefined();
+  expect(treeChange(old, treeOf([1]), [])!.before.themes[0]!.note).toBe(
+    "0 of 5"
+  );
+
+  const corrected = treeOf([]);
+  corrected.concepts[2]!.parent_ids = [];
+  expect(states(old, corrected, [])).toEqual([undefined, 1, "aalll"]);
 });
 
 test("a long title gets more width, and a long word stays complete", () => {
